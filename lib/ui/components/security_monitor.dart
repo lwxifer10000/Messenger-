@@ -1,5 +1,11 @@
 part of 'session_key_badge.dart';
 
+const _paths = {
+  DeliveryPath.simplex: ('SimpleX', LucideIcons.simplexChat),
+  DeliveryPath.nostr: ('Nostr', LucideIcons.nostrRelays),
+  DeliveryPath.briar: ('Briar', LucideIcons.bramblePeers),
+};
+
 const _profiles = {
   SecurityProfile.performance: 'Performance',
   SecurityProfile.balanced: 'Balanced',
@@ -140,11 +146,29 @@ class _ProfilesState extends State<SecurityProfiles> {
   SecurityProfile? selection;
   String? error;
   bool saving = false;
-  bool? torChoice, bridgeChoice, onionChoice, snowChoice;
+  bool? bridgeChoice, onionChoice, snowChoice;
   bool get snowflake => snowChoice ?? widget.core.state.settings.torSnowflake;
   bool get bridges => bridgeChoice ?? widget.core.state.settings.torBridges;
   bool get onion => onionChoice ?? widget.core.state.settings.torOnion;
-  bool get useTor => torChoice ?? widget.core.state.settings.torSmp;
+  Future<void> configure(
+    SecurityProfile choice, [
+    DeliveryPath? path,
+    bool? on,
+  ]) async {
+    if (saving) return;
+    setState(() {
+      saving = true;
+      error = null;
+    });
+    try {
+      await widget.core.mobile.configureProfile(choice, path: path, on: on);
+    } catch (_) {
+      if (mounted) setState(() => error = 'saveFailed');
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
   Future<void> apply(SecurityProfile choice) async {
     if (saving) return;
     final core = widget.core;
@@ -159,7 +183,6 @@ class _ProfilesState extends State<SecurityProfiles> {
     try {
       await core.changeSecurityProfile(
         choice,
-        useTor: useTor,
         bridges: bridges,
         snowflake: snowflake,
         onion: onion,
@@ -167,7 +190,6 @@ class _ProfilesState extends State<SecurityProfiles> {
       if (mounted) {
         setState(() {
           selection = null;
-          torChoice = null;
           bridgeChoice = null;
           snowChoice = null;
           onionChoice = null;
@@ -227,90 +249,107 @@ class _ProfilesState extends State<SecurityProfiles> {
           ),
         ),
         RHint(t('monitor_${choice.name}')),
+        if (widget.core.dbOrNull != null && widget.core.mobile.supported) ...[
+          for (final e in _paths.entries)
+            REntry(
+              e.value.$2,
+              e.value.$1,
+              trailing: RSwitch(
+                key: ValueKey('route-${choice.name}-${e.key.name}'),
+                label: '${_profiles[choice]} · ${e.value.$1}',
+                value: widget.core.mobile.protocolOn(choice, e.key),
+                onChanged: saving ? null : (v) => configure(choice, e.key, v),
+              ),
+            ),
+          if (choice == current &&
+              widget.core.mobile.simplexOn &&
+              !widget.core.mobile.enrolled)
+            RBtn(
+              text: t('mobileTerms'),
+              kind: RBtnKind.ghost,
+              onTap: saving
+                  ? null
+                  : () async {
+                      try {
+                        await enableSimplexRelay(context);
+                      } catch (_) {
+                        if (mounted) setState(() => error = 'mobileError');
+                      }
+                    },
+            ),
+          RBtn(
+            text: t('routeReset'),
+            kind: RBtnKind.ghost,
+            onTap: saving ? null : () => configure(choice),
+          ),
+        ],
         if (choice == SecurityProfile.maximum &&
             widget.core.torGateway != null) ...[
+          RHint(t('torConsent')),
           REntry(
-            LucideIcons.lock,
-            t('torLabel'),
+            LucideIcons.messageCircle,
+            'Tor Onion P2P',
             trailing: RSwitch(
-              key: const ValueKey('tor-smp'),
-              value: useTor,
-              label: t('torLabel'),
+              key: const ValueKey('tor-onion'),
+              value: onion,
+              label: 'Tor Onion P2P',
               onChanged: (v) {
-                if (!saving) {
-                  setState(() {
-                    torChoice = v;
-                    error = null;
-                  });
-                }
+                if (!saving) setState(() => onionChoice = v);
               },
             ),
           ),
-          if (useTor) ...[
-            RHint(t('torConsent')),
+          RHint(t('onionHint')),
+          REntry(
+            LucideIcons.lock,
+            t('bridgeLabel'),
+            trailing: RSwitch(
+              key: const ValueKey('tor-bridges'),
+              value: bridges,
+              label: t('bridgeLabel'),
+              onChanged: (v) {
+                if (!saving) setState(() => bridgeChoice = v);
+              },
+            ),
+          ),
+          RHint(t('bridgeHint')),
+          if (bridges) ...[
             REntry(
-              LucideIcons.messageCircle,
-              'Tor Onion P2P',
+              LucideIcons.radioTower,
+              'Snowflake',
               trailing: RSwitch(
-                key: const ValueKey('tor-onion'),
-                value: onion,
-                label: 'Tor Onion P2P',
+                key: const ValueKey('tor-snowflake'),
+                value: snowflake,
+                label: 'Snowflake',
                 onChanged: (v) {
-                  if (!saving) setState(() => onionChoice = v);
+                  if (!saving) setState(() => snowChoice = v);
                 },
               ),
             ),
-            RHint(t('onionHint')),
-            REntry(
-              LucideIcons.lock,
-              t('bridgeLabel'),
-              trailing: RSwitch(
-                key: const ValueKey('tor-bridges'),
-                value: bridges,
-                label: t('bridgeLabel'),
-                onChanged: (v) {
-                  if (!saving) setState(() => bridgeChoice = v);
-                },
-              ),
-            ),
-            RHint(t('bridgeHint')),
-            if (bridges) ...[
-              REntry(
-                LucideIcons.radioTower,
-                'Snowflake',
-                trailing: RSwitch(
-                  key: const ValueKey('tor-snowflake'),
-                  value: snowflake,
-                  label: 'Snowflake',
-                  onChanged: (v) {
-                    if (!saving) setState(() => snowChoice = v);
-                  },
-                ),
-              ),
-              RHint(t('snowConsent')),
-            ],
-            if (widget.core.dbOrNull != null &&
-                widget.core.mobile.activeBridge != null)
-              RHint('Tor · ${widget.core.mobile.activeBridge}'),
+            RHint(t('snowConsent')),
           ],
+          if (widget.core.dbOrNull != null &&
+              widget.core.mobile.activeBridge != null)
+            RHint('Tor · ${widget.core.mobile.activeBridge}'),
           if (current == choice &&
               widget.core.state.settings.torSmp &&
               widget.core.dbOrNull != null)
             RHint(
               t(_torStatus(widget.core)),
-              color: widget.core.mobile.torReady ? c.actionText : c.warn,
+              color:
+                  (widget.core.mobile.torReady ||
+                      widget.core.mobile.privateTorReady)
+                  ? c.actionText
+                  : c.warn,
             ),
         ],
         if (choice != current ||
             widget.core.profileIncomplete ||
             (choice == SecurityProfile.maximum &&
-                (useTor != widget.core.state.settings.torSmp ||
-                    (useTor &&
-                        (bridges != widget.core.state.settings.torBridges ||
-                            onion != widget.core.state.settings.torOnion ||
-                            (bridges &&
-                                snowflake !=
-                                    widget.core.state.settings.torSnowflake)))))) ...[
+                (bridges != widget.core.state.settings.torBridges ||
+                    onion != widget.core.state.settings.torOnion ||
+                    (bridges &&
+                        snowflake !=
+                            widget.core.state.settings.torSnowflake)))) ...[
           if (current == SecurityProfile.maximum && choice != current)
             RHint(t('monitorResume'), color: c.warn),
           RBtn(
@@ -325,11 +364,13 @@ class _ProfilesState extends State<SecurityProfiles> {
   }
 }
 
-String _torStatus(Core core) => !core.mobile.enabled
+String _torStatus(Core core) =>
+    !core.mobile.enabled &&
+        !(core.mobile.briarTor && core.mobile.automaticRoutes)
     ? 'torDisabled'
     : core.mobile.offline || core.internet.radioOnly
     ? 'net_offline'
-    : core.mobile.torReady
+    : core.mobile.torReady || core.mobile.privateTorReady
     ? 'torReady'
     : 'torWaiting';
 
@@ -369,7 +410,10 @@ class _Monitor extends StatelessWidget {
         .where((p) => p?.identityVerified == true && p?.conflict == false)
         .length;
     final torPending =
-        state.settings.torSmp && core.dbOrNull != null && !core.mobile.torReady;
+        state.settings.torSmp &&
+        core.dbOrNull != null &&
+        !core.mobile.torReady &&
+        !core.mobile.privateTorReady;
     final critical = conflict || core.profileIncomplete;
     final warnings = [
       torPending,
@@ -458,6 +502,11 @@ class _Monitor extends StatelessWidget {
     final known = flags.where((v) => v & 32 != 0).length;
     final online = core.dbOrNull != null && state.ready;
     final ready = online ? ids.where(core.mobile.available).length : 0;
+    final adaptive = online && core.mobile.supported;
+    final attempt = adaptive && !group ? core.mobile.lastAttempt(id) : null;
+    final queued = state.outbox.values
+        .where((m) => m.chatId == id && m.waiting)
+        .length;
     final links = !online || incomplete
         ? <String>[]
         : ids.map(core.localMedium).whereType<String>().toList();
@@ -483,6 +532,74 @@ class _Monitor extends StatelessWidget {
       String detail,
       Color tone,
     ) => _Detail(icon, name, value, detail, tone);
+    RouteSample sample(DeliveryPath path) {
+      final m = core.mobile;
+      final enabled = m.protocolOn(prefs.profile, path);
+      final eligible = ids
+          .where(
+            (peer) =>
+                enabled &&
+                m.eligible(peer, path) &&
+                (!group ||
+                    path == DeliveryPath.simplex ||
+                    (path == DeliveryPath.briar &&
+                        m.privateRoutes(peer)?.contains('briar') == true) ||
+                    (path == DeliveryPath.nostr && m.nostrGroups(peer))),
+          )
+          .toList();
+      return (
+        enabled: enabled,
+        eligible: eligible.length,
+        checked: eligible.where((peer) => m.recentlyChecked(peer, path)).length,
+        receiptMs: !enabled || group ? null : m.receiptMs(id, path),
+        failed: path == DeliveryPath.simplex && m.failed,
+        degraded: ids.any(
+          (peer) => m.cooling(peer, path) || m.impaired(peer, path),
+        ),
+      );
+    }
+
+    RouteDiagnostic diagnose() => RouteDiagnostic(
+      profile: prefs.profile,
+      network: core.internet.path,
+      radioOnly: core.internet.radioOnly,
+      offline: core.mobile.offline,
+      incomplete: core.profileIncomplete,
+      torReady: core.mobile.privateTorReady,
+      simplexTor: prefs.torSmp,
+      simplexReady: core.mobile.torReady,
+      bridge: core.mobile.activeBridge,
+      peers: ids.length,
+      queued: queued,
+      attempt: attempt,
+      samples: {for (final path in DeliveryPath.values) path: sample(path)},
+    );
+    final diagnostics = adaptive ? diagnose() : null;
+    Widget routeRow(DeliveryPath path) {
+      final (label, icon) = _paths[path]!;
+      final s = diagnostics!.samples[path]!;
+      final reason = diagnostics.finding(path);
+      final tone = switch (reason) {
+        RouteFinding.disabled => c.text2,
+        RouteFinding.checked => c.ok,
+        RouteFinding.checking => info,
+        RouteFinding.partial || RouteFinding.degraded => c.warn,
+        _ => c.danger,
+      };
+      return _Detail(
+        icon,
+        label,
+        !s.enabled ? t('monitorOff') : count(s.eligible),
+        [
+          t('diag_${reason.name}'),
+          if (s.checked > 0) '${t('routeChecked')} · ${count(s.checked)}',
+          if (s.receiptMs != null) '${t('routeReceipt')} · ${s.receiptMs} ms',
+        ].join(' · '),
+        tone,
+        showHint: true,
+      );
+    }
+
     return RSheet(
       label: t('monitorTitle'),
       onDismiss: close!,
@@ -594,28 +711,55 @@ class _Monitor extends StatelessWidget {
         RSection(t('monitorTransport')),
         RCard(
           children: [
-            row(
-              LucideIcons.messageCircle,
-              'SimpleX SMP',
-              count(ready),
-              t(
-                prefs.torSmp
-                    ? 'torConsent'
-                    : prefs.maximum
-                    ? 'monitorPaused'
-                    : 'monitorSmp',
+            if (adaptive) ...[
+              row(
+                LucideIcons.messageCircle,
+                t('routeEngine'),
+                '$queued',
+                [
+                  _profiles[prefs.profile]!,
+                  t('routeQueue'),
+                  if (prefs.maximum) 'Tor · Fail closed',
+                  if (attempt != null)
+                    '${t('routeAttempt')} · ${_paths[attempt.path]!.$1}',
+                  if (attempt?.fallback == true) t('routeFailover'),
+                ].join(' · '),
+                core.mobile.allOff
+                    ? c.text2
+                    : queued > 0
+                    ? c.warn
+                    : info,
               ),
-              ready > 0 ? info : c.text2,
-            ),
+              for (final path in DeliveryPath.values) routeRow(path),
+            ] else
+              row(
+                LucideIcons.messageCircle,
+                'SimpleX SMP',
+                count(ready),
+                t(
+                  prefs.torSmp
+                      ? 'torConsent'
+                      : prefs.maximum
+                      ? 'monitorPaused'
+                      : 'monitorSmp',
+                ),
+                ready > 0 ? info : c.text2,
+              ),
             if (prefs.torSmp && online)
               row(
                 LucideIcons.lock,
                 core.mobile.activeBridge == null
                     ? 'Tor'
                     : 'Tor · ${core.mobile.activeBridge}',
-                t(core.mobile.torReady ? 'torReady' : 'monitorOff'),
+                t(
+                  (core.mobile.torReady || core.mobile.privateTorReady)
+                      ? 'torReady'
+                      : 'monitorOff',
+                ),
                 t('torHint'),
-                core.mobile.torReady ? info : c.warn,
+                (core.mobile.torReady || core.mobile.privateTorReady)
+                    ? info
+                    : c.warn,
               ),
             if (prefs.torOnion && online)
               row(
@@ -664,6 +808,24 @@ class _Monitor extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
+        if (diagnostics != null) ...[
+          RSection(t('diagTitle')),
+          RHint(t('diagPrivacy')),
+          RBtn(
+            text: t('diagCopy'),
+            icon: LucideIcons.copy,
+            block: true,
+            onTap: () async {
+              try {
+                await copySensitive(diagnostics.report());
+                if (context.mounted) toast(t('diagCopied'));
+              } catch (_) {
+                if (context.mounted) toast(t('diagError'));
+              }
+            },
+          ),
+          const SizedBox(height: 10),
+        ],
         _PrivacySection(
           children: [
             for (final (icon, key, on) in [
@@ -722,7 +884,15 @@ class _PrivacySectionState extends State<_PrivacySection> {
 }
 
 class _Detail extends StatefulWidget {
-  const _Detail(this.icon, this.label, this.value, this.hint, this.color);
+  const _Detail(
+    this.icon,
+    this.label,
+    this.value,
+    this.hint,
+    this.color, {
+    this.showHint = false,
+  });
+  final bool showHint;
   final LucideData icon;
   final String label, value, hint;
   final Color color;
@@ -747,8 +917,8 @@ class _DetailState extends State<_Detail> {
       ),
       child: RHint(widget.value, color: widget.color),
     ),
-    subtitle: expanded ? RHint(widget.hint) : null,
-    onTap: () => setState(() => expanded = !expanded),
+    subtitle: widget.showHint || expanded ? RHint(widget.hint) : null,
+    onTap: widget.showHint ? null : () => setState(() => expanded = !expanded),
   );
 }
 

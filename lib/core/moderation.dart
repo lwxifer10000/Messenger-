@@ -495,14 +495,24 @@ extension _GroupModeration on _Base {
             g['owner'] == me.id &&
                 fields['event'] is Map &&
                 (fields['event'] as Map)['op'] == 'excluded');
-    if (!active() || !_reachable(id)) return;
+    if (!active() ||
+        mobile.allOff ||
+        _suspendTraffic ||
+        (!_reachable(id) && !mobile._canUsePrivate(id))) {
+      return;
+    }
     final body = {'t': 'groupMod1', 'g': g.id, ...fields};
     try {
-      if (!_direct(id) && mobile.available(id)) {
-        await mobile._post(id, body, needed: active);
+      if (state.settings.maximum || !_direct(id)) {
+        await mobile._postGroup(id, body, active);
       } else {
         final packet = await buildPacket(peer, body);
-        if (active()) await transmit(packet);
+        if (active() &&
+            !state.settings.maximum &&
+            !mobile.allOff &&
+            !_suspendTraffic) {
+          await transmit(packet);
+        }
       }
     } catch (e) {
       diagLog('group sync ${e.runtimeType}');

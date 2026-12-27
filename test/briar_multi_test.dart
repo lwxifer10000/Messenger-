@@ -159,6 +159,55 @@ void main() {
   );
 
   test(
+    'missing parent does not block independent BSP records after restart',
+    () async {
+      final a = make('1'), b = make('2'), c = make('3');
+      await joined([a, b, c]);
+      Map record(String id, String kind, {String? parent, String? previous}) =>
+          {
+            'room': room,
+            'kind': kind,
+            'mid': id,
+            'out': false,
+            'event': {
+              'room': room,
+              'id': id,
+              'kind': kind,
+              'wire': 'signed',
+              'parent': ?parent,
+              'previous': ?previous,
+            },
+          };
+      b.entries.addAll([
+        record('join-b', 'join'),
+        record('reply', 'post', parent: 'parent', previous: 'join-b'),
+        record('later', 'post', previous: 'reply'),
+        record('part', 'piece', previous: 'join-b')
+          ..['event']['frame'] = 'AQ==',
+      ]);
+      await c.syncRooms([b]);
+      expect(c.entries.skip(2).map((e) => e['mid']), ['join-b', 'part']);
+      final restored = make('3');
+      await restored.restore();
+      a.entries.addAll([
+        record('join-a', 'join'),
+        record('parent', 'post', previous: 'join-a'),
+      ]);
+      await restored.syncRooms([a, b]);
+      await restored.syncRooms([a, b]);
+      expect(restored.entries.skip(2).map((e) => e['mid']), [
+        'join-b',
+        'part',
+        'join-a',
+        'parent',
+        'reply',
+        'later',
+      ]);
+      await restored.close();
+    },
+  );
+
+  test(
     'forward group file only to negotiated members, including after reconnection',
     () async {
       final a = make('1'), b = make('2'), c = make('3');

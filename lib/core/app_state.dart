@@ -292,7 +292,8 @@ extension type Settings(ObsMap m) implements ObsMap {
   bool get torSnowflake => torBridges && m['torSnowflake'] == true;
   bool get torBridges => torSmp && m['torBridges'] == true;
   bool get torOnion => torSmp && m['torOnion'] == true;
-  bool get torSmp => maximum && m['torSmp'] == true;
+  // Old preferences can contain torSmp=false. Maximum always fails closed.
+  bool get torSmp => maximum;
   bool get autoUpdate => !maximum && m['autoUpdate'] == true;
   set autoUpdate(bool v) => m['autoUpdate'] = v;
   bool get backgroundRelay => m['backgroundRelay'] == true;

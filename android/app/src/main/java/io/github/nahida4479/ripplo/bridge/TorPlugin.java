@@ -17,7 +17,7 @@ import io.flutter.embedding.engine.plugins.FlutterPlugin;
 import io.flutter.plugin.common.MethodChannel;
 
 /** Bound to the Flutter engine, including during activity recreation. */
-public final class TorPlugin implements FlutterPlugin, BrambleTor {
+public final class TorPlugin implements FlutterPlugin, BrambleTor, BrambleBinding, BrambleSessionProvider {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private MethodChannel channel;
@@ -61,14 +61,57 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
         return port;
     }
 
+    @Override public int bindingId() { return activeConnection().id; }
+
+    public NostrGateway nostrGateway() {
+        Connection current = activeConnection();
+        try { return new NostrGateway(checkedBriarPort(current), current.id); }
+        catch (IOException e) { throw new IllegalStateException(e); }
+    }
+
     @Override public int briarSocks() {
         try { return checkedBriarPort(activeConnection()); }
         catch (IOException e) { throw new IllegalStateException(e); }
     }
 
-    private String publishPeer(int port, byte[] key) {
+    // A resumed Briar contact republishes the same address. An old operation
+    // must never remove that address from a replacement Tor service.
+    @Override public BrambleSession sessionTor() {
+        Connection owner = activeConnection();
+        int socks = owner.verifiedSocks;
+        return new BrambleSession() {
+            @Override public boolean current() {
+                return binding == owner && socks > 0 && owner.verifiedSocks == socks;
+            }
+            @Override public int briarSocks() {
+                if (!current()) throw new IllegalStateException("Tor retired");
+                try {
+                    int port = checkedBriarPort(owner);
+                    if (port != socks) throw new IllegalStateException("Tor changed");
+                    return port;
+                } catch (IOException e) { throw new IllegalStateException(e); }
+            }
+            @Override public String publishPending(int port, byte[] blob) {
+                if (blob == null || blob.length != 64) throw new IllegalArgumentException();
+                if (!current()) throw new IllegalStateException("Tor retired");
+                return publishPeer(owner, port, blob);
+            }
+            @Override public String publishBriar(int port) {
+                if (!current()) throw new IllegalStateException("Tor retired");
+                return publishPeer(owner, port, null);
+            }
+            @Override public void removeBriar(String host) {
+                if (binding != owner) return;
+                try { owner.service.delOnion(host); }
+                catch (IOException | IllegalStateException e) {
+                    android.util.Log.w("Messenger", "Briar session cleanup unavailable");
+                }
+            }
+        };
+    }
+
+    private String publishPeer(Connection current, int port, byte[] key) {
         try {
-            Connection current = activeConnection();
             String host = current.service.publish(port, checkedBriarPort(current), key);
             if (binding != current || host == null) throw new IllegalStateException("Tor stopped");
             return host;
@@ -77,10 +120,10 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
 
     @Override public String publishPending(int port, byte[] blob) {
         if (blob == null || blob.length != 64) throw new IllegalArgumentException();
-        return publishPeer(port, blob);
+        return publishPeer(activeConnection(), port, blob);
     }
 
-    @Override public String publishBriar(int port) { return publishPeer(port, null); }
+    @Override public String publishBriar(int port) { return publishPeer(activeConnection(), port, null); }
 
     @Override public void removeBriar(String host) {
         try { activeConnection().service.delOnion(host); }
@@ -113,6 +156,7 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
     }
 
     private final class Connection implements ServiceConnection {
+        final int id = generation;
         final long since = SystemClock.elapsedRealtime();
         final String kind;
         final int listener;
@@ -202,7 +246,7 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
                     String config = bridges.prepare(app, kind, line);
                     listener = bridges.listener(kind);
                     Files.write(TorService.getTorrc(app).toPath(), (
-                        config + "SocksPort auto IsolateSOCKSAuth\nHTTPTunnelPort 0\n" +
+                        config + "SocksPort auto IsolateSOCKSAuth IsolateDestAddr IsolateDestPort\nHTTPTunnelPort 0\n" +
                         "SafeLogging 1\nClientOnly 1\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 } catch (Exception | LinkageError error) {
                     cleanup();
@@ -285,6 +329,12 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
         channel = new MethodChannel(engine.getBinaryMessenger(), "messenger/tor");
         channel.setMethodCallHandler((call, result) -> {
             switch (call.method) {
+                case "binding": {
+                    Connection current = binding;
+                    result.success(current != null && current.verifiedSocks > 0 &&
+                        Integer.valueOf(current.verifiedSocks).equals(call.arguments) ? current.id : null);
+                    break;
+                }
                 case "progress": progress(result); break;
                 case "poll": poll(result, "", ""); break;
                 case "bridge": poll(result, call.argument("kind"), call.argument("line")); break;

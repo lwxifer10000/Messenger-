@@ -204,7 +204,7 @@ PARTIAL pentru 02, 05, 32 și 34. [Testul de recepție pe SMP local](tool/simple
 | Confirmare Onion pierdută | Retransmitere SMP și deduplicare după salvarea la destinatar | tor_native_test trecut cu SimpleX nativ, SMP și proxy SOCKS locale |
 | Invitații multiple Briar | Pseudonim comun opțional pentru asocieri noi, selecție și distribuție prin creator | briar_panel_lifecycle_test, briar_multi_test și BrambleExchangeTest. Verificări locale. |
 | Fișiere în grup | Extensie Bramble negociată între instanțe Messenger, 1 MiB, progres și integritate la export | Teste de ordine inversă, reluare, fragmente modificate și nume nesigure. Clientul oficial nu implementează extensia. |
-| Invitații Briar cu text | Notă opțională în invitație, păstrată la retransmitere | CheckBriarWire, briar_panel_lifecycle_test și BriarTorLab. Rămân de verificat clientul oficial și invitațiile temporare 0.1. |
+| Invitații Briar cu text | Notă opțională în invitație, păstrată la retransmitere | CheckBriarWire, briar_panel_lifecycle_test și BriarTorLab. Validatorul oficial a acceptat invitația temporară 0.1 și refuzul după restart. Rămâne proba cu aplicația pe Android. |
 | Tor Onion P2P izolat | Asociere, confirmări, sesiune restaurată, atașament privat temporar, grup și revocare | Circuite reale pe relee loopback, fără ieșiri. Tor public blocat la 5%, aplicația oficială Android neverificată. |
 | Recuperare la pornirea Tor | Repornire limitată și verificarea punții la termen | Teste Flutter trecute. Tor public blocat în mediu |
 | Bramble upstream | Fluxuri bidirecționale cu implementarea oficială, BSP și BDF | Test JVM trecut după stabilirea cheilor. Asocierea cu Briar Android rămâne de testat |

@@ -24,7 +24,7 @@ public class CheckBriarWire {
     public static org.briarproject.bramble.api.data.BdfReaderFactory readerFactory() {
         return new BdfReaderFactoryImpl();
     }
-    static byte[] encode(BdfList list) throws Exception {
+    public static byte[] encode(BdfList list) throws Exception {
         var out = new ByteArrayOutputStream();
         new BdfWriterImpl(out).writeList(list);
         return out.toByteArray();
@@ -43,7 +43,8 @@ public class CheckBriarWire {
         var author = BdfList.of(1, "Creator", Arrays.copyOfRange(pub, pub.length-32, pub.length));
         var api = BrambleGroups.Companion;
         var hex = HexFormat.of();
-        var session = new BrambleGroups(new Ed25519PrivateKeyParameters(new SecureRandom()),
+        var localKey = new Ed25519PrivateKeyParameters(new SecureRandom());
+        var session = new BrambleGroups(localKey,
                 hex.formatHex(api.author(author)));
         var salt = new byte[32];
         var gid = api.group(BrambleGroups.CLIENT, encode(BdfList.of(author,"Friends",salt)));
@@ -61,6 +62,13 @@ public class CheckBriarWire {
         if (!Long.valueOf(60000L).equals(receivedInvite.get("inviteTimer"))) throw new IOException("timer");
         if (!"Bun venit".equals(receivedInvite.get("note"))) throw new IOException("invitation text");
         if (!room.equals(session.receive(invite).get("room"))) throw new IOException("invite");
+        // An offline refusal must reproduce the same LEAVE after the note expires.
+        var restored = new BrambleGroups(localKey, hex.formatHex(api.author(author)));
+        restored.restore(List.of(Map.of("room",room, "id",receivedInvite.get("id"),
+                "time",100L, "kind","invite")));
+        var decline = restored.create(room,"decline",101,"").getFirst();
+        if (!Arrays.equals(decline.getBody(),encode(BdfList.of(2,gid.getBytes(),null))))
+            throw new IOException("restored refusal dependency");
         var accept = session.create(room,"accept",101,"").getFirst();
         if (!Arrays.equals(accept.getBody(),encode(BdfList.of(1,gid.getBytes(),null))))
             throw new IOException("accept");
@@ -78,6 +86,8 @@ public class CheckBriarWire {
         // otherwise swapping the two fields would still pass this check.
         var next = session.create(room,"post",105,"Next").getFirst();
         var reply = session.create(room,"post",106,"Reply",hex.formatHex(post.getId().getBytes())).getFirst();
+        org.briarproject.briar.privategroup.CheckBriarGroup.run(
+                author, salt, join, post, next, reply);
         var replyReader = new BdfReaderImpl(new ByteArrayInputStream(reply.getBody()),8,65535,true);
         var answer = replyReader.readList();
         if (!replyReader.eof() || !Arrays.equals(reply.getBody(),encode(BdfList.of(
@@ -100,6 +110,20 @@ public class CheckBriarWire {
         var reader = new BdfReaderImpl(new ByteArrayInputStream(localInvite.getBody()),8,65535,true);
         var body = reader.readList();
         var creator = body.getList(1);
+        var helper = new org.briarproject.briar.privategroup.CheckBriarGroup();
+        var sender = helper.parseAndValidateAuthor(creator).getId();
+        var recipient = helper.parseAndValidateAuthor(author).getId();
+        if (!Arrays.equals(sender.getBytes(), session.getMine()) ||
+            !Arrays.equals(recipient.getBytes(), api.author(author))) throw new IOException("author ID");
+        for (String client : List.of(BrambleGroups.INVITATIONS, "org.briarproject.briar.messaging")) {
+            var expected = interop.GroupFactories.contact(helper, client, sender, recipient);
+            if (!expected.equals(interop.GroupFactories.contact(helper, client, recipient, sender)) ||
+                !expected.equals(api.contact(client, recipient.getBytes(), sender.getBytes())))
+                throw new IOException("contact group ID");
+            if (client.equals(BrambleGroups.INVITATIONS) && !expected.equals(session.getInvites()))
+                throw new IOException("invitation channel");
+        }
+        System.out.println("PASS official author IDs and bidirectional private messaging and invitation channel IDs");
         var localId = api.group(BrambleGroups.CLIENT, encode(BdfList.of(creator,"Friends",salt)));
         if (!reader.eof() || !Arrays.equals(localInvite.getBody(),
                 encode(BdfList.of(0,creator,"Friends",salt,null,body.getRaw(5)))))
@@ -121,6 +145,8 @@ public class CheckBriarWire {
         var stop = session.create(localRoom,"closed",109,"").getFirst();
         if (!Arrays.equals(stop.getBody(),encode(BdfList.of(2,localId.getBytes(),shared.getId().getBytes()))))
             throw new IOException("creator leave dependency");
+        org.briarproject.briar.privategroup.invitation.CheckBriarInvitation.run(
+                localId, localInvite, shared, stop, accept, invite, decline);
         System.out.println("PASS upstream BDF invite, JDK signatures, accept, JOIN, threaded POST and LEAVE in both roles");
     }
     public static byte[] modern(String text, boolean timed) throws Exception {
@@ -135,6 +161,9 @@ public class CheckBriarWire {
         new BdfWriterImpl(out).writeList(BdfList.of(1, "image/jpeg"));
         out.write(bytes);
         return out.toByteArray();
+    }
+    public static byte[] untimedPhoto(byte[] id) throws Exception {
+        return encode(BdfList.of(0, "photo", BdfList.of(BdfList.of(id, "image/jpeg"))));
     }
     public static byte[] photoHeader(byte[]... ids) throws Exception {
         var out = new ByteArrayOutputStream();

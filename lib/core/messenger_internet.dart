@@ -39,6 +39,9 @@ extension _Internet on _Base {
         active() &&
         contactOf(id) != null &&
         !truthy(contactOf(id)?.request);
+    bool authorized() => privateRoute == null
+        ? mobile._known(id)
+        : mobile._privateKnown(id) && enabled();
     final peer = contactOf(id);
     enqueue(() async {
       if (!enabled() ||
@@ -66,9 +69,7 @@ extension _Internet on _Base {
       // Signal has consumed this message key. A socket change must not
       // discard the opened packet. Recheck consent, identity and lifecycle
       // separately from the transient network state before local commit.
-      if (session.closed ||
-          !identical(contactOf(id), peer) ||
-          !mobile._known(id)) {
+      if (session.closed || !identical(contactOf(id), peer) || !authorized()) {
         return;
       }
       final sender = deriveIds(r.ik);
@@ -80,24 +81,93 @@ extension _Internet on _Base {
       final decoded = jsonDecode(unutf8(r.plaintext));
       if (decoded is! Map<String, dynamic>) return;
       if (privateRoute != null) {
+        if (const {
+          'group',
+          'groupPart1',
+          'groupMod1',
+          'savedV1',
+        }.contains(decoded['t'])) {
+          final g = decoded['g'];
+          bool live() =>
+              enabled() &&
+              mobile._groupChannel(id, privateRoute) &&
+              chatOf(g as String)?.vaultHidden != true;
+          if (g is! String || !_msgGroupRe.hasMatch(g) || !live()) return;
+          final control = decoded['t'] == 'groupPart1'
+              ? session.frames.accept(
+                  '${privateRoute.name}:$id',
+                  decoded,
+                  now(),
+                )
+              : decoded;
+          if (control == null) {
+            accepted = true;
+            return;
+          }
+          if (control['t'] == 'savedV1' && control['key'] == 'g/$g') {
+            await _resolveSaved(id, 'g/$g');
+            accepted = true;
+          } else if (control['t'] == 'groupMod1') {
+            await _moderationInput(id, control);
+            accepted = true;
+          } else if (control['t'] == 'group' && control['savedV1'] == true) {
+            await onGroup(id, control);
+            if (live() &&
+                chatOf(g)?['owner'] == id &&
+                (await db.get('chats', g) as Map?)?['owner'] == id) {
+              accepted = true;
+              await mobile._sendSealed(
+                id,
+                privateRoute == PrivateRoute.nostr
+                    ? DeliveryPath.nostr
+                    : DeliveryPath.briar,
+                {'t': 'savedV1', 'g': g, 'key': 'g/$g'},
+                live,
+              );
+            }
+          }
+          return;
+        }
+        if (decoded['t'] == 'onionAddress1' &&
+            decoded['address'] is String &&
+            mobile.privateTorReady) {
+          await mobile._rotatePeer(id, decoded['address'] as String);
+          accepted = true;
+          return;
+        }
+        if (decoded['t'] == 'autoRoutes1') {
+          mobile._receiveAuto(id, decoded);
+          accepted = true;
+          return;
+        }
         if (decoded['id'] is! String) return;
         final g = decoded['g'];
         if (g != null &&
-            (g is! String ||
-                privateRoute != PrivateRoute.nostr ||
-                !mobile._groupAllowed(id, g))) {
+            (g is! String || !mobile._groupAllowed(id, g, privateRoute))) {
           return;
         }
-        if (privateRoute == PrivateRoute.nostr &&
+        if (privateRoute != PrivateRoute.session &&
             const {'nrFile1', 'nrStored1'}.contains(decoded['t'])) {
-          accepted = await mobile._receiveMedia(id, decoded, enabled);
+          accepted = await mobile._receiveMedia(
+            id,
+            decoded,
+            enabled,
+            privateRoute == PrivateRoute.nostr
+                ? DeliveryPath.nostr
+                : DeliveryPath.briar,
+          );
           return;
         }
         if (decoded['t'] == 'smpReceipt') {
           final mid = decoded['id'] as String;
           if (decoded['privateVia'] != privateRoute.name ||
               state.outbox[mid]?.chatId != (g ?? id) ||
-              (g != null && !mobile._groupReserve(id, state.outbox[mid]!))) {
+              (g != null &&
+                  !mobile._groupReserve(
+                    id,
+                    state.outbox[mid]!,
+                    privateRoute,
+                  ))) {
             return;
           }
           await mobile._delivered(id, mid, privateRoute: privateRoute);
@@ -118,7 +188,9 @@ extension _Internet on _Base {
           (decoded['t'] == 'msg' || decoded['t'] == 'smpReceipt')) {
         mobile._onion?.learn(id, decoded['onionV1']);
       }
-      final body = decoded['t'] == 'groupPart1' && xfile == null
+      final body =
+          const {'groupPart1', 'filePart1'}.contains(decoded['t']) &&
+              xfile == null
           ? session.frames.accept(id, decoded, now())
           : decoded;
       if (body == null) {
@@ -131,6 +203,20 @@ extension _Internet on _Base {
             !xfile.outgoing &&
             xfile.caption == 'X1.${b64(payload)}') {
           accepted = await xftp._offer(id, lane, xfile, body);
+        }
+        return;
+      }
+      if (const {'nrFile1', 'nrStored1'}.contains(body['t'])) {
+        if (lane != null &&
+            privateRoute == null &&
+            body['id'] is String &&
+            (body['g'] == null || body['g'] is String)) {
+          accepted = await mobile._receiveMedia(
+            id,
+            body,
+            enabled,
+            DeliveryPath.simplex,
+          );
         }
         return;
       }
@@ -307,8 +393,12 @@ extension _Internet on _Base {
           : mobile._inboxKey(id, mid);
       if (unsent.contains(local)) return;
       if (await _deletedText(local)) {
-        if (enabled() && identical(contactOf(id), peer) && mobile._known(id)) {
-          await mobile._ack(id, mid, lane);
+        if (enabled() && identical(contactOf(id), peer) && authorized()) {
+          if (privateSaved != null) {
+            privateSaved(mid, body['g'] as String?);
+          } else {
+            await mobile._ack(id, mid, lane);
+          }
           accepted = true;
         }
         return;
@@ -317,12 +407,13 @@ extension _Internet on _Base {
       bool stillAuthorized() =>
           !session.closed &&
           identical(contactOf(id), peer) &&
-          mobile._known(id) &&
+          authorized() &&
           peer?.ik == identity;
       try {
         final arrival = now();
         final row = {
           'ik': identity,
+          'source': ?privateRoute?.name,
           'data': b64(r.plaintext),
           'localArrivalMs': arrival,
         };
@@ -363,6 +454,7 @@ extension _Internet on _Base {
           chat,
           lane,
           localArrival: arrival,
+          privateCheck: privateRoute == null ? null : authorized,
           onionSaved:
               onionSaved ??
               (privateSaved == null
@@ -375,7 +467,7 @@ extension _Internet on _Base {
         await mobile._finishInbox(id, mid);
       } catch (error) {
         mobile._storageErrors++;
-        if (!session.closed && mobile._known(id)) mobile._stageRetry(id, mid);
+        if (!session.closed && authorized()) mobile._stageRetry(id, mid);
         diagLog('simplex local save failed ${error.runtimeType}');
       }
     });
@@ -396,6 +488,7 @@ extension _Internet on _Base {
     String chat,
     int? lane, {
     int? localArrival,
+    bool Function()? privateCheck,
     void Function(String)? onionSaved,
   }) async {
     final session = _delivery;
@@ -406,7 +499,7 @@ extension _Internet on _Base {
     final saved = await db.get('messages', local);
     final accepted =
         !session.closed &&
-        mobile._known(id) &&
+        (privateCheck?.call() ?? mobile._known(id)) &&
         saved is Map &&
         saved['status'] == 'received' &&
         saved['chatId'] == chat &&

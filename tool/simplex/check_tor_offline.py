@@ -17,7 +17,7 @@ def check(binary, transport, lines):
         config = root / "torrc"
         config.write_text(
             f"DisableNetwork 1\nControlSocket {control}\nDataDirectory {root}\n"
-            "ClientOnly 1\nSocksPort auto IsolateSOCKSAuth\nHTTPTunnelPort 0\n"
+            "ClientOnly 1\nSocksPort auto IsolateSOCKSAuth IsolateDestAddr IsolateDestPort\nHTTPTunnelPort 0\n"
             f"SafeLogging 1\nUseBridges 1\nClientTransportPlugin {plugin}\n"
             + "".join(f"Bridge {line}\n" for line in lines)
         )

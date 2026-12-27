@@ -81,7 +81,7 @@ void main() {
     },
   );
   test(
-    'Maximum does not enroll a user in SimpleX or silently opt in to Tor on upgrade',
+    'Maximum always requires Tor and never enables a disabled transport',
     () async {
       nodes.clear();
       final raw = MemoryRawStore(), mesh = StableMesh(), gate = _Unavailable();
@@ -91,8 +91,7 @@ void main() {
       await a.init();
       await a.createProfile('Test');
       await a.changeSecurityProfile(SecurityProfile.maximum);
-      expect(a.state.settings.torSmp, false);
-      await a.changeSecurityProfile(SecurityProfile.maximum, useTor: true);
+      a.state.settings['torSmp'] = false;
       expect(a.state.settings.torSmp, true);
       await a.close();
       final b = make();
@@ -102,7 +101,7 @@ void main() {
       expect(b.mobile.enabled, false);
       expect(gate.attempts, 0);
       await b.changeSecurityProfile(SecurityProfile.maximum);
-      expect(b.state.settings.torSmp, false);
+      expect(b.state.settings.torSmp, true);
       expect(b.state.settings.maximum, true);
     },
   );

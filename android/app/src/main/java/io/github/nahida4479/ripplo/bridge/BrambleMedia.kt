@@ -11,6 +11,13 @@ internal class BrambleMedia {
     private data class Header(val text: String, val timer: Long, val refs: Map<MessageId,String>)
     private val waiting = linkedMapOf<MessageId,Header>()
     private val files = linkedMapOf<MessageId,Part>()
+    // A later album may reference an already ACKed attachment. Retain at
+    // most one album of non-expiring parts inside the existing 64-part cap.
+    private val recent = linkedSetOf<MessageId>()
+    // A timed part may still be needed by an already pending album. Keep
+    // its restriction across receive calls until that dependency is gone.
+    private val timed = mutableSetOf<MessageId>()
+    private fun needed(id: MessageId) = waiting.values.any { id in it.refs }
 
     companion object {
         const val SEND_LIMIT = 32668
@@ -35,10 +42,11 @@ internal class BrambleMedia {
             if (files.size >= 64 && m.id !in files) {
                 // Out-of-order parts have no ACK. Prefer a part requested by
                 // a waiting header to an orphan that can be offered again.
-                require(waiting.values.any { it.refs[m.id] == type })
-                val orphan = files.keys.firstOrNull { key ->
-                    waiting.values.none { key in it.refs }
-                } ?: throw IllegalStateException("Media queue full")
+                val orphan = recent.firstOrNull { !needed(it) } ?: run {
+                    require(waiting.values.any { it.refs[m.id] == type })
+                    files.keys.firstOrNull { !needed(it) } ?: throw IllegalStateException("Media queue full")
+                }
+                recent.remove(orphan)
                 files.remove(orphan)
             }
             files[m.id]=Part(type,raw.copyOfRange(offset,raw.size))
@@ -61,6 +69,7 @@ internal class BrambleMedia {
                 require(refs.put(MessageId(bytes),type)==null)
             }
             if(refs.isEmpty())return mapOf(m.id to Body(text,ttl,emptyMap()))
+            if (m.id !in waiting && refs.keys.any(timed::contains)) return emptyMap()
             require(refs.all { (key,type) -> key !in files || files.getValue(key).type == type })
             require(waiting.size<32 || m.id in waiting)
             waiting[m.id]=Header(text,ttl,refs)
@@ -80,12 +89,24 @@ internal class BrambleMedia {
             it.remove()
             complete[id]=Body(h.text,h.timer,h.refs.keys.associateWith(files::getValue))
         }
-        // An ACK for one message can stop retransmission of a photo
-        // that is also referenced by another incomplete album.
-        complete.values.forEach { body ->
-            body.parts.keys.forEach { key ->
-                if (waiting.values.none { key in it.refs }) files.remove(key)
+        // A part may also belong to a still-incomplete album. Never
+        // evict a dependency or extend the lifetime of timed attachments.
+        for (body in complete.values) if (body.timer != 0L) timed.addAll(body.parts.keys)
+        for (body in complete.values) for (key in body.parts.keys) {
+            recent.remove(key)
+            if (key !in timed) recent.add(key)
+        }
+        // Also release parts when a conflicting header was discarded.
+        timed.removeAll { key ->
+            if (needed(key)) false else {
+                files.remove(key)
+                true
             }
+        }
+        while (recent.size > 10) {
+            val oldest = recent.first()
+            recent.remove(oldest)
+            if (!needed(oldest)) files.remove(oldest)
         }
         return complete
     }

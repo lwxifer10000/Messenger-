@@ -16,6 +16,85 @@ void main() {
   final calls = <MethodCall>[];
   final frame = Uint8List.fromList([1, 4, 7]);
   test(
+    'expired invitation keeps only pending refusal context until ACK',
+    () async {
+      const bridge = MethodChannel('messenger/peerRoutes');
+      final invite = '1' * 64, refusal = '2' * 64;
+      Map data = {
+        'author': peer,
+        'auto': true,
+        'entries': [
+          {
+            'room': own,
+            'kind': 'invite',
+            'out': false,
+            'expires': 1,
+            'mid': invite,
+            'event': {
+              'id': invite,
+              'time': 100,
+              'name': 'secret',
+              'note': 'private',
+            },
+          },
+          {
+            'room': own,
+            'kind': 'decline',
+            'out': true,
+            'pending': true,
+            'stamp': 101,
+            'text': '',
+          },
+        ],
+      };
+      var sent = 0;
+      binary.setMockMethodCallHandler(bridge, (call) async {
+        switch (call.method) {
+          case 'briarStart':
+            expect(call.arguments['history'].first, {
+              'room': own,
+              'kind': 'invite',
+              'id': invite,
+              'time': 100,
+            });
+            return 'handle';
+          case 'briarPoll':
+            return {
+              'author': peer,
+              'ready': true,
+              'privateGroups': true,
+              'mid': '',
+              'acks': [if (sent == 2) refusal],
+            };
+          case 'briarGroup':
+            expect(call.arguments['kind'], 'decline');
+            sent++;
+            return {'room': own, 'kind': 'decline', 'id': refusal, 'time': 101};
+          case 'briarClose':
+            return true;
+          default:
+            fail(call.method);
+        }
+      });
+      addTearDown(() => binary.setMockMethodCallHandler(bridge, null));
+      for (var attempt = 0; attempt < 2; attempt++) {
+        final w = BriarWindow(slot, () => true, () async => data, (m) async {
+          data = jsonDecode(jsonEncode(m)) as Map;
+        });
+        await w.restore();
+        expect(jsonEncode(data), isNot(contains('private')));
+        expect(jsonEncode(data), isNot(contains('secret')));
+        expect(w.hasRoomEvent(own, 'invite'), false);
+        await w.tick();
+        if (attempt == 1) await w.tick();
+        await w.close();
+      }
+      expect(sent, 2);
+      expect(data['entries'], hasLength(1));
+      expect(data['entries'].single['pending'], false);
+    },
+  );
+  test(
     'sealed Messenger fallback requires negotiated BSP and isolates chat history',
     () async {
       const bridge = MethodChannel('messenger/peerRoutes');
@@ -23,12 +102,16 @@ void main() {
       int delivered = 0, sent = 0, ready = 0;
       Map? incoming;
       Map? last;
+      var pollCount = 0;
       binary.setMockMethodCallHandler(bridge, (call) async {
         switch (call.method) {
           case 'briarStart':
+            pollCount = 0;
             return 'handle';
           case 'briarPoll':
             last = call.arguments as Map;
+            expect(last!['ackThrough'], pollCount == 0 ? null : pollCount);
+            pollCount++;
             final packet = incoming;
             incoming = null;
             return {
@@ -38,6 +121,7 @@ void main() {
               'mid': packet?['id'] ?? '',
               'text': '',
               'acks': [slot],
+              'ackThrough': pollCount,
               'envelope': ?packet?['bytes'],
             };
           case 'briarEnvelope':
@@ -340,6 +424,58 @@ void main() {
         () => BriarChunks.outgoing(Uint8List(BriarChunks.limit + 1), 1),
         throwsFormatException,
       );
+    },
+  );
+
+  test(
+    'Briar commits verified receipts even if simultaneous inbox is full',
+    () async {
+      const bridge = MethodChannel('messenger/peerRoutes');
+      final rows = <Map>[
+        {'mid': slot, 'out': true, 'pending': true, 'timer': 60000, 'stamp': 4},
+        {
+          'file': 'file',
+          'out': true,
+          'ids': {'0': own},
+          'done': <int>[],
+        },
+        for (var i = 0; i < 254; i++) {'out': false, 'text': 'history'},
+      ];
+      Map data = {'author': peer, 'auto': true, 'entries': rows};
+      final saved = <String>[];
+      binary.setMockMethodCallHandler(bridge, (call) async {
+        switch (call.method) {
+          case 'briarStart':
+            return 'handle';
+          case 'briarPoll':
+            saved.add(call.arguments['saved'] as String);
+            return {
+              'author': peer,
+              'ready': true,
+              'mid': peer,
+              'text': 'new',
+              'acks': [slot, own],
+              'ackThrough': 2,
+            };
+          case 'briarClose':
+            return true;
+          default:
+            fail(call.method);
+        }
+      });
+      addTearDown(() => binary.setMockMethodCallHandler(bridge, null));
+      final live = BriarWindow(slot, () => true, () async => data, (m) async {
+        data = jsonDecode(jsonEncode(m)) as Map;
+      })..now = () => 1000;
+      await live.restore();
+      await live.tick();
+      expect(live.issue, 'full');
+      expect(data['entries'][0]['pending'], false);
+      expect(data['entries'][0]['expires'], 61000);
+      expect(data['entries'][1]['done'], [0]);
+      expect(data['entries'], hasLength(256));
+      expect(saved, ['']);
+      await live.close();
     },
   );
 
@@ -899,6 +1035,53 @@ void main() {
     },
   );
 
+  test(
+    'Briar pauses without closing during optional Tor verification',
+    () async {
+      const bridge = MethodChannel('messenger/peerRoutes');
+      final calls = <String>[];
+      binary.setMockMethodCallHandler(bridge, (call) async {
+        calls.add(call.method);
+        switch (call.method) {
+          case 'briarStart':
+            return 'handle';
+          case 'briarPoll':
+            return {'ready': true, 'author': peer, 'mid': ''};
+          case 'briarClose':
+            return true;
+          default:
+            fail(call.method);
+        }
+      });
+      addTearDown(() => binary.setMockMethodCallHandler(bridge, null));
+      var online = true, checking = false;
+      final live = BriarWindow(
+        slot,
+        () => true,
+        () async => {'author': peer, 'auto': true, 'entries': []},
+        (_) async {},
+      )..network = () => online;
+      live.checkingTor = () => checking;
+      await live.restore();
+      await live.tick();
+      expect(live.connected, isTrue);
+      online = false;
+      checking = true;
+      await live.tick();
+      expect(live.connected, isTrue);
+      expect(calls, ['briarStart', 'briarPoll']);
+      online = true;
+      checking = false;
+      await live.tick();
+      expect(calls, ['briarStart', 'briarPoll', 'briarPoll']);
+      online = false;
+      await live.tick();
+      expect(live.connected, isFalse);
+      expect(calls.last, 'briarClose');
+      await live.close();
+    },
+  );
+
   test('Briar reduced JPEG fits one BSP attachment', () {
     final src = img.Image(width: 850, height: 800);
     for (final p in src) {
@@ -1137,6 +1320,10 @@ void main() {
       false,
     );
     expect(() => isolated.add(direct), throwsStateError);
+    isolated.add(direct, optionalOnion: true);
+    expect(isolated.usesTor(PrivateRoute.briar), isTrue);
+    expect(isolated.usesTor(PrivateRoute.nostr), isFalse);
+    expect(isolated.viaTor, isFalse);
     direct.close();
     isolated.close();
     calls.clear();

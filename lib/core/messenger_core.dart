@@ -1,6 +1,7 @@
 import 'live_position.dart' show LiveClock;
 import 'xftp_receipt.dart';
 import '../routing/private_routes.dart';
+import '../routing/delivery_speed.dart';
 import '../simplex/onion.dart';
 import '../simplex/tor.dart';
 import 'dart:async';
@@ -60,6 +61,7 @@ part 'messenger_internet.dart';
 part 'messenger_mobile.dart';
 part 'messenger_private_routes.dart';
 part 'automatic_routes.dart';
+part 'profile_routes.dart';
 part 'messenger_invites.dart';
 part 'messenger_rtc.dart';
 part 'messenger_handover.dart';
@@ -1113,6 +1115,7 @@ abstract class _Base {
     String peer, {
     bool read = false,
     String? route,
+    bool viaTor = false,
   }) {
     final session = _delivery;
     final storage = db;
@@ -1128,7 +1131,18 @@ abstract class _Base {
         'undelivered': left,
         'delivered': msg.total - left.length,
         if (read) 'readByPeer': true,
-        if (route != null) ...{'deliveryRoute': route, 'viaInternet': true},
+        if (route != null) ...{
+          'deliveryRoute': route,
+          'viaInternet': true,
+          if (msg.chatId != peer)
+            'groupRoutes': <String, Object?>{
+              if (msg['groupRoutes'] is Map)
+                ...(msg['groupRoutes'] as Map).cast<String, Object?>(),
+              peer: {'route': route, 'tor': viaTor},
+            }
+          else if (viaTor)
+            'deliveredViaTor': true,
+        },
         if (left.isEmpty) 'status': 'delivered',
       };
       final remove = [
@@ -1140,6 +1154,8 @@ abstract class _Base {
           'nostrRetryAt',
           'nostrGroupAt',
           'nrFiles',
+          if (msg.chatId != peer)
+            ...msg.keys.where((key) => key.startsWith('viaTor_')),
         ],
         if (route != null) 'privateSubmission',
       ];
@@ -1607,7 +1623,10 @@ abstract class _Base {
         // Repair legacy settings before the next backup. A failed migration
         // must never block the inbox, and will be retried on the next launch.
         try {
-          await db.put('kv', 'settings', {...settings, 'backgroundRelay': true});
+          await db.put('kv', 'settings', {
+            ...settings,
+            'backgroundRelay': true,
+          });
         } catch (error) {
           diagLog('Inbox preference migration deferred: ${error.runtimeType}');
         }
@@ -1736,6 +1755,11 @@ abstract class _Base {
           _resumeAuthority();
         });
         return;
+      }
+      // Read the veto before the first neighbour callback can wake the outbox.
+      if (!restored && mobile.supported) {
+        mobile._loadingRoutes = true;
+        await mobile._loadAutomatic();
       }
       if (!restored) enqueue(_recoverTransfers);
       await start();
@@ -2270,7 +2294,7 @@ abstract class _Base {
     String? via,
     void Function()? onAckTimeout,
   ]) {
-    if (_suspendTraffic || state.settings.nearbyOff) {
+    if (_suspendTraffic || state.settings.nearbyOff || state.settings.maximum) {
       return Future.value(txFail);
     }
     if (state.settings.directMesh && pkt[1] == PacketType.data) {
@@ -2484,7 +2508,9 @@ abstract class _Base {
     await db.put('kv', 'profile', {'name': clean});
     loadMe(clean);
     state.needsOnboarding = false;
+    if (mobile.supported) await mobile._loadAutomatic();
     await start();
+    if (mobile._maintain) mobile._watch();
   }
 
   void pushProfile() {
@@ -2879,12 +2905,14 @@ abstract class _Base {
   bool get profileIncomplete => _profileIncomplete;
   bool get _suspendTraffic => _changingProfile || _profileIncomplete;
   bool get profileBusy =>
+      mobile._autoChanging ||
+      mobile._disabling != null ||
       _changingProfile ||
       state.call != null ||
       groupCalls.busy ||
       documents.busy ||
       xftp._active.isNotEmpty ||
-      _delivery.sending.isNotEmpty ||
+      _delivery.sending.keys.any((id) => state.outbox[id]?.att != null) ||
       _delivery.checks.isNotEmpty;
   bool recentRadioPeer(String id) {
     final peer = contactOf(id);
@@ -2907,13 +2935,12 @@ abstract class _Base {
 
   Future<void> changeSecurityProfile(
     SecurityProfile profile, {
-    bool useTor = false,
     bool bridges = false,
     bool snowflake = false,
     bool onion = false,
     String webTunnel = '',
   }) async {
-    final tor = profile == SecurityProfile.maximum && useTor;
+    final tor = profile == SecurityProfile.maximum;
     bridges = tor && bridges;
     snowflake = bridges && snowflake;
     onion = tor && onion;
@@ -2924,7 +2951,6 @@ abstract class _Base {
     if (webTunnel.isNotEmpty && !validWebTunnel(webTunnel)) {
       throw const FormatException('WebTunnel');
     }
-    if (tor && torGateway == null) throw StateError('tor unavailable');
     final prefs = state.settings;
     if (profileBusy || _delivery.closed) throw RipploError('privacyBusy');
     if (profile == prefs.profile &&
@@ -2939,21 +2965,21 @@ abstract class _Base {
     _changingProfile = true;
     mobile.clearPrivateRoutes();
     final wasMaximum = prefs.maximum;
-    final recovering = profileIncomplete;
+
     final previous = prefs['securityProfile'];
     try {
-      if (wasMaximum) await mobile._pauseForPrivacy();
+      mobile._intent++;
+      if (wasMaximum || !tor) await mobile._pauseForPrivacy();
       // Do not reopen an online path before the less restrictive choice is durable.
       if (wasMaximum && profile != SecurityProfile.maximum) {
         await db.put('kv', 'settings', {
           ...prefs,
           'securityProfile': profile.name,
-          'torSmp': false,
           'hidden': true,
         });
       }
       prefs['securityProfile'] = profile.name;
-      prefs['torSmp'] = tor;
+      prefs.remove('torSmp');
       prefs['torBridges'] = bridges;
       prefs['torSnowflake'] = snowflake;
       prefs['torOnion'] = onion;
@@ -2998,12 +3024,11 @@ abstract class _Base {
       if (prefs.maximum || wasMaximum) _profileIncomplete = true;
       rethrow;
     } finally {
+      mobile._applyProfile();
       _changingProfile = false;
-      if (!profileIncomplete &&
-          (wasMaximum || recovering || tor) &&
-          (!prefs.maximum || prefs.torSmp)) {
+      if (!profileIncomplete && (!prefs.maximum || prefs.torSmp)) {
         mobile._resumeAfterPrivacy();
-      } else if (mobile.enabled) {
+      } else if (mobile._maintain) {
         // A maintenance tick may have observed the transition and stopped.
         mobile._scheduleMaintenance();
       }
@@ -3107,9 +3132,7 @@ abstract class _Base {
       if (patch.containsKey('privateAlerts')) {
         await mesh.setSecure(state.settings.appLock);
       }
-      if (patch.keys.any(
-        const {'nearbyOff', 'directMesh'}.contains,
-      )) {
+      if (patch.keys.any(const {'nearbyOff', 'directMesh'}.contains)) {
         await _startTransport();
       }
     }

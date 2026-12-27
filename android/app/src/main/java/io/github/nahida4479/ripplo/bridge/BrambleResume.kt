@@ -27,7 +27,7 @@ internal class BrambleResume(
         val onion: String, val seed: ByteArray, var period: Long,
         var outgoing: Long, var incoming: Long, val keys: Array<ByteArray>, var ready: Boolean, var minor: Int=0, var privateGroups: Boolean=false,
         var revision: Long = -1)
-    private var state: State? = null
+    @Volatile private var state: State? = null
     private var last: ByteArray? = null
     private var pendingNumber = -1L
     val installed get() = state != null
@@ -43,8 +43,10 @@ internal class BrambleResume(
             check(!cancelled)
             last = load()
             if (last != null) require(decode(last!!).author == s.author)
-            state = s
+            // The UI can poll concurrently. Publish resumability only after
+            // the encrypted store has completed its write and read-back.
             commit(s)
+            state = s
         }
     }
 
@@ -68,6 +70,7 @@ internal class BrambleResume(
             out.writeLong(s.revision)
         }
         val data = bytes.toByteArray()
+        check(!cancelled)
         store(data)
         last = data
     }
@@ -87,13 +90,16 @@ internal class BrambleResume(
         }
     }
 
-    fun restore(): State {
+    fun restore(): State = synchronized(lock) {
+        // Serialize AtomicFile reads with replacement and deletion.
+        check(!cancelled)
         val raw = checkNotNull(load()) { "Pairing required" }
         val s = decode(raw)
         require(expected == s.author && expected.isNotEmpty())
+        check(!cancelled)
         last = raw
         state = s
-        return s
+        s
     }
 
     fun accepted() {
@@ -131,6 +137,10 @@ internal class BrambleResume(
         }
     }
 
+    // A disconnected or unrelated visitor must not consume the listener.
+    // Only this pre-session failure is retryable, before reserving a writer.
+    private class UnmatchedStream : IOException("No matching incoming stream")
+
     fun open(socket: Socket, now: Long, incomingConnection: Boolean): BrambleChat {
         val s = checkNotNull(state)
         val period = now / (MAX_CLOCK_DIFFERENCE+30000L)
@@ -159,10 +169,15 @@ internal class BrambleResume(
         }
         val writer = if (incomingConnection) null else start()
         val tag = ByteArray(TAG_LENGTH)
-        DataInputStream(socket.getInputStream()).readFully(tag)
-        val number = (s.incoming..minOf(0xffffffffL,s.incoming+31)).first {
-            MessageDigest.isEqual(tag,BramblePending.tag(s.keys[2],it))
+        try {
+            DataInputStream(socket.getInputStream()).readFully(tag)
+        } catch (e: IOException) {
+            if (!incomingConnection) throw e
+            throw UnmatchedStream()
         }
+        val number = (s.incoming..minOf(0xffffffffL,s.incoming+31)).firstOrNull {
+            MessageDigest.isEqual(tag,BramblePending.tag(s.keys[2],it))
+        } ?: throw UnmatchedStream()
         pendingNumber = number
         val reader = StreamReaderImpl(StreamDecrypterImpl(socket.getInputStream(),
             XSalsa20Poly1305AuthenticatedCipher(),number,SecretKey(s.keys[3].clone())))
@@ -173,6 +188,7 @@ internal class BrambleResume(
         val s = restore()
         fun session(socket: Socket, incoming: Boolean) {
             socket.use {
+                tor.checkSession()
                 live.attach(socket)
                 socket.soTimeout = 15000
                 live.run(open(socket,System.currentTimeMillis(),incoming))
@@ -195,10 +211,16 @@ internal class BrambleResume(
                 val host = tor.publishPending(srv.localPort,blob)
                 try {
                     check(host == BramblePending.onion(Ed25519PrivateKeyParameters(s.seed,0).generatePublicKey().encoded))
-                    while (!live.ended && live.recent()) {
+                    var rejected = 0
+                    while (!cancelled && !live.ended && live.recent()) {
+                        tor.checkSession()
                         val socket = try { srv.accept() } catch (_: SocketTimeoutException) { continue }
-                        session(socket,true)
-                        break
+                        try {
+                            session(socket,true)
+                            break
+                        } catch (e: UnmatchedStream) {
+                            if (++rejected >= 4) throw e
+                        }
                     }
                 } finally { tor.removeBriar(host) }
             }

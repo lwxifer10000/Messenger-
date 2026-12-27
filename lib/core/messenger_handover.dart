@@ -70,6 +70,8 @@ extension _Handover on _Base {
                 (m) =>
                     m.waiting &&
                     _canRelay(m) &&
+                    !mobile.allOff &&
+                    !_suspendTraffic &&
                     !m.unsent &&
                     !m.retryPaused &&
                     m['manualRetryOnly'] != true,
@@ -105,8 +107,14 @@ extension _Handover on _Base {
   }) async {
     final session = _delivery;
     final peer = contactOf(rid);
-    if (peer == null || peer.conflict) return txFail;
+    if (peer == null || peer.conflict || mobile.allOff || _suspendTraffic) {
+      return txFail;
+    }
+    final profileAtStart = state.settings.profile;
     bool active() =>
+        profileAtStart == state.settings.profile &&
+        !_suspendTraffic &&
+        !mobile.allOff &&
         !m.unsent &&
         _currentRecipient(m, rid) &&
         !session.closed &&
@@ -191,9 +199,8 @@ extension _Handover on _Base {
     }
 
     if (internet.radioOnly) return byRadio();
-    if (relay && mobile.selected(rid)) {
-      // Paired contacts use SMP first. Only try local media when SMP is
-      // unavailable or rejected the upload. A pending item stays in the outbox.
+    if (relay && (mobile.selected(rid) || mobile._canUsePrivate(rid))) {
+      final hedge = mobile._alternate(rid, m);
       bool valid() =>
           active() &&
           !m.retryPaused &&
@@ -206,7 +213,8 @@ extension _Handover on _Base {
       final tried = <String>{};
       // A paired Performance chat may use a known direct hop first. Keep
       // the original id and never race an outstanding relay submission.
-      if ((state.settings.profile == SecurityProfile.performance ||
+      if (hedge == null &&
+          (state.settings.profile == SecurityProfile.performance ||
               (waitForReserve && !state.settings.maximum)) &&
           valid() &&
           !mobile.pending(m, rid) &&
@@ -228,34 +236,66 @@ extension _Handover on _Base {
       if (waitForReserve || (automatic && mobile._privateWaiting(rid, m))) {
         return txFail;
       }
-      // A fresh SMP item would otherwise mask every asynchronous rejection.
-      final tryReserve =
-          valid() &&
-          !internet.radioOnly &&
-          (m.chatId == rid
-              ? m['smpRejected'] == true
-              : mobile._value(m, 'nostrGroupAt', rid) == -1 &&
-                    mobile._groupReserve(rid, m)) &&
-          mobile._configuredPrivate(rid) &&
-          mobile._private[rid]!.link.routes.contains(PrivateRoute.nostr);
-      if (tryReserve && await mobile._tryPrivate(rid, m, body, valid)) {
-        return txFail;
+      final group = m.chatId != rid;
+      final rejected = group
+          ? mobile._value(m, 'nostrGroupAt', rid) == -1
+          : m['smpRejected'] == true;
+      final epoch = mobile._epoch;
+      final order = hedge == null
+          ? mobile.ranked(
+              rid,
+              m,
+              rejected: rejected ? DeliveryPath.simplex : null,
+            )
+          : [hedge];
+      if (hedge != null) {
+        m['hedged'] = true;
+        await persistMsg(m);
       }
-      if (valid() && mobile.available(rid)) {
-        try {
-          await mobile._post(rid, body, message: m, needed: valid);
-          if (!valid() || mobile.pending(m, rid)) return txFail;
-        } on SxException {
-          // No usable SMP route. Local delivery retains the same message id.
+      for (final (index, path) in order.indexed) {
+        bool current() =>
+            valid() &&
+            epoch == mobile._epoch &&
+            mobile.eligible(rid, path, message: m);
+        if (!valid() ||
+            epoch != mobile._epoch ||
+            (hedge == null && mobile.pending(m, rid))) {
+          return txFail;
         }
+        if (!current()) continue;
+        mobile._attempt(rid, m, path, hedge != null || index > 0 || rejected);
+        if (path == DeliveryPath.simplex) {
+          try {
+            await mobile._post(rid, body, message: m, needed: current);
+          } on SxException {
+            // No lane accepted the upload.
+          }
+          if (!valid() || epoch != mobile._epoch) return txFail;
+          if (mobile.pending(m, rid)) {
+            await mobile._arm(rid, m, path);
+            return txFail;
+          }
+        } else {
+          final kind = path == DeliveryPath.nostr
+              ? PrivateRoute.nostr
+              : PrivateRoute.briar;
+          if (await mobile._tryPrivate(
+            rid,
+            m,
+            body,
+            current,
+            only: kind,
+            hedge: hedge != null,
+          )) {
+            if (current()) await mobile._arm(rid, m, path);
+            return txFail;
+          }
+        }
+        mobile._speed.failed(rid, m.id, path, mobile._elapsed);
       }
+      if (hedge != null || epoch != mobile._epoch) return txFail;
       if (!valid() || internet.radioOnly) return txFail;
-      if (state.settings.maximum) {
-        if (!tryReserve && !mobile.pending(m, rid)) {
-          await mobile._tryPrivate(rid, m, body, valid);
-        }
-        return txFail;
-      }
+      if (state.settings.maximum) return txFail;
       for (var i = 0; i < 2 && valid(); i++) {
         final n = _localLink(rid);
         if (n == null || !tried.add('${n.node}/${n.medium}')) break;
@@ -278,12 +318,6 @@ extension _Handover on _Base {
         final sent = await transmit(local, tm('localAck'), 'local');
         if (sent.ok) return sent;
       }
-      if (!tryReserve &&
-          valid() &&
-          !mobile.pending(m, rid) &&
-          await mobile._tryPrivate(rid, m, body, valid)) {
-        return txFail;
-      }
       if (valid() &&
           _hasRadio &&
           !mobile.pending(m, rid) &&
@@ -296,6 +330,7 @@ extension _Handover on _Base {
       // Only a Signal-authenticated Messenger receipt confirms delivery.
       return txFail;
     }
+    if (state.settings.maximum) return txFail;
     final startOnRadio =
         (radio && !_reachable(rid)) ||
         (!automatic &&

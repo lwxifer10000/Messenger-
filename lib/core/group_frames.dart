@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 // Only used inside authenticated, peer-specific Signal messages. SHA-256
-// binds the pieces to one serialized invitation, not to an identity.
+// binds each serialized invitation or file chunk. Signal authenticates the peer.
 class GroupFrames {
   static const _size = 4200, _max = 32;
   final _waiting =
@@ -13,6 +13,7 @@ class GroupFrames {
   void clear() => _waiting.clear();
 
   static bool _allowed(Map m) =>
+      m['t'] == 'nrFile1' ||
       m['t'] == 'group' && m['savedV1'] == true ||
       m['t'] == 'groupMod1' &&
           m['event'] is Map &&
@@ -30,8 +31,8 @@ class GroupFrames {
     return [
       for (int i = 0; i < n; i++)
         {
-          't': 'groupPart1',
-          'g': m['g'],
+          't': m['t'] == 'nrFile1' ? 'filePart1' : 'groupPart1',
+          'g': m['g'] ?? 'direct',
           'digest': key,
           'i': i,
           'n': n,
@@ -45,7 +46,8 @@ class GroupFrames {
 
   Map<String, dynamic>? accept(String peer, Map m, int now) {
     final g = m['g'], key = m['digest'], i = m['i'], n = m['n'], s = m['data'];
-    if (m['t'] != 'groupPart1' ||
+    final file = m['t'] == 'filePart1';
+    if ((!file && m['t'] != 'groupPart1') ||
         g is! String ||
         !RegExp(r'^[A-Za-z0-9_-]{6,32}$').hasMatch(g) ||
         key is! String ||
@@ -63,7 +65,7 @@ class GroupFrames {
       return null;
     }
     _waiting.removeWhere((_, v) => now < v.started || now - v.started > 120000);
-    final id = (peer, g, key, n);
+    final id = (peer, file ? 'file/$g' : g, key, n);
     if (!_waiting.containsKey(id) && _waiting.length >= 16) {
       _waiting.remove(_waiting.keys.first);
     }
@@ -81,7 +83,8 @@ class GroupFrames {
       if (sha256.convert(bytes).toString() != key) return null;
       final decoded = jsonDecode(utf8.decode(bytes));
       if (decoded is Map<String, dynamic> &&
-          decoded['g'] == g &&
+          (decoded['g'] ?? 'direct') == g &&
+          (decoded['t'] == 'nrFile1') == file &&
           _allowed(decoded)) {
         return decoded;
       }

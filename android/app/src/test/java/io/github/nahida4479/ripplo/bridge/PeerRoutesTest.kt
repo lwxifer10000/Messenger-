@@ -367,7 +367,7 @@ class PeerRoutesTest {
             java.net.ServerSocket(0,4,loop).use { server ->
                 server.soTimeout=5000
                 val responder=pool.submit<Boolean> {
-                    for(code in listOf(4,0,4,2,0xf0,0xf1,0xf2,0xf3,0xf7,0,2,0xf4,0xf5,0xf6)) server.accept().use { socket ->
+                    for(code in listOf(4,0,4,5,2,0xf0,0xf1,0xf2,0xf3,0xf7,0,2,0xf4,0xf5,0xf6)) server.accept().use { socket ->
                         socket.soTimeout=4000
                         val input=java.io.DataInputStream(socket.getInputStream())
                         val out=socket.getOutputStream()
@@ -385,10 +385,11 @@ class PeerRoutesTest {
                 var waited=0L
                 BrambleOnion.awaitService(server.localPort,host,live,{ waited+=it }) { true }.close()
                 assertEquals(3000L,waited)
-                var valid=true
+                var elapsed=0L
                 assertThrows(IllegalStateException::class.java){
-                    BrambleOnion.awaitService(server.localPort,host,live,{ valid=false }) { valid }
+                    BrambleOnion.awaitService(server.localPort,host,live,{ elapsed+=it }) { elapsed < 6000L }
                 }
+                assertEquals(6000L, elapsed)
                 assertThrows(IllegalStateException::class.java){
                     BrambleOnion.awaitService(server.localPort,host,live,{ error("Permanent error retried") }) { true }
                 }
@@ -535,7 +536,18 @@ class PeerRoutesTest {
                                 check(input.readInt()==0x05010003)
                                 check(String(bytes(input.readUnsignedByte()))==host+".onion")
                                 check(input.readUnsignedShort()==80)
-                                java.net.Socket(loop,endpoint.get(4,TimeUnit.SECONDS)).use { target ->
+                                val port = endpoint.get(4,TimeUnit.SECONDS)
+                                // Neither a partial header nor a foreign tag should close
+                                // the service or advance the authenticated stream counters.
+                                for (size in listOf(3, 16)) {
+                                    java.net.Socket(loop, port).use { visitor ->
+                                        visitor.soTimeout = 3000
+                                        visitor.getOutputStream().write(ByteArray(size))
+                                        visitor.shutdownOutput()
+                                        check(visitor.getInputStream().read() == -1)
+                                    }
+                                }
+                                java.net.Socket(loop,port).use { target ->
                                     output.write(byteArrayOf(5,0,0,1,127,0,0,1,0,80))
                                     proxy.submit { target.getInputStream().copyTo(output) }
                                     input.copyTo(target.getOutputStream())

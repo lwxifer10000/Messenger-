@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:ripplo/routing/delivery_speed.dart';
 import 'package:ripplo/core/app_state.dart' show Neighbor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/data/app_database.dart';
@@ -31,10 +32,13 @@ void main() {
     for (final partial in [false, if (grouped) true]) {
       for (final media in [
         null,
+        if (!grouped) 'hedge',
         if (!partial) ...['image', 'voice', 'file', 'video'],
       ]) {
         test(
-          media == null
+          media == 'hedge'
+              ? 'Delayed SMP confirmation permits exactly one alternate submission'
+              : media == null
               ? 'group=$grouped partial=$partial SimpleX rejection falls back to Nostr and waits for proof'
               : 'media=$media group=$grouped Nostr resumes after a reordered window and saves exact bytes',
           () async {
@@ -43,7 +47,7 @@ void main() {
                 .instance
                 .defaultBinaryMessenger;
             final frames = <Uint8List>[], receipts = <Uint8List>[];
-            var allowAck = media == null;
+            var allowAck = media == null || media == 'hedge';
             binary.setMockMethodCallHandler(channel, (call) async {
               switch (call.method) {
                 case 'open':
@@ -105,6 +109,8 @@ void main() {
             await a.core.db.put('kv', 'smpFallback/${a.id}/${b.id}', {
               'conn': 1,
             });
+            await a.core.mobile.setTransports(bramble: false);
+            await b.core.mobile.setTransports(bramble: false);
             await a.core.mobile.enable(await a.core.mobile.policy());
             await waitFor(() => a.core.mobile.available(b.id));
             await a.core.setVerified(b.id, 'manual');
@@ -131,7 +137,38 @@ void main() {
               await b.core.mobile.setNostrGroups(a.id, true);
             }
             b.mesh.emit('relayVisibility', {'background': true});
+            if (media == 'hedge') {
+              x.hold = true;
+              final m = await a.core.sendText(chat, 'one logical message');
+              await waitFor(() => m['adaptiveAt'] is int && m.waiting);
+              expect(frames, isEmpty);
+              expect(m['hedged'], isNull);
+              m['adaptiveAt'] = 1;
+              a.core.resendFor(b.id);
+              await waitFor(() => frames.isNotEmpty);
+              expect(m['hedged'], true);
+              a.core.resendFor(b.id);
+              await pause(250);
+              expect(frames, hasLength(1));
+              path(b, 'mobile', 2);
+              await waitFor(() => receipts.isNotEmpty, 5000);
+              path(a, 'mobile', 2);
+              await waitFor(() => m.status == 'delivered', 5000);
+              expect(m['deliveryRoute'], 'nostr');
+              expect(m['deliveredViaTor'], isNot(true));
+              expect(
+                b.state.msgs(a.id)!.where((row) => row.text == m.text),
+                hasLength(1),
+              );
+              return;
+            }
             if (media != null) {
+              // Exercise the Nostr-only path including its consent gate.
+              await a.core.mobile.configureProfile(
+                a.state.settings.profile,
+                path: DeliveryPath.simplex,
+                on: false,
+              );
               final data = Uint8List.fromList(
                 List.generate(29540, (i) => i % 251),
               );
@@ -304,7 +341,7 @@ void main() {
         await first.mobile.enable(await first.mobile.policy());
         await first.setVerified(b.id, 'manual');
         expect(first.state.contact(b.id)!.identityVerified, isTrue);
-        await first.mobile.setTransports(nostr: true);
+        await first.mobile.setTransports(nostr: true, bramble: false);
         await first.mobile.connectNostr(
           b.id,
           'b' * 64,

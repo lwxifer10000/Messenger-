@@ -47,7 +47,96 @@ class _ProgressGateway extends _Gateway implements TorProgress {
   Future<int?> bootstrapProgress() async => progress;
 }
 
+class _DirectProgress extends _DirectGateway implements TorProgress {
+  int value = 0;
+  @override
+  Future<int?> bootstrapProgress() async => value;
+}
+
+class _SlowProgress extends _DirectGateway implements TorProgress {
+  final reading = Completer<void>();
+  final result = Completer<int?>();
+
+  @override
+  Future<int?> bootstrapProgress() {
+    reading.complete();
+    return result.future;
+  }
+}
+
 void main() {
+  for (final bridge in [false, true]) {
+    test(
+      'late Tor status cannot stop the replacement circuit (bridge=$bridge)',
+      () async {
+        final gateway = _SlowProgress();
+        final direct = TorBootstrap();
+        final cycle = BridgeCycle();
+        Future<int?> poll(int time, String network) => bridge
+            ? cycle.poll(gateway, time, '', network: network)
+            : direct.poll(gateway, time, network);
+        expect(await poll(0, 'wifi'), isNull);
+        final late = poll(180000, 'wifi');
+        await gateway.reading.future;
+        gateway.port = 9150;
+        expect(await poll(180001, 'mobile'), 9150);
+        gateway.result.complete(5);
+        expect(await late, isNull);
+        expect(gateway.stops, 0);
+        expect(await poll(180002, 'mobile'), 9150);
+        if (bridge) expect(cycle.active, 'obfs4');
+      },
+    );
+  }
+
+  test('invalidated bridge progress cannot extend a retired attempt', () async {
+    final gateway = _SlowProgress();
+    final cycle = BridgeCycle();
+    await cycle.poll(gateway, 0, '');
+    final old = cycle.poll(gateway, 90000, '');
+    await gateway.reading.future;
+    cycle.invalidatePending();
+    gateway.result.complete(70);
+    expect(await old, isNull);
+    expect(gateway.stops, 0);
+    final next = _ProgressGateway()..progress = 5;
+    await cycle.poll(next, 90001, '');
+    expect(next.stops, 1);
+  });
+
+  test('direct Tor gives advancing downloads two bounded extensions', () async {
+    final gateway = _DirectProgress()..value = 30;
+    final boot = TorBootstrap();
+    for (final time in [0, 180000, 239999]) {
+      expect(await boot.poll(gateway, time, 'wifi'), isNull);
+    }
+    gateway.value = 75;
+    await boot.poll(gateway, 240000, 'mobile');
+    expect(gateway.stops, 0);
+    gateway.value = 90;
+    await boot.poll(gateway, 300000, 'wifi');
+    expect(gateway.stops, 1);
+  });
+
+  test(
+    'direct Tor stops on stale progress or a failed control request',
+    () async {
+      for (final value in [5, 14, 35, 100]) {
+        final gateway = _DirectProgress()..value = value;
+        final boot = TorBootstrap();
+        await boot.poll(gateway, 0, 'wifi');
+        await boot.poll(gateway, 180000, 'wifi');
+        if (value == 35) await boot.poll(gateway, 240000, 'wifi');
+        expect(gateway.stops, 1);
+      }
+      final gateway = _DirectProgress()..value = 90;
+      final boot = TorBootstrap();
+      await boot.poll(gateway, 0, 'wifi');
+      gateway.stalled = true;
+      await boot.poll(gateway, 180000, 'wifi');
+      expect(gateway.stops, 1);
+    },
+  );
   test('route flapping cannot starve the next bridge', () async {
     final gate = _ProgressGateway()..progress = 10;
     final cycle = BridgeCycle();

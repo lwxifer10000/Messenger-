@@ -38,9 +38,7 @@ extension AutomaticRoutes on MobileFallback {
 
   Future<void> _loadAutomatic() async {
     final config = await _core.db.get('kv', _autoKey);
-    final legacy = config is Map && config['enabled'] == true;
-    _nostrConsent = config is Map && (config['nostr'] ?? legacy) == true;
-    _brambleConsent = config is Map && (config['bramble'] ?? legacy) == true;
+    await _initProfiles(config);
     _excludedSlots.clear();
     if (config is Map && config['exclude'] is List) {
       _excludedSlots.addAll((config['exclude'] as List).whereType<String>());
@@ -71,13 +69,30 @@ extension AutomaticRoutes on MobileFallback {
       setTransports(nostr: enable, bramble: enable);
 
   Future<void> setTransports({bool? nostr, bool? bramble}) async {
-    if (_closed || !enabled || _autoChanging) throw StateError('unavailable');
+    if (_closed ||
+        _core._suspendTraffic ||
+        _autoChanging ||
+        _disabling != null) {
+      throw StateError('unavailable');
+    }
     _autoChanging = true;
     try {
+      await _updatePaths(_profile, {
+        DeliveryPath.nostr: ?nostr,
+        DeliveryPath.briar: ?bramble,
+      });
+      _autoSessions.clear();
       await _saveAutomatic(nostr ?? _nostrConsent, bramble ?? _brambleConsent, {
         ..._excludedSlots,
       });
       if (bramble == false) {
+        for (final window in _briarWindows.values.toList()) {
+          fire(window.close());
+        }
+        _briarWindows.clear();
+        for (final key in await _core.db.keysByPrefix('kv', _onionPeers)) {
+          await _core.db.del('kv', key);
+        }
         for (final id in _autoBriar.toList()) {
           _removeNative(id, PrivateRoute.briar);
         }
@@ -101,7 +116,14 @@ extension AutomaticRoutes on MobileFallback {
     } finally {
       _autoChanging = false;
     }
-    if (_autoConsent) _autoSweep();
+    _watch();
+    if (_autoConsent) {
+      _nostrDue = 0;
+      _autoSweep();
+      fire(sync());
+    }
+    if (!enabled && !_privateAllowed) await _boundedStop();
+    await _releaseOptionalTor();
   }
 
   Future<void> autoInclude(String id) async {
@@ -115,21 +137,96 @@ extension AutomaticRoutes on MobileFallback {
   }
 
   bool _autoEligible(String id) =>
-      (_tor
-          ? briarTor && _brambleConsent
+      (_pairOnion
+          ? briarTor && _autoConsent
           : _nostrConsent ||
                 (_brambleConsent &&
                     _transport == 'wifi' &&
                     !_core.state.settings.nearbyOff)) &&
       !_autoChanging &&
-      available(id) &&
-      _eligiblePrivate(id, tor: briarTor) &&
+      (available(id) || _pairLocally(id) || _configuredPrivate(id)) &&
+      _eligiblePrivate(id, tor: _tor) &&
       !autoExcluded(id);
 
+  bool _pairLocally(String id) =>
+      !_tor &&
+      !_core.state.settings.maximum &&
+      !_core.state.settings.nearbyOff &&
+      _core._localLink(id) != null;
+
+  // Run the same authenticated challenge/response over an existing
+  // encrypted channel. No public directories or unverified contact keys.
+  Future<void> _pairFrame(
+    String id,
+    Map<String, Object?> frame, {
+    required bool Function() needed,
+  }) async {
+    if (!needed()) return;
+    if (available(id)) {
+      try {
+        await _post(id, frame, needed: needed);
+        return;
+      } on SxException {
+        if (!needed()) return;
+      }
+    }
+    final peer = _core.contactOf(id);
+    if (peer == null) return;
+    final packet = await _core.buildPacket(peer, frame, true);
+    if (!needed()) return;
+    if (_pairLocally(id)) {
+      final hop = _core._localLink(id)!;
+      await _core.transmit(packet, _core.tm('localAck'), hop.node);
+      return;
+    }
+    final link = _private[id]?.link;
+    if (link == null || !_configuredPrivate(id)) return;
+    for (final route in link.routes) {
+      bool allowed() =>
+          needed() &&
+          identical(_private[id]?.link, link) &&
+          _configuredPrivate(id) &&
+          _routeReady(id, route);
+      if (!allowed()) continue;
+      if (await link.submit(
+            decodePacket(packet).payload,
+            allowed,
+            reply: route,
+          ) !=
+          null) {
+        return;
+      }
+    }
+  }
+
+  // A local Bramble link can carry the authenticated Onion negotiation.
+  // Don't skip that negotiation just because LAN pairing finished first.
+  bool _upgradeLan(String id) =>
+      !_tor &&
+      privateTorReady &&
+      _brambleConsent &&
+      _autoBriar.contains(id) &&
+      _hasNative(id, PrivateRoute.briar) &&
+      !_usesTor(id, DeliveryPath.briar);
+
   void _autoSweep() {
-    if (!_autoConsent || _autoChanging || !_allowed || offline) return;
+    if (!_autoConsent || _autoChanging || !_privateAllowed || offline) return;
     final time = _retryClock.elapsedMilliseconds;
-    for (final id in _ready.keys) {
+    final local =
+        !_tor &&
+        !_core.state.settings.nearbyOff &&
+        _core.state.neighbors.isNotEmpty;
+    for (final id in {
+      ..._ready.keys,
+      ..._private.keys,
+      if (local) ..._core.state.contacts.keys,
+    }) {
+      if ((!_nostrConsent || _hasNative(id, PrivateRoute.nostr)) &&
+          (!_brambleConsent ||
+              (!_pairOnion && _transport != 'wifi') ||
+              (_hasNative(id, PrivateRoute.briar) && !_upgradeLan(id)))) {
+        continue;
+      }
       if (!_autoEligible(id)) continue;
       final s = _autoSessions.putIfAbsent(id, _AutoSession.new);
       if (!s.busy && time >= s.next) {
@@ -142,7 +239,9 @@ extension AutomaticRoutes on MobileFallback {
   void _receiveAuto(String id, Map body) {
     if (!_autoEligible(id) ||
         body['v'] != 1 ||
-        body['tor'] != briarTor ||
+        body['tor'] is! bool ||
+        (body['tor'] != _pairOnion &&
+            (_tor || !_nostrConsent || body['optionalOnion'] != true)) ||
         !const {'hello', 'keys', 'finish'}.contains(body['phase']) ||
         body['nonce'] is! String ||
         !RegExp(r'^[a-f0-9]{32}$').hasMatch(body['nonce'] as String)) {
@@ -199,12 +298,12 @@ extension AutomaticRoutes on MobileFallback {
         if (first == nonce) break;
       }
     }
-    final slot = _contactSlot(id), tor = briarTor, epoch = _epoch;
+    final slot = _contactSlot(id), tor = _pairOnion, epoch = _epoch;
     bool valid() =>
         identical(_autoSessions[id], s) &&
         epoch == _epoch &&
         _autoEligible(id) &&
-        briarTor == tor &&
+        _pairOnion == tor &&
         slot == _contactSlot(id);
     s.busy = true;
     if (body == null) {
@@ -215,24 +314,28 @@ extension AutomaticRoutes on MobileFallback {
       if (body == null) {
         s.challenge = hex(random(16));
         s.challengeUntil = time + 120000;
-        await _post(id, {
+        await _pairFrame(id, {
           't': 'autoRoutes1',
           'v': 1,
           'phase': 'hello',
           'nonce': s.challenge,
           'tor': tor,
+          if (!_tor) 'optionalOnion': true,
         }, needed: valid);
         return;
       }
+      // Nostr can pair independently when one side cannot start Onion.
+      // Never send LAN details to a peer requesting an Onion pairing.
+      final match = body['tor'] == tor;
       String? lan;
       try {
-        if (_brambleConsent) lan = await _lanAddress(slot);
+        if (match && _brambleConsent && !tor) lan = await _lanAddress(slot);
       } on Exception {
         /* Wi-Fi is optional. */
       }
       if (!valid()) return;
       String? own;
-      if (!tor && _nostrConsent) {
+      if (_nostrConsent) {
         try {
           own = await nostrPublicKey(id);
         } on Exception {
@@ -240,7 +343,7 @@ extension AutomaticRoutes on MobileFallback {
         }
       }
       if (!valid()) return;
-      if (_brambleConsent && (lan != null || tor)) {
+      if (match && _brambleConsent && (lan != null || tor)) {
         try {
           s.ownBriar = await peerKey(id);
         } on Exception {
@@ -257,16 +360,18 @@ extension AutomaticRoutes on MobileFallback {
           if (s.answers.length >= 3) s.answers.remove(s.answers.keys.first);
           s.answers[nonce] = time + 120000;
         }
-        await _post(id, {
+        await _pairFrame(id, {
           't': 'autoRoutes1',
           'v': 1,
           'phase': phase == 'hello' ? 'keys' : 'finish',
           'nonce': nonce,
           if (phase == 'hello') 'echo': body['nonce'],
           'tor': tor,
+          if (!_tor) 'optionalOnion': true,
           'nostr': ?own,
           'lan': ?lan,
-          if (_brambleConsent && (tor || lan != null)) 'briar': ?s.ownBriar,
+          if (match && _brambleConsent && (tor || lan != null))
+            'briar': ?s.ownBriar,
         }, needed: valid);
       }
       if (phase == 'hello' || !valid()) return;
@@ -293,10 +398,14 @@ extension AutomaticRoutes on MobileFallback {
           /* Retry independently on the next sweep. */
         }
       }
+      if (!match) return;
       final peer = body['briar'], ip = body['lan'];
-      if (valid() && tor && _autoBriar.contains(id) && peer is String) {
-        final link = _private[id]?.link;
-        if (link is NativeRouteSet) await link.moveBriarOnion(peer);
+      if (valid() &&
+          tor &&
+          _autoBriar.contains(id) &&
+          _usesTor(id, DeliveryPath.briar) &&
+          peer is String) {
+        await _rotatePeer(id, peer);
       }
       if (valid() &&
           !tor &&
@@ -310,7 +419,7 @@ extension AutomaticRoutes on MobileFallback {
       }
       if (valid() &&
           _brambleConsent &&
-          !_hasNative(id, PrivateRoute.briar) &&
+          (!_hasNative(id, PrivateRoute.briar) || _upgradeLan(id)) &&
           s.ownBriar != null &&
           peer is String &&
           (tor || (lan != null && ip is String && autoLanPeer(ip, lan)))) {
@@ -325,12 +434,10 @@ extension AutomaticRoutes on MobileFallback {
         if (!tor) s.lastIp = ip as String;
       }
       if (valid() &&
-          (tor
-              ? _hasNative(id, PrivateRoute.briar)
-              : (!_nostrConsent || _hasNative(id, PrivateRoute.nostr)) &&
-                    (!_brambleConsent ||
-                        _transport != 'wifi' ||
-                        _hasNative(id, PrivateRoute.briar)))) {
+          (!_nostrConsent || _hasNative(id, PrivateRoute.nostr)) &&
+          (!_brambleConsent ||
+              (!tor && _transport != 'wifi') ||
+              (_hasNative(id, PrivateRoute.briar) && !_upgradeLan(id)))) {
         s.next = 1 << 52;
       }
     } catch (error) {

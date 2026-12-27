@@ -99,8 +99,10 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
         }
         val room=Hex.toHexString(b[1] as ByteArray)
         val invite=checkNotNull(last(room,"invite"))
-        require(m.timestamp>time(invite))
+        // Briar's creator and invitee engines process ABORT independently
+        // of JOIN/LEAVE ordering. The remote clock can trail the invite.
         if(b.first()==3L && b.size==2)return base(m,room,"closed")
+        require(m.timestamp>time(invite))
         require(b.size in 3..4)
         // JOIN and LEAVE carry no invitation text. Retain the membership
         // decision independently of the visible invitation's lifetime.
@@ -166,7 +168,7 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
         val previous = dependency(3)
         require(previous["member"] == who &&
             (previous["kind"] == "join" || previous["kind"] == "post"))
-        val event=base(m,room,"post")+fields+("text" to text)
+        val event=base(m,room,"post")+fields+mapOf("text" to text, "previous" to previous.getValue("id"))
         return if(parent==null) event else event+("parent" to parent.getValue("id"))
     }
 
@@ -240,7 +242,7 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
         val id=Hex.toHexString(ref)
         val join=events[id] ?: throw Missing(id, part=true)
         require(join["room"]==room && join["member"]==who && join["kind"]=="join" && time(join)<m.timestamp)
-        return base(m,room,"piece")+mapOf("member" to who,"name" to (a[1] as String),
+        return base(m,room,"piece")+mapOf("previous" to id, "member" to who,"name" to (a[1] as String),
             "filename" to filename, "frame" to Base64.getEncoder().encodeToString(data))
     }
 

@@ -1,9 +1,41 @@
 import 'dart:typed_data';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/routing/private_routes.dart';
 import '../tool/private_routes/laboratory_routes.dart';
 
 void main() {
+  test('only known Nostr diagnostics reach the contact screen', () {
+    expect(
+      nostrFailureLabel(
+        PlatformException(
+          code: 'relayUnavailable',
+          message: 'sensitive',
+          details: [
+            'timeout',
+            'TLS',
+            'TLS',
+            1,
+            'secret.example',
+            'HTTP 502',
+            'HTTP 504',
+            'backoff',
+          ],
+        ),
+      ),
+      'HTTP 502, HTTP 504, TLS, backoff, timeout',
+    );
+    expect(
+      nostrFailureLabel(PlatformException(code: 'other', details: ['TLS'])),
+      isEmpty,
+    );
+    expect(
+      nostrFailureLabel(
+        PlatformException(code: 'relayUnavailable', details: 'sensitive'),
+      ),
+      isEmpty,
+    );
+  });
   test('Briar requires current Tor listener and successful network sync', () {
     bool ready({
       bool allowed = true,
@@ -90,6 +122,18 @@ void main() {
     },
   );
   final root = 'mr1/${'0' * 64}/${'1' * 64}/';
+  test('Tor outage during Nostr cooldown does not start a failed poll', () {
+    final link = LaboratoryRoutes.parse('${root}nostr,briar');
+    link.readFailed(PrivateRoute.nostr);
+    bool direct(PrivateRoute route) => route == PrivateRoute.nostr;
+    expect(link.beginPoll(true, eligible: direct), isFalse);
+    expect(link.polling, isFalse);
+    expect(link.pollAt, 0);
+    link.wakeNostr(recovery: true);
+    expect(link.beginPoll(true, eligible: direct), isTrue);
+    link.endPoll(true);
+    link.close();
+  });
   test('only explicit unique transports and pinned loopback pairing', () {
     for (final name in [
       '',

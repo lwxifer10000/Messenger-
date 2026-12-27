@@ -1,5 +1,11 @@
 # Istoric Messenger
 
+## 0.66.179 · Android ARM64 · 6779 · Test
+
+- În conversație, deschide monitorul de securitate și derulează la Transporturi. Diagnosticul local distinge între un protocol oprit, o rețea neconfirmată, lipsa unei rute eligibile, așteptarea Tor și o verificare recentă. Raportul se copiază numai la cerere și exclude numele, mesajele, adresele și cheile.
+- Rutare adaptivă pentru SimpleX, Nostr și Briar, cu preferințe independente pe profil. Disponibilitatea depinde de asociere, suportul destinatarului și tipul mesajului. Verificarea unei rute nu confirmă livrarea.
+- Recuperare Nostr după întreruperi, verificarea sesiunii Tor și îmbunătățiri Bramble pentru reluarea sesiunilor, grupuri și atașamente.
+
 ## 0.66.178 · Android ARM64 · 6778 · Test
 
 - În Setări → Rețea, SimpleX, Nostr, Briar și Tor Onion au comutatoare și pictograme animate distincte. Animațiile respectă preferința de reducere a mișcării.

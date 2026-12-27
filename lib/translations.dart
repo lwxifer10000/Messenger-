@@ -36,10 +36,10 @@ const Map<String, String> _en = {
   'monitor_performance':
       'Try a direct local link before SimpleX for eligible text messages. Your privacy settings still apply.',
   'monitor_balanced':
-      'Prefer SimpleX for paired contacts. Use eligible local routes if the relay is unavailable. Existing call rules apply.',
+      'Choose a fast available route for each contact. Keep current call settings.',
   'monitor_maximum':
-      'Direct local messaging. Internet messages require Tor and SimpleX. Calls, XFTP, automatic updates, discovery, read receipts and automatic previews are disabled. Alerts are private.',
-  'torLabel': 'SimpleX via Tor',
+      'Messages use Tor only. If Tor is unavailable, messages stay queued. Calls, XFTP, automatic updates, discovery, read receipts and automatic previews are off. Alerts are private.',
+  'torLabel': 'Tor for all messages',
   'monitorReadyOnion': 'Local service ready',
   'bridgeLabel': 'Automatic Tor bridges',
   'bridgeHint':
@@ -50,19 +50,18 @@ const Map<String, String> _en = {
       'Optional WebTunnel line from Tor Project. Tried first for this session. Re-enter after restarting.',
   'badBridge': 'Invalid WebTunnel line.',
   'onionHint':
-      'Experimental. Share a temporary onion address inside encrypted messages with paired contacts. Active peers can send text directly via Tor. Otherwise SimpleX via Tor is used.',
+      'Optional direct text delivery between online SimpleX contacts using temporary onion addresses. Tor remains mandatory even when this option is off.',
   'torConsent':
-      'Use the built-in Tor client for SimpleX, including queued messages. Your provider may see Tor use. Connections can take longer and use more battery. No direct internet fallback.',
+      'All active transports use Tor automatically. Your provider may see Tor usage. Connecting can take longer and use more battery.',
   'torHint':
-      'Circuit and proxy checks do not confirm delivery. Direct local messaging remains possible. Calls and XFTP stay paused.',
-  'torDisabled': 'Enable SimpleX in network settings.',
-  'torWaiting': 'Waiting for Tor and SimpleX',
+      'No direct internet or local fallback. A working Tor circuit does not confirm delivery.',
+  'torDisabled': 'Enable a messaging transport in Network.',
+  'torWaiting': 'Waiting for Tor',
   'torReady': 'Proxy ready',
   'monitorApply': 'Apply to all chats',
   'monitorResume':
       'Previously enabled routes can resume and send queued messages. Alerts stay private, visibility, read receipts and automatic previews stay off.',
-  'monitorPaused':
-      'Paused by Maximum Privacy. Only direct local messaging is permitted.',
+  'monitorPaused': 'Paused by Maximum Privacy.',
   'monitorLocked': 'This setting is controlled by Maximum Privacy.',
   'monitorWarnings': 'Warnings · {n}',
   'monitorGood': 'Local checks confirmed',
@@ -84,6 +83,37 @@ const Map<String, String> _en = {
   'monitorPrivacy': 'Privacy controls',
   'monitorOn': 'On',
   'monitorOff': 'Off',
+  'routeReset': 'Reset transports for this profile',
+  'routeEngine': 'Adaptive routing',
+  'diagTitle': 'Automatic diagnostics',
+  'diagPrivacy':
+      'Local checks only. The report includes routing status and counts. No messages, names, addresses or keys.',
+  'diagCopy': 'Copy diagnostic report',
+  'diagCopied': 'Report copied',
+  'diagError': 'Could not copy report',
+  'diag_disabled': 'Disabled in this profile.',
+  'diag_policy': 'Profile incomplete. Apply it again.',
+  'diag_offline':
+      'No validated internet connection. Check Wi-Fi or mobile data.',
+  'diag_radio': 'Radio-only mode blocks internet routes.',
+  'diag_tor':
+      'Waiting for a verified Tor connection. Direct delivery is blocked.',
+  'diag_failed': 'SimpleX synchronization failed. Check connectivity.',
+  'diag_degraded':
+      'Recent errors or delayed receipts. Check again after reconnection.',
+  'diag_unavailable':
+      'No eligible route. Check pairing and transport support on both devices.',
+  'diag_partial':
+      'Only some participants have an eligible or recently verified route.',
+  'diag_checking': 'Eligible. No recent connectivity evidence yet.',
+  'diag_checked': 'Recently checked. Delivery requires a separate receipt.',
+  'routeChecked': 'Recently checked',
+  'routeQueue': 'Messages waiting',
+  'routeAttempt': 'Last attempt',
+  'routeFailover': 'Alternate route',
+  'routeReceipt': 'Confirmed round trip',
+  'routeEligible': 'Eligible for this contact',
+  'routeUnavailable': 'Unavailable',
   'log_transfer': 'Transfer administration',
   'confirm_transfer':
       'Make {name} the only administrator? Once accepted, you become a member. All members must confirm the change online.',
@@ -380,17 +410,20 @@ const Map<String, String> _en = {
   'smpGuide':
       'Use a Messenger invitation to pair online, or connect nearby. SimpleX carries encrypted messages over Wi-Fi or mobile data.',
   'smpDisclosure':
-      'Pair online by invitation or connect nearby. SimpleX is preferred on Wi-Fi and mobile data. WebRTC calls are on by default. Direct connections may reveal your IP to this contact and to Cloudflare for STUN. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
+      'Pair online by invitation or connect nearby. Messenger selects an eligible route using recent delivery times. WebRTC calls are on by default. Direct connections may reveal your IP to this contact and to Cloudflare for STUN. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
   'nostrTransport': 'Messaging via Nostr',
   'brambleTransport': 'Messaging via Briar',
-  'onionTransport': 'Messaging via Tor Onion',
+  'onionTransport': 'Direct Onion P2P',
   'transportOff': 'Off',
-  'nostrDisclosure': 'For verified contacts. Nostr relays see your IP and metadata. Pairing requires SimpleX on both phones.',
-  'brambleDisclosure': 'Bramble pairs verified Messenger contacts via SimpleX. On Wi-Fi it shares your local address with the contact. Maximum Privacy requires Tor Onion.',
-  'onionPolicy': 'Maximum Privacy pauses Nostr and local Bramble. Turning off Onion keeps SimpleX over Tor and Maximum Privacy.',
+  'nostrDisclosure':
+      'For verified contacts. Relays see metadata and your IP outside Maximum Privacy. Tor uses an exit node. The same mailbox can link sessions.',
+  'brambleDisclosure':
+      'Bramble connects verified contacts over Tor or shares your local address on compatible Wi-Fi. Maximum Privacy uses Tor only.',
+  'onionPolicy':
+      'Maximum Privacy routes SimpleX and Nostr through Tor and uses onion addresses for Briar. Turning off P2P keeps Tor active.',
   'automaticWaiting': 'Waiting for pairing',
   'mobileFallback': 'SimpleX messaging',
-  'mobileHint': 'Use SimpleX first on Wi-Fi and mobile data.',
+  'mobileHint': 'Send messages over Wi-Fi or mobile data.',
   'mobileBusy': 'Preparing…',
   'mobileRadio': 'Paused in radio-only mode.',
   'mobileOffError':
@@ -408,7 +441,7 @@ const Map<String, String> _en = {
   'mobileSubmitted': 'Sent to relay · awaiting device confirmation',
   'mobileReconnect': 'Reconnect to relays',
   'mobileDisclosure':
-      'Pair online by invitation or connect nearby. Messenger prefers SimpleX on Wi-Fi and mobile data for paired contacts. Local routes remain available. WebRTC calls are enabled by default. Direct connections may reveal your IP to the contact and to Cloudflare for STUN. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
+      'Pair online by invitation or connect nearby. Messenger selects an eligible route using recent delivery times. Local routes remain available. WebRTC calls are enabled by default. Direct connections may reveal your IP to the contact and to Cloudflare for STUN. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
   'mobileTerms': 'Relay terms',
   'mobileOn': 'Enable',
   'mobileAgree': 'Accept terms and enable',
@@ -1229,19 +1262,22 @@ const Map<String, String> _en = {
   'atlasMapNote': 'Overview only. North is up. Not for street navigation.',
   'atlasCenter': 'Fit markers',
   'atlasAreaHint': 'Manage saved areas',
-  'atlasZone':'Area',
-  'atlasRefresh':'Refresh saved area',
-  'atlasFull':'Remove a saved area before adding another.',
-  'atlasAreaChoose': 'Move the map or tap a point to center the area. Pinch to zoom.',
+  'atlasZone': 'Area',
+  'atlasRefresh': 'Refresh saved area',
+  'atlasFull': 'Remove a saved area before adding another.',
+  'atlasAreaChoose':
+      'Move the map or tap a point to center the area. Pinch to zoom.',
   'atlasShow': 'Show saved area',
   'atlasDeleted': 'Saved area removed.',
   'atlasSaved': 'Map saved on this device.',
-  'atlasLocalOnly': 'Only local data is available with your current privacy or storage settings.',
+  'atlasLocalOnly':
+      'Only local data is available with your current privacy or storage settings.',
   'atlasProblem': 'Could not update the offline map. Try again.',
-  'atlasDetails':'Offline street map',
-  'atlasDownload':'Download details',
-  'atlasRemove':'Remove saved area',
-  'atlasConsent':'Downloading sends your IP and the approximate map area to OpenFreeMap. Save up to three encrypted areas on this device. OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors.',
+  'atlasDetails': 'Offline street map',
+  'atlasDownload': 'Download details',
+  'atlasRemove': 'Remove saved area',
+  'atlasConsent':
+      'Downloading sends your IP and the approximate map area to OpenFreeMap. Save up to three encrypted areas on this device. OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors.',
   'atlasZoomIn': 'Zoom in',
   'atlasZoomOut': 'Zoom out',
   'atlasFix': 'My GPS',
@@ -1565,10 +1601,10 @@ const Map<String, String> _ro = {
   'monitor_performance':
       'Pentru textele eligibile, încearcă întâi legătura locală directă, apoi SimpleX. Se păstrează setările de confidențialitate.',
   'monitor_balanced':
-      'Preferă SimpleX pentru contactele asociate. Dacă releul nu e disponibil, folosește rutele locale permise. Păstrează regulile actuale pentru apeluri.',
+      'Alege o rută rapidă disponibilă pentru fiecare contact. Păstrează setările de apel.',
   'monitor_maximum':
-      'Mesagerie locală directă. Mesajele prin internet necesită Tor și SimpleX. Apelurile, XFTP, actualizările automate, vizibilitatea, confirmările de citire și previzualizările automate sunt oprite. Alertele sunt private.',
-  'torLabel': 'SimpleX prin Tor',
+      'Mesajele trec exclusiv prin Tor. Dacă Tor nu este disponibil, mesajele așteaptă în coadă. Apelurile, XFTP, actualizările automate, vizibilitatea, confirmările de citire și previzualizările automate sunt oprite. Alertele sunt private.',
+  'torLabel': 'Tor pentru toate mesajele',
   'monitorReadyOnion': 'Serviciu local pregătit',
   'bridgeLabel': 'Punți Tor automate',
   'bridgeHint':
@@ -1579,19 +1615,18 @@ const Map<String, String> _ro = {
       'Opțional, introdu linia WebTunnel de la Tor Project. Are prioritate în această sesiune. Reintrodu-o după repornire.',
   'badBridge': 'Linie WebTunnel nevalidă.',
   'onionHint':
-      'Experimental. Partajează o adresă onion temporară în mesaje criptate cu contactele asociate. Telefoanele active pot trimite text direct prin Tor. Altfel se folosește SimpleX prin Tor.',
+      'Opțional, mesajele text pot circula direct între contacte SimpleX online, folosind adrese onion temporare. Tor rămâne obligatoriu și când opțiunea este oprită.',
   'torConsent':
-      'Folosește Tor integrat pentru SimpleX, inclusiv pentru mesajele din coadă. Operatorul poate observa folosirea Tor. Conectarea poate dura mai mult și consumă baterie. Fără trecere la internet direct.',
+      'Toate transporturile active folosesc Tor automat. Operatorul poate observa folosirea Tor. Conectarea poate dura mai mult și consumă baterie.',
   'torHint':
-      'Verificarea circuitului și a proxy-ului nu confirmă livrarea. Mesageria locală directă rămâne posibilă. Apelurile și XFTP rămân suspendate.',
-  'torDisabled': 'Activează SimpleX din setările de rețea.',
-  'torWaiting': 'Se așteaptă Tor și SimpleX',
+      'Fără trimitere directă prin internet sau prin rețeaua locală. Un circuit Tor activ nu confirmă livrarea.',
+  'torDisabled': 'Activează un transport în Rețea.',
+  'torWaiting': 'Se așteaptă Tor',
   'torReady': 'Proxy pregătit',
   'monitorApply': 'Aplică tuturor conversațiilor',
   'monitorResume':
       'Rutele activate anterior pot relua trimiterea mesajelor în așteptare. Alertele rămân private, iar vizibilitatea, confirmările de citire și previzualizările automate rămân oprite.',
-  'monitorPaused':
-      'Suspendat prin Maximum Privacy. Sunt permise doar mesajele locale directe.',
+  'monitorPaused': 'Suspendat prin Maximum Privacy.',
   'monitorLocked': 'Această setare este controlată de Maximum Privacy.',
   'monitorWarnings': 'Avertismente · {n}',
   'monitorGood': 'Verificări locale confirmate',
@@ -1612,6 +1647,38 @@ const Map<String, String> _ro = {
   'monitorPrivacy': 'Controale de confidențialitate',
   'monitorOn': 'Activ',
   'monitorOff': 'Inactiv',
+  'routeReset': 'Resetează transporturile acestui profil',
+  'routeEngine': 'Rutare adaptivă',
+  'diagTitle': 'Diagnostic automat',
+  'diagPrivacy':
+      'Verificări locale. Raportul include starea rutelor și numărători, fără mesaje, nume, adrese sau chei.',
+  'diagCopy': 'Copiază raportul de diagnostic',
+  'diagCopied': 'Raport copiat',
+  'diagError': 'Copierea raportului a eșuat',
+  'diag_disabled': 'Dezactivat în acest profil.',
+  'diag_policy': 'Profil incomplet. Aplică-l din nou.',
+  'diag_offline':
+      'Conexiune la internet neconfirmată. Verifică Wi-Fi sau datele mobile.',
+  'diag_radio': 'Modul exclusiv radio blochează rutele prin internet.',
+  'diag_tor':
+      'Se așteaptă o conexiune Tor verificată. Livrarea directă este blocată.',
+  'diag_failed': 'Sincronizarea SimpleX a eșuat. Verifică rețeaua.',
+  'diag_degraded':
+      'Erori recente sau confirmări întârziate. Verifică după reconectare.',
+  'diag_unavailable':
+      'Nicio rută eligibilă. Verifică asocierea și compatibilitatea pe ambele dispozitive.',
+  'diag_partial':
+      'Doar o parte dintre participanți au o rută eligibilă sau verificată recent.',
+  'diag_checking':
+      'Rută eligibilă. Conectivitatea nu a fost confirmată recent.',
+  'diag_checked': 'Verificat recent. Livrarea necesită o confirmare separată.',
+  'routeChecked': 'Verificate recent',
+  'routeQueue': 'Mesaje în așteptare',
+  'routeAttempt': 'Ultima încercare',
+  'routeFailover': 'Rută alternativă',
+  'routeReceipt': 'Timp până la confirmare',
+  'routeEligible': 'Rută eligibilă pentru contact',
+  'routeUnavailable': 'Indisponibil',
   'log_transfer': 'Transferă administrarea',
   'confirm_transfer':
       'Îi transferi lui {name} administrarea exclusivă? După acceptare devii membru. Toate dispozitivele membrilor trebuie să confirme schimbarea.',
@@ -1912,17 +1979,20 @@ const Map<String, String> _ro = {
   'smpGuide':
       'Asociați telefoanele prin invitație sau în apropiere. SimpleX transmite mesajele criptate prin Wi-Fi sau date mobile.',
   'smpDisclosure':
-      'Asociere prin invitație online sau în apropiere. Messenger preferă SimpleX pe Wi-Fi și date mobile. Apelurile WebRTC sunt active implicit. Conexiunile directe pot dezvălui IP-ul tău contactului și serviciului STUN Cloudflare. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
+      'Asociere prin invitație online sau în apropiere. Messenger alege o rută permisă în funcție de timpii recenți de livrare. Apelurile WebRTC sunt active implicit. Conexiunile directe pot dezvălui IP-ul tău contactului și serviciului STUN Cloudflare. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
   'nostrTransport': 'Mesagerie prin Nostr',
   'brambleTransport': 'Mesagerie prin Briar',
-  'onionTransport': 'Mesagerie prin Tor Onion',
+  'onionTransport': 'Conexiune directă Onion P2P',
   'transportOff': 'Dezactivată',
-  'nostrDisclosure': 'Pentru contacte verificate. Releele Nostr văd IP-ul și metadatele. Asocierea necesită SimpleX pe ambele telefoane.',
-  'brambleDisclosure': 'Bramble asociază contactele Messenger verificate prin SimpleX. Pe Wi-Fi comunică adresa locală contactului. În Maximum Privacy necesită Tor Onion.',
-  'onionPolicy': 'Maximum Privacy suspendă Nostr și Bramble local. Dacă oprești Onion, profilul Maximum Privacy și SimpleX prin Tor rămân active.',
+  'nostrDisclosure':
+      'Pentru contacte verificate. Releele văd metadatele și, în afara Maximum Privacy, IP-ul tău. Tor folosește un nod de ieșire. Aceeași adresă Nostr poate lega sesiunile.',
+  'brambleDisclosure':
+      'Bramble conectează contactele verificate prin Tor sau comunică adresa locală pe rețele Wi-Fi compatibile. Maximum Privacy folosește exclusiv Tor.',
+  'onionPolicy':
+      'În Maximum Privacy, SimpleX și Nostr folosesc Tor, iar Briar folosește adrese onion. Oprirea conexiunii P2P păstrează Tor activ.',
   'automaticWaiting': 'În așteptarea asocierii',
   'mobileFallback': 'Mesagerie prin SimpleX',
-  'mobileHint': 'Preferă SimpleX pe Wi-Fi și date mobile.',
+  'mobileHint': 'Trimite mesaje prin Wi-Fi sau date mobile.',
   'mobileBusy': 'Se pregătește…',
   'mobileRadio': 'Funcția este suspendată în modul exclusiv radio.',
   'mobileOffError':
@@ -1943,7 +2013,7 @@ const Map<String, String> _ro = {
   'mobileSubmitted': 'Preluat de releu · se așteaptă confirmarea telefonului',
   'mobileReconnect': 'Reconectează releele',
   'mobileDisclosure':
-      'Asociere prin invitație online sau în apropiere. Messenger preferă SimpleX pe Wi-Fi și date mobile pentru contactele asociate. Legăturile locale rămân disponibile. Apelurile WebRTC sunt active implicit. Conexiunile directe pot dezvălui IP-ul tău contactului și serviciului STUN Cloudflare. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
+      'Asociere prin invitație online sau în apropiere. Messenger alege o rută permisă în funcție de timpii recenți de livrare. Legăturile locale rămân disponibile. Apelurile WebRTC sunt active implicit. Conexiunile directe pot dezvălui IP-ul tău contactului și serviciului STUN Cloudflare. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
   'mobileTerms': 'Termenii releelor',
   'mobileOn': 'Activează',
   'mobileAgree': 'Accept termenii și activez',
@@ -2785,19 +2855,22 @@ const Map<String, String> _ro = {
       'Hartă orientativă cu nordul în sus. Fără navigație stradală.',
   'atlasCenter': 'Arată toate punctele',
   'atlasAreaHint': 'Gestionează zonele salvate',
-  'atlasZone':'Zonă',
-  'atlasRefresh':'Actualizează zona salvată',
-  'atlasFull':'Șterge o zonă salvată pentru a adăuga alta.',
-  'atlasAreaChoose': 'Mută harta sau atinge un punct pentru a centra zona. Folosește două degete pentru zoom.',
+  'atlasZone': 'Zonă',
+  'atlasRefresh': 'Actualizează zona salvată',
+  'atlasFull': 'Șterge o zonă salvată pentru a adăuga alta.',
+  'atlasAreaChoose':
+      'Mută harta sau atinge un punct pentru a centra zona. Folosește două degete pentru zoom.',
   'atlasShow': 'Arată zona salvată',
   'atlasDeleted': 'Zona salvată a fost ștearsă.',
   'atlasSaved': 'Hartă salvată pe dispozitiv.',
-  'atlasLocalOnly': 'Setările actuale de confidențialitate sau stocare permit doar date locale.',
+  'atlasLocalOnly':
+      'Setările actuale de confidențialitate sau stocare permit doar date locale.',
   'atlasProblem': 'Harta offline nu a putut fi actualizată. Încearcă din nou.',
-  'atlasDetails':'Hartă stradală offline',
-  'atlasDownload':'Descarcă detalii',
-  'atlasRemove':'Șterge zona salvată',
-  'atlasConsent':'La descărcare, OpenFreeMap vede adresa IP și zona aproximativă de pe hartă. Poți salva trei zone criptate pe acest dispozitiv. OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors.',
+  'atlasDetails': 'Hartă stradală offline',
+  'atlasDownload': 'Descarcă detalii',
+  'atlasRemove': 'Șterge zona salvată',
+  'atlasConsent':
+      'La descărcare, OpenFreeMap vede adresa IP și zona aproximativă de pe hartă. Poți salva trei zone criptate pe acest dispozitiv. OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors.',
   'atlasZoomIn': 'Mărește',
   'atlasZoomOut': 'Micșorează',
   'atlasFix': 'GPS-ul meu',

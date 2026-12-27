@@ -7,7 +7,6 @@ import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.bouncycastle.util.encoders.Hex
-import org.briarproject.bramble.api.Bytes
 import org.briarproject.bramble.api.crypto.SecretKey
 import org.briarproject.bramble.api.record.Record
 import org.briarproject.bramble.api.sync.GroupId
@@ -46,8 +45,7 @@ internal class BrambleContact(
 ) {
     private val pub = key.generatePublicKey().encoded
     private val name = "Messenger-"+Hex.toHexString(pub).take(10)
-    private fun author(n: String,p: ByteArray) = h.calculate(null,"org.briarproject.bramble/AUTHOR_ID",
-        byteArrayOf(0,0,0,1),n.encodeToByteArray(),p)
+    private fun author(n: String, p: ByteArray) = BrambleGroups.author(listOf(1, n, p))
     private fun binding(a: Boolean): ByteArray {
         val side = if(a) "ALICE" else "BOB"
         val nonce = h.calculate(master,"org.briarproject.bramble.contact/${side}_NONCE",byteArrayOf(1))
@@ -93,13 +91,9 @@ internal class BrambleContact(
         return Peer(author(n,p),ts,onion)
     }
 
-    private fun group(remote: ByteArray, client: String): GroupId {
-        val mine = author(name,pub)
-        val descriptor = if(Bytes.compare(mine,remote)<0) BrambleBdf.encode(mine,remote)
-            else BrambleBdf.encode(remote,mine)
-        return GroupId(h.calculate(null,"org.briarproject.bramble/GROUP_ID",byteArrayOf(1),
-            client.encodeToByteArray(),ByteArray(4),descriptor))
-    }
+    // Use the same canonical ordering as invitations and private groups.
+    private fun group(remote: ByteArray, client: String): GroupId =
+        BrambleGroups.contact(client, author(name, pub), remote)
 
     fun exchange(socket: Socket, keys: Pair<SecretKey,SecretKey>, now: Long): BrambleChat {
         val input = StreamReaderImpl(StreamDecrypterImpl(socket.getInputStream(),

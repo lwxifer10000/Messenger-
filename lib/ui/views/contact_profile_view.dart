@@ -543,7 +543,7 @@ class _ContactViewState extends State<ContactView> {
                 ? rc.warn
                 : rc.actionText,
             summary: api.core.mobile.privateIssues(c.id).isNotEmpty
-                ? t('contactFallbackIssue')
+                ? "${t('contactFallbackIssue')} · ${api.core.mobile.privateIssues(c.id)}"
                 : null,
             summaryColor: rc.warn,
             details: [

@@ -2,6 +2,31 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/group_frames.dart';
 
 void main() {
+  test(
+    'SMP file fragments are separated from invitations and bound to the peer',
+    () {
+      final frames = GroupFrames();
+      for (final group in [null, 'group_123']) {
+        final body = {
+          't': 'nrFile1',
+          'g': ?group,
+          'data': 'd' * 8192,
+          'id': 'file1234',
+        };
+        final parts = GroupFrames.split(body);
+        expect(parts.length, greaterThan(1));
+        for (final part in parts.skip(1).toList().reversed) {
+          expect(frames.accept('A', part, 1), isNull);
+        }
+        expect(frames.accept('B', parts.first, 2), isNull);
+        expect(
+          frames.accept('A', {...parts.first, 't': 'groupPart1'}, 2),
+          isNull,
+        );
+        expect(frames.accept('A', parts.first, 4), body);
+      }
+    },
+  );
   final body = {
     't': 'groupMod1',
     'g': 'teamDemo',

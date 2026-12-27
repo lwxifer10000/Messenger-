@@ -4,6 +4,22 @@ import java.io.*
 import java.net.*
 import java.security.SecureRandom
 
+internal interface BrambleBinding {
+    fun bindingId(): Int
+}
+
+internal interface BrambleSession : BrambleTor {
+    fun current(): Boolean
+}
+
+internal interface BrambleSessionProvider {
+    fun sessionTor(): BrambleSession
+}
+
+internal fun BrambleTor.checkSession() {
+    if (this is BrambleSession) check(current()) { "Tor session retired" }
+}
+
 internal interface BrambleTor {
     fun publishBriar(port: Int): String
     fun publishPending(port: Int, blob: ByteArray): String
@@ -13,6 +29,8 @@ internal interface BrambleTor {
 
 /** One isolated, ephemeral onion per verified contact. Never resolve .onion with DNS. */
 internal class BrambleOnion(private val controller: BrambleTor) : Closeable {
+    private val binding = (controller as? BrambleBinding)?.bindingId()
+    private val socks = controller.briarSocks()
     val server = ServerSocket(0,4,InetAddress.getByName("127.0.0.1"))
     val host = try { controller.publishBriar(server.localPort).also { require(valid(it)) } }
         catch (e: Exception) { server.close(); throw e }
@@ -21,9 +39,19 @@ internal class BrambleOnion(private val controller: BrambleTor) : Closeable {
         try { controller.removeBriar(host) } finally { server.close() }
     }
 
+    fun current() = !server.isClosed && controller.briarSocks() == socks &&
+        (controller as? BrambleBinding)?.bindingId() == binding
+
     fun connect(peer: String): Socket {
-        check(!server.isClosed)
-        return dial(controller.briarSocks(),peer)
+        check(current())
+        val socket = dial(socks,peer)
+        try {
+            check(current())
+            return socket
+        } catch (e: Exception) {
+            socket.close()
+            throw e
+        }
     }
 
     companion object {
@@ -63,6 +91,9 @@ internal class BrambleOnion(private val controller: BrambleTor) : Closeable {
                         val part=minOf(500L,remaining)
                         delay(part)
                         remaining-=part
+                        // Do not wait out a long backoff on a retired circuit.
+                        // Bound control-port queries during the wait.
+                        if (remaining > 0 && (wait - remaining) % 3000L == 0L) check(current())
                     }
                 }
             }
@@ -88,7 +119,20 @@ internal class BrambleOnion(private val controller: BrambleTor) : Closeable {
                 s.connect(InetSocketAddress("127.0.0.1",port), timeout(2000))
                 s.soTimeout = timeout(18000)
                 val out = DataOutputStream(s.getOutputStream())
-                val input = DataInputStream(s.getInputStream())
+                // SO_TIMEOUT restarts on every read. A fragmented SOCKS reply
+                // must still fit inside the original rendezvous deadline.
+                var phaseLimit = 18000
+                val raw = s.getInputStream()
+                val input = DataInputStream(if (deadline == null) raw else object : FilterInputStream(raw) {
+                    override fun read(): Int {
+                        s.soTimeout = timeout(phaseLimit)
+                        return super.read()
+                    }
+                    override fun read(b: ByteArray, off: Int, len: Int): Int {
+                        s.soTimeout = timeout(phaseLimit)
+                        return super.read(b, off, len)
+                    }
+                })
                 out.write(byteArrayOf(5,1,2))
                 check(input.readUnsignedShort() == 0x0502)
                 val token = ByteArray(16).also(SecureRandom()::nextBytes)
@@ -98,7 +142,7 @@ internal class BrambleOnion(private val controller: BrambleTor) : Closeable {
                 val name = "$host.onion".toByteArray()
                 out.write(byteArrayOf(5,1,0,3,name.size.toByte()) + name)
                 out.writeShort(target)
-                if (deadline != null) s.soTimeout = timeout(CONNECT_MS)
+                if (deadline != null) phaseLimit = CONNECT_MS
                 check(input.readUnsignedByte()==5)
                 val code=input.readUnsignedByte()
                 check(input.readUnsignedByte()==0)
@@ -106,7 +150,8 @@ internal class BrambleOnion(private val controller: BrambleTor) : Closeable {
                 // or rendezvous point. Retry only before Bramble sends any data.
                 // Authentication failures and invalid addresses remain terminal.
                 when (code) {
-                    4, 0xf0, 0xf1, 0xf2, 0xf3, 0xf7 -> throw ServiceUnavailable()
+                    // SOCKS 5 may precede the peer listener becoming ready.
+                    4, 5, 0xf0, 0xf1, 0xf2, 0xf3, 0xf7 -> throw ServiceUnavailable()
                 }
                 check(code==0)
                 val size = when(input.readUnsignedByte()) {
@@ -116,6 +161,7 @@ internal class BrambleOnion(private val controller: BrambleTor) : Closeable {
                     else -> throw IOException("SOCKS address")
                 }
                 input.readFully(ByteArray(size+2))
+                if (deadline != null) s.soTimeout = timeout(CONNECT_MS)
                 return s
             } catch (e: Exception) { s.close(); throw e }
         }

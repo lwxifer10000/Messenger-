@@ -4,7 +4,13 @@ class _HistoryCoolingDown implements Exception {
   const _HistoryCoolingDown();
 }
 
-typedef _HeldEnvelope = ({String ik, int arrival, Uint8List data, bool packed});
+typedef _HeldEnvelope = ({
+  String? source,
+  String ik,
+  int arrival,
+  Uint8List data,
+  bool packed,
+});
 
 /// Native Briar chat and sealed Messenger fallback use distinct BSP groups.
 class MobileFallback {
@@ -107,10 +113,16 @@ class MobileFallback {
   bool _all = true;
   final _exceptions = <String>{};
 
+  bool _loadingRoutes = false;
+  Map<SecurityProfile, Set<DeliveryPath>> _profiles = {};
   bool _nostrConsent = false, _brambleConsent = false, _autoChanging = false;
   bool get _autoConsent => _nostrConsent || _brambleConsent;
   Set<String> _excludedSlots = {};
   final _autoSessions = <String, _AutoSession>{};
+  // Only public addresses are cached. Native listeners and private keys
+  // never leave Android. This namespace is excluded from phone transfers.
+  final _localOnions = <String, String>{};
+  String get _onionPeers => '$_setting/pairedOnions';
   final _autoNostr = <String>{}, _autoBriar = <String>{};
   final _private = <String, _PrivateBinding>{};
   String privateIssues(String id) => _private[id]?.issues ?? '';
@@ -122,10 +134,12 @@ class MobileFallback {
       _autoSessions.clear();
       _autoNostr.clear();
       _autoBriar.clear();
+      _localOnions.clear();
     } else {
       _autoSessions.remove(id);
       _autoNostr.remove(id);
       _autoBriar.remove(id);
+      _localOnions.remove(id);
     }
     _nextScan = 0;
     _nostrDue = 0;
@@ -142,7 +156,61 @@ class MobileFallback {
   }
 
   bool get privateTorRequired => _tor;
-  bool get briarTor => _tor && _core.state.settings.torOnion;
+  // The optional peer-to-peer listener is separate from required Tor routing.
+  bool get briarTor => _tor || (_brambleConsent && _core.torGateway != null);
+  bool get _pairOnion => _tor || privateTorReady;
+  Future<void> _releaseOptionalTor() async {
+    if (_tor || _brambleConsent || !_requestedTor || _warmingBriar) return;
+    _requestedTor = false;
+    _verifiedTorEpoch = -1;
+    _nextTorCheck = _warmAfter = 0;
+    _bootstrap = TorBootstrap();
+    await _core.torGateway?.stop();
+  }
+
+  bool _warmingBriar = false;
+  int _warmAfter = 0;
+  Future<void> _warmBriar() async {
+    if (_tor ||
+        !briarTor ||
+        !_privateAllowed ||
+        offline ||
+        _warmingBriar ||
+        _elapsed < _warmAfter ||
+        !_core.state.contacts.keys.any(
+          (id) => _briarLocal(id) && !autoExcluded(id),
+        )) {
+      return;
+    }
+    _warmingBriar = true;
+    final epoch = _epoch;
+    final ready = privateTorReady;
+    _warmAfter = _elapsed + 5000;
+    try {
+      // Only Bramble uses this gateway. Never install a proxy on the SMP client here.
+      await _checkTor(optional: true);
+      if (epoch != _epoch || !privateTorReady || _tor) return;
+      _warmAfter = _nextTorCheck;
+      if (!ready) {
+        _autoSessions.clear();
+        _autoSweep();
+        fire(_syncBriar());
+        _core.state.touch();
+      }
+    } catch (_) {
+      // Bootstrap retries are independent of direct SMP and Nostr.
+    } finally {
+      _warmingBriar = false;
+      if (epoch == _epoch &&
+          !_tor &&
+          !privateTorReady &&
+          _briarWindows.isNotEmpty) {
+        fire(_syncBriar());
+      }
+      await _releaseOptionalTor();
+    }
+  }
+
   String _verifiedSlot(String id, {bool tor = false}) {
     if (!_eligiblePrivate(id, tor: tor)) throw StateError('unavailable');
     return _contactSlot(id);
@@ -159,7 +227,8 @@ class MobileFallback {
       !_closed &&
       !_core._changingProfile &&
       briarTor &&
-      _known(id) &&
+      _brambleConsent &&
+      _privateKnown(id) &&
       !_core.state.insecureStorage &&
       !_core.mesh.devCrypto &&
       _core.chatOf(id)?.vaultHidden != true &&
@@ -173,6 +242,7 @@ class MobileFallback {
       () async => await _core.db.get('kv', 'briar-chat-v1/$slot') as Map? ?? {},
       (value) => _core.db.put('kv', 'briar-chat-v1/$slot', value),
     )..network = () => _eligiblePrivate(id, tor: true);
+    window.checkingTor = () => _warmingBriar && _maintain && !offline && !_tor;
     window.pairedWindows = () => {
       for (final entry in _briarWindows.entries)
         if (!entry.value.closed && entry.value.current())
@@ -253,7 +323,8 @@ class MobileFallback {
     }
     if (_scanning ||
         !briarTor ||
-        !torReady ||
+        !privateTorReady ||
+        !_brambleConsent ||
         offline ||
         _retryClock.elapsedMilliseconds < _nextScan) {
       return;
@@ -262,13 +333,16 @@ class MobileFallback {
     _nextScan = _retryClock.elapsedMilliseconds + 60000;
     try {
       for (final id in _core.state.contacts.keys.toList()) {
-        if (_closed || !briarTor || !torReady) break;
+        if (_closed || !_brambleConsent || !privateTorReady) break;
         if (_briarWindows.containsKey(id) || !_briarLocal(id)) continue;
         final slot = _contactSlot(id);
         if (!_briarScan.shouldRead(id, slot, _retryClock.elapsedMilliseconds)) {
           continue;
         }
         try {
+          if (!_hasNative(id, PrivateRoute.briar) && !available(id)) {
+            await _restorePeer(id, slot);
+          }
           final window = await recoverBriar(id);
           if (window != null) {
             fire(window.tick());
@@ -348,9 +422,64 @@ class MobileFallback {
     return value;
   }
 
+  Future<void> _restorePeer(String id, String slot) async {
+    final epoch = _epoch;
+    bool valid() =>
+        epoch == _epoch &&
+        !_autoChanging &&
+        _brambleConsent &&
+        privateTorReady &&
+        _briarLocal(id) &&
+        _contactSlot(id) == slot &&
+        !_hasNative(id, PrivateRoute.briar);
+    final peer = await _core.db.get('kv', '$_onionPeers/$slot');
+    if (peer is! String || !valid()) return;
+    final own = await peerKey(id);
+    if (!valid()) return;
+    await connectPeer(id, own, peer, '', valid, automatic: true);
+    // Notify a still-online peer that this listener has rotated. Neither
+    // authentication pin may change, even inside a sealed control packet.
+    if (epoch != _epoch || !privateTorReady || !_brambleConsent) return;
+    final link = _private[id]?.link;
+    if (link == null) return;
+    final packet = await _core.buildPacket(_core.contactOf(id)!, {
+      't': 'onionAddress1',
+      'address': own,
+    }, true);
+    await link.submit(
+      decodePacket(packet).payload,
+      () =>
+          epoch == _epoch &&
+          _brambleConsent &&
+          privateTorReady &&
+          identical(link, _private[id]?.link) &&
+          _configuredPrivate(id),
+    );
+  }
+
+  Future<void> _rotatePeer(String id, String peer) async {
+    final link = _private[id]?.link;
+    if (link is! NativeRouteSet ||
+        !_autoBriar.contains(id) ||
+        !_brambleConsent ||
+        !privateTorReady ||
+        !_configuredPrivate(id)) {
+      return;
+    }
+    final slot = _contactSlot(id);
+    await link.moveBriarOnion(peer);
+    if (identical(link, _private[id]?.link) &&
+        _brambleConsent &&
+        _autoBriar.contains(id)) {
+      await _core.db.put('kv', '$_onionPeers/$slot', peer);
+    }
+  }
+
   Future<String> peerKey(String id) async {
-    final tor = briarTor;
+    final tor = _pairOnion;
     final slot = _verifiedSlot(id, tor: tor);
+    final active = _localOnions[id];
+    if (tor && active != null && _autoBriar.contains(id)) return active;
     final key = await NativeNostr.identity(slot, PrivateRoute.briar, tor: tor);
     if (_verifiedSlot(id, tor: tor) != slot) throw StateError('changed');
     return key;
@@ -364,7 +493,7 @@ class MobileFallback {
     bool Function() visible, {
     bool automatic = false,
   }) async {
-    final tor = briarTor;
+    final tor = _pairOnion;
     final slot = _verifiedSlot(id, tor: tor);
     final epoch = _epoch;
     final link = await NativeNostr.pair(
@@ -382,8 +511,22 @@ class MobileFallback {
           _verifiedSlot(id, tor: tor) != slot) {
         throw StateError('changed');
       }
-      setPrivateRoutes(id, link);
-      if (automatic) _autoBriar.add(id);
+      setPrivateRoutes(
+        id,
+        link,
+        upgradeLan: automatic && tor && _upgradeLan(id),
+      );
+      if (automatic) {
+        _autoBriar.add(id);
+        if (tor) {
+          _localOnions[id] = own;
+          try {
+            await _core.db.put('kv', '$_onionPeers/$slot', peer);
+          } catch (error) {
+            diagLog('Onion address cache unavailable: ${error.runtimeType}');
+          }
+        }
+      }
     } catch (_) {
       link.close();
       rethrow;
@@ -391,9 +534,9 @@ class MobileFallback {
   }
 
   Future<String> nostrPublicKey(String id) async {
-    final slot = _verifiedSlot(id);
+    final slot = _verifiedSlot(id, tor: _tor);
     final key = await NativeNostr.publicKey(slot);
-    if (_verifiedSlot(id) != slot) throw StateError('changed');
+    if (_verifiedSlot(id, tor: _tor) != slot) throw StateError('changed');
     return key;
   }
 
@@ -413,9 +556,9 @@ class MobileFallback {
     if (!_nostrConsent ||
         _autoChanging ||
         _restoringNostr ||
-        _tor ||
+        (_tor && (!briarTor || !privateTorReady)) ||
         offline ||
-        !_allowed ||
+        !_privateAllowed ||
         _reserveKeys?.isEmpty == true ||
         _retryClock.elapsedMilliseconds < _nostrDue) {
       return;
@@ -424,9 +567,9 @@ class MobileFallback {
     bool current() =>
         _nostrConsent &&
         !_autoChanging &&
-        _allowed &&
+        _privateAllowed &&
         !offline &&
-        !_tor &&
+        (!_tor || (briarTor && privateTorReady)) &&
         revision == _nostrRevision &&
         epoch == _epoch;
     _restoringNostr = true;
@@ -450,7 +593,7 @@ class MobileFallback {
         bool eligible() =>
             current() &&
             !autoExcluded(id) &&
-            _eligiblePrivate(id) &&
+            _eligiblePrivate(id, tor: _tor) &&
             _private[id]?.link.routes.contains(PrivateRoute.nostr) != true;
         if (!eligible()) continue;
         final slot = _contactSlot(id), key = '$_reservePrefix/$slot';
@@ -469,6 +612,7 @@ class MobileFallback {
             row['relay'] as String,
             row['peer'] as String,
             row['auth'] as bool,
+            tor: _tor,
           );
           if (!eligible() || _contactSlot(id) != slot) continue;
           setPrivateRoutes(
@@ -512,7 +656,8 @@ class MobileFallback {
     bool Function() visible, {
     bool automatic = false,
   }) async {
-    final slot = _verifiedSlot(id);
+    if (!_nostrConsent) throw StateError('disabled');
+    final slot = _verifiedSlot(id, tor: _tor);
     final epoch = _epoch;
     final key = '$_reservePrefix/$slot';
     if (!_openingReserves.add(key)) throw StateError('busy');
@@ -520,12 +665,19 @@ class MobileFallback {
     // invalidates in-flight openings. The slot lock excludes same-peer races.
     final revision = _nostrRevision;
     try {
-      final link = await NativeNostr.open(slot, own, relay, peer, auth);
+      final link = await NativeNostr.open(
+        slot,
+        own,
+        relay,
+        peer,
+        auth,
+        tor: _tor,
+      );
       bool valid() =>
           visible() &&
           revision == _nostrRevision &&
           epoch == _epoch &&
-          _verifiedSlot(id) == slot;
+          _verifiedSlot(id, tor: _tor) == slot;
       var stored = false;
       try {
         if (!valid()) throw StateError('changed');
@@ -565,10 +717,13 @@ class MobileFallback {
   }
 
   void _removeNative(String id, PrivateRoute route) {
+    if (route == PrivateRoute.briar) _localOnions.remove(id);
     (route == PrivateRoute.nostr ? _autoNostr : _autoBriar).remove(id);
     final link = _private[id]?.link;
     if (link is! NativeRouteSet) return;
     link.remove(route);
+    _private[id]?.failures.remove(route);
+    _private[id]?.checked.remove(route);
     if (link.routes.isEmpty) {
       setPrivateRoutes(id, null);
     } else {
@@ -579,7 +734,8 @@ class MobileFallback {
   }
 
   void _validateRoute(String id, PrivateRoutes link) {
-    if (link is NativeRouteSet ||
+    if (link.routes.any((r) => !_permitted(r)) ||
+        link is NativeRouteSet ||
         (link is NativeNostr && !enabledMessengerRoutes(link.routes)) ||
         !_eligiblePrivate(id, tor: link is NativeNostr && link.viaTor)) {
       throw StateError('unavailable');
@@ -609,7 +765,7 @@ class MobileFallback {
   ) async {
     final binding = _private[id];
     // Turning a reserve off is a local action, even in airplane mode.
-    final slot = enabled ? _verifiedSlot(id) : _contactSlot(id);
+    final slot = enabled ? _verifiedSlot(id, tor: _tor) : _contactSlot(id);
     final key = '$_reservePrefix/$slot';
     bool valid() =>
         !_closed &&
@@ -654,6 +810,7 @@ class MobileFallback {
     PrivateRoutes? link, {
     bool groups = false,
     bool media = false,
+    bool upgradeLan = false,
   }) {
     if (link != null) _validateRoute(id, link);
     // A LAN/TLS connection and the signed BSP chat have separate lifetimes.
@@ -661,7 +818,13 @@ class MobileFallback {
     if (active is NativeRouteSet &&
         link is NativeNostr &&
         _configuredPrivate(id)) {
-      active.add(link);
+      active.add(
+        link,
+        optionalOnion: !_tor && _brambleConsent && privateTorReady,
+        upgradeLan: upgradeLan && _upgradeLan(id),
+      );
+      _private[id]!.failures.remove(link.kind);
+      _private[id]!.checked.remove(link.kind);
       if (link.routes.contains(PrivateRoute.nostr)) {
         _private[id]!.groups = groups;
         _private[id]!.media = media;
@@ -747,6 +910,9 @@ class MobileFallback {
   final _provisioning = <String>{};
   final _penaltyUntil = <int, int>{};
   final _preferred = <String, int>{};
+  final _speed = DeliverySpeed();
+  int _hedgeReview = 0;
+  final _attempts = <String, ({DeliveryPath path, bool fallback})>{};
   final _latency = <int, int>{};
   final _samples = <int, int>{};
 
@@ -998,16 +1164,26 @@ class MobileFallback {
   };
 
   bool get _tor => _core.state.settings.torSmp;
-  bool get _blocked =>
-      _core.state.settings.maximum && (!_tor || _core.torGateway == null);
-  bool get enabled => _enabled && !_core.profileIncomplete && !_blocked;
+  bool get _blocked => _tor && _core.torGateway == null;
+  bool get enabled =>
+      _enabled && simplexOn && !_core.profileIncomplete && !_blocked;
   bool get pausedByProfile => _enabled && _blocked;
   // A read failure for one SMP contact does not invalidate the Tor listener.
   // Keep the separate SimpleX failure indicator and per-lane backoff.
+  // The validity of the local Tor circuit is separate from SMP health.
+  int _verifiedTorEpoch = -1;
+  bool get privateTorReady =>
+      briarTor &&
+      _maintain &&
+      !offline &&
+      _verifiedTorEpoch == _epoch &&
+      _nextTorCheck > 0 &&
+      _retryClock.elapsedMilliseconds < _nextTorCheck + 6000;
+
   bool get torReady => torProxyReady(
-    permitted: _tor && enabled && _allowed && !offline,
-    running: _client?.running == true,
-    port: _torPort,
+    permitted: _tor && _maintain && !offline,
+    running: enabled ? _client?.running == true : _privateAllowed && briarTor,
+    port: _torPort == _verifiedGatewayPort ? _torPort : null,
     networkReported: _reported == _epoch,
     nowMs: _retryClock.elapsedMilliseconds,
     nextCheckMs: _nextTorCheck,
@@ -1061,37 +1237,95 @@ class MobileFallback {
     }
   }
 
+  // _torPort belongs to the running SMP client. Optional Bramble Tor must
+  // track its own verified endpoint even when SMP is direct or disabled.
+  int? _verifiedGatewayPort;
+  int? _verifiedBinding;
   int? _torPort;
   bool _requestedTor = false;
   int _nextTorCheck = 0;
   Future<void>? _starting;
-  Future<int?> _checkTor() async {
-    if (!_tor) return null;
+  Future<int?> _checkTor({bool optional = false}) async {
+    if (optional ? _tor || !briarTor : !_tor) return null;
     final stamp = _retryClock.elapsedMilliseconds;
-    if (_torPort != null && stamp < _nextTorCheck) return _torPort;
+    if (_verifiedTorEpoch == _epoch &&
+        _verifiedGatewayPort != null &&
+        stamp < _nextTorCheck) {
+      return _verifiedGatewayPort;
+    }
     final epoch = _epoch;
     _requestedTor = true;
     final gateway = _core.torGateway!;
-    final port = _core.state.settings.torBridges
-        ? await _cycle.poll(
-            gateway as TorExtensions,
-            stamp,
-            _webTunnel,
-            network: _transport,
-            snowflake: _core.state.settings.torSnowflake,
-          )
-        : await _bootstrap.poll(gateway, stamp, _transport);
+    int? port;
+    try {
+      port = _core.state.settings.torBridges
+          ? await _cycle.poll(
+              gateway as TorExtensions,
+              stamp,
+              _webTunnel,
+              network: _transport,
+              snowflake: _core.state.settings.torSnowflake,
+            )
+          : await _bootstrap.poll(gateway, stamp, _transport);
+    } catch (_) {
+      if (epoch == _epoch) _verifiedTorEpoch = -1;
+      rethrow;
+    }
     // A previous route may finish polling after _network invalidated the
     // listener. Never publish or refresh the new route's cache from it.
     if (epoch != _epoch) return null;
     if (port == null || port <= 0 || port > 65535) {
-      throw StateError('Tor unavailable');
+      _verifiedTorEpoch = -1;
+      throw Exception('Tor unavailable');
+    }
+    int? binding;
+    if (gateway is TorBinding) {
+      try {
+        binding = await (gateway as TorBinding).bindingId(port);
+        if (epoch != _epoch) return null;
+        if (binding == null) throw Exception('Tor binding expired');
+      } catch (_) {
+        if (epoch == _epoch) _verifiedTorEpoch = -1;
+        rethrow;
+      }
+    }
+    final rebound =
+        _verifiedGatewayPort != null &&
+        (_verifiedGatewayPort != port || _verifiedBinding != binding);
+    if (rebound) {
+      // Ephemeral ADD_ONION services belong to the previous Tor process.
+      // Keep authenticated pins in storage, but never advertise its addresses.
+      _verifiedTorEpoch = -1;
+      _torPort =
+          null; // Require SMP to reconnect even if Android reused the port.
+      _closeOnion();
+      _autoSessions.clear();
+      for (final window in _briarWindows.values.toList()) {
+        window.networkChanged();
+      }
+      for (final id in _localOnions.keys.toList()) {
+        _briarScan.invalidate(id);
+        _private[id]?.checked.remove(PrivateRoute.briar);
+        _removeNative(id, PrivateRoute.briar);
+      }
+      _nextScan = 0;
     }
     if (_allowed && _core.state.settings.torOnion && gateway is TorExtensions) {
       await _listenOnion(gateway);
       if (epoch != _epoch) return null;
     }
+    _verifiedGatewayPort = port;
+    _verifiedBinding = binding;
+    _verifiedTorEpoch = epoch;
     _nextTorCheck = _retryClock.elapsedMilliseconds + 10000;
+    if (briarTor && _autoConsent) {
+      if (rebound) {
+        fire(_syncBriar());
+        _autoSweep();
+      }
+      fire(_resumeNostr());
+      _readPrivate();
+    }
     return port;
   }
 
@@ -1112,6 +1346,7 @@ class MobileFallback {
     int? port,
     bool Function() current,
   ) async {
+    if (!current() || _tor != (port != null)) return;
     if (_core.torGateway != null) await engine.configureProxy(port);
     if (!current() || _tor != (port != null)) return;
     await engine.start();
@@ -1128,7 +1363,7 @@ class MobileFallback {
   }
 
   void _resumeAfterPrivacy() {
-    if (!enabled || _closed) return;
+    if ((!enabled && !_autoConsent) || _closed) return;
     _watch();
     _resumeInbox();
     _network();
@@ -1283,6 +1518,25 @@ class MobileFallback {
     _core.state.touch();
   }
 
+  // Private routes have their own opt-ins. Never let their maintenance
+  // authorize a SimpleX engine start, invitation, or SMP mailbox operation.
+  bool get _privateAllowed =>
+      _autoConsent &&
+      !_loadingRoutes &&
+      !_blocked &&
+      !_core.profileIncomplete &&
+      !_core._changingProfile &&
+      !_closed &&
+      !_core.internet.radioOnly &&
+      _core.internet.path != InternetPath.none;
+  bool get _maintain => _allowed || _privateAllowed;
+
+  bool _privateKnown(String id) =>
+      (_privateAllowed || _allowed) &&
+      !autoExcluded(id) &&
+      (_all != _exceptions.contains(id)) &&
+      _trustedPeer(id);
+
   bool get _allowed =>
       enabled &&
       !_core._changingProfile &&
@@ -1290,10 +1544,10 @@ class MobileFallback {
       !_core.internet.radioOnly &&
       _core.internet.path != InternetPath.none;
 
-  bool _known(String id) {
+  bool _known(String id) => selected(id) && _trustedPeer(id);
+  bool _trustedPeer(String id) {
     final peer = _core.contactOf(id);
-    return selected(id) &&
-        peer != null &&
+    return peer != null &&
         peer.ik != null &&
         !peer.conflict &&
         _core.consented(peer) &&
@@ -1302,7 +1556,10 @@ class MobileFallback {
 
   bool available(String id) =>
       _allowed &&
-      (!_tor || _torPort != null) &&
+      (!_tor ||
+          (_torPort != null &&
+              _torPort == _verifiedGatewayPort &&
+              privateTorReady)) &&
       _client?.running == true &&
       _reported == _epoch &&
       !offline &&
@@ -1364,10 +1621,11 @@ class MobileFallback {
       await _core.db.del('kv', _offKey);
       if (!valid()) return;
     }
+    if (!simplexOn) await _updatePaths(_profile, {DeliveryPath.simplex: true});
     _enabled = true;
     await _loadInbox();
     if (!valid() || !enabled) return;
-    _invalidateRoute();
+    _invalidateRoute(keepPeers: true);
     _watch();
     await sync();
   }
@@ -1386,7 +1644,14 @@ class MobileFallback {
         await _core.db.del('kv', k);
       }
     } else {
-      if (await _core.db.has('kv', _offKey)) return;
+      await _loadAutomatic();
+      if (await _core.db.has('kv', _offKey)) {
+        _loadingRoutes = false;
+        await _loadInbox();
+        _watch();
+        fire(sync());
+        return;
+      }
       final config = await _core.db.get('kv', _setting);
       if (config is Map &&
           config['all'] is bool &&
@@ -1395,8 +1660,13 @@ class MobileFallback {
         _exceptions.addAll((config['exceptions'] as List).whereType<String>());
         if (config.length > 2) await _saveSelection(_all, {..._exceptions});
       } else if (config != true) {
+        _loadingRoutes = false;
+        await _loadInbox();
+        _watch();
+        fire(sync());
         return;
       }
+      _loadingRoutes = false;
       // Version 0.66.38 saved true for all contacts.
       _enabled = true;
       await _restoreInvites();
@@ -1520,6 +1790,7 @@ class MobileFallback {
           final packed = ZLibEncoder(level: 1).convert(bytes);
           if (packed.length + 64 < bytes.length) {
             return (
+              source: row['source'] as String?,
               ik: identity,
               arrival: arrival,
               data: Uint8List.fromList(packed),
@@ -1530,11 +1801,18 @@ class MobileFallback {
           diagLog('inbox compression unavailable ${error.runtimeType}');
         }
       }
-      return (ik: identity, arrival: arrival, data: bytes, packed: false);
+      return (
+        source: row['source'] as String?,
+        ik: identity,
+        arrival: arrival,
+        data: bytes,
+        packed: false,
+      );
     });
   }
 
   Map<String, Object?> _journalRow(_HeldEnvelope memory) => {
+    'source': ?memory.source,
     'ik': memory.ik,
     'localArrivalMs': memory.arrival,
     'data': b64(
@@ -1583,6 +1861,11 @@ class MobileFallback {
   // normal per-message retry schedule remain independent.
   int _failedCommits = 0, _commitAfter = 0;
 
+  // Recovery of an already authenticated local journal must not require
+  // an SMP subscription. Only the original paired route can attest its delivery.
+  bool _inboxPeer(String id) =>
+      _known(id) || (_autoConsent && _canUsePrivate(id));
+
   Future<bool> _saveCandidate(
     String id,
     String mid,
@@ -1627,9 +1910,23 @@ class MobileFallback {
     final ids = deriveIds(ik);
     if (ids.ripploId != id ||
         _closed ||
-        !_known(id) ||
+        !_inboxPeer(id) ||
         _core.contactOf(id)?.ik != identity) {
       throw StateError('inbox identity unavailable');
+    }
+    final source = PrivateRoute.values
+        .where((r) => r.name == row['source'])
+        .firstOrNull;
+    bool validSource() =>
+        source != null &&
+        _permitted(source) &&
+        _core.contactOf(id)?.ik == identity &&
+        (chat == id || _groupAllowed(id, chat, source)) &&
+        ((source == PrivateRoute.briar && _nativeBriar(id) != null) ||
+            (_configuredPrivate(id) &&
+                _private[id]!.link.routes.contains(source)));
+    if (source == null ? !_known(id) : !validSource()) {
+      throw StateError('inbox transport unavailable');
     }
     final stamp = row['localArrivalMs'];
     if (_retryClock.elapsedMilliseconds < _commitAfter) {
@@ -1642,12 +1939,34 @@ class MobileFallback {
         body,
         chat,
         null,
+        privateCheck: source == null ? null : validSource,
+        onionSaved: source == null ? null : (_) {},
         localArrival: stamp is int && stamp > 0 && stamp <= now()
             ? stamp
             : null,
       );
       if (!accepted) throw StateError('inbox save unconfirmed');
 
+      if (source != null) {
+        final epoch = _epoch;
+        final packet = await _core.buildPacket(_core.contactOf(id)!, {
+          't': 'smpReceipt',
+          'id': mid,
+          'privateVia': source.name,
+          if (chat != id) 'g': chat,
+        }, true);
+        bool current() => epoch == _epoch && validSource();
+        if (!current()) throw StateError('route changed');
+        final data = decodePacket(packet).payload;
+        final window = chat == id && source == PrivateRoute.briar
+            ? _nativeBriar(id)
+            : null;
+        final sent = window != null
+            ? await window.relay(data)
+            : await _private[id]!.link.submit(data, current, reply: source) !=
+                  null;
+        if (!sent) throw StateError('receipt pending');
+      }
       _failedCommits = _commitAfter = 0;
     } catch (_) {
       if (++_failedCommits >= 3) {
@@ -1659,14 +1978,14 @@ class MobileFallback {
   }
 
   void _resumeInbox({int? earlier}) {
-    if (!enabled ||
+    if ((!enabled && !_autoConsent) ||
         _closed ||
         _resumingInbox ||
         (_inboxTimer != null && earlier != null && earlier >= _inboxDeadline) ||
         _pendingInbox.isEmpty) {
       return;
     }
-    final keys = _pendingInbox.keys.where((k) => _known(k.$1)).toList();
+    final keys = _pendingInbox.keys.where((k) => _inboxPeer(k.$1)).toList();
     if (keys.isEmpty) return;
     final next = keys.map((k) => _pendingInbox[k]!.next).reduce(min);
     // A device recovering from a storage error can have retries up to
@@ -1681,7 +2000,7 @@ class MobileFallback {
       Duration(milliseconds: max(0, next - _retryClock.elapsedMilliseconds)),
       () {
         _inboxTimer = null;
-        if (_closed || !enabled) return;
+        if (_closed || (!enabled && !_autoConsent)) return;
         _resumingInbox = true;
         _core.enqueue(() async {
           try {
@@ -1691,7 +2010,7 @@ class MobileFallback {
               final peer = _core.contactOf(id);
               if (job == null ||
                   job.next > _retryClock.elapsedMilliseconds ||
-                  !_known(id) ||
+                  !_inboxPeer(id) ||
                   peer == null ||
                   _closed) {
                 continue;
@@ -1719,7 +2038,7 @@ class MobileFallback {
                     continue;
                   }
                   if (_closed ||
-                      !_known(id) ||
+                      !_inboxPeer(id) ||
                       !identical(peer, _core.contactOf(id))) {
                     break;
                   }
@@ -1734,7 +2053,7 @@ class MobileFallback {
                   // only after checking every alternative, even on read-only KV.
                 }
                 if (_closed ||
-                    !_known(id) ||
+                    !_inboxPeer(id) ||
                     !identical(peer, _core.contactOf(id))) {
                   continue;
                 }
@@ -1767,12 +2086,12 @@ class MobileFallback {
                 }
                 await _finishInbox(id, mid);
               } on _HistoryCoolingDown {
-                if (!_closed && _known(id)) _stageRetry(id, mid);
+                if (!_closed && _inboxPeer(id)) _stageRetry(id, mid);
               } catch (error) {
                 _storageErrors++;
                 // Keep the original until save, opt-out or session teardown.
                 // _stageRetry already caps the retry rate.
-                if (!_closed && _known(id)) _stageRetry(id, mid);
+                if (!_closed && _inboxPeer(id)) _stageRetry(id, mid);
                 diagLog('simplex inbox retry failed ${error.runtimeType}');
               }
             }
@@ -1788,7 +2107,7 @@ class MobileFallback {
   bool _idleQueued = false;
 
   void _idleExit() {
-    if (_idleQueued || !_background || !_allowed || offline) return;
+    if (_idleQueued || !_background || !_maintain || offline) return;
     _idleQueued = true;
     Timer.run(() {
       _idleQueued = false;
@@ -1797,7 +2116,10 @@ class MobileFallback {
   }
 
   void _processIdleExit() {
-    if (!_background || !_allowed || offline) return;
+    if (!_background || !_maintain || offline) return;
+    for (final binding in _private.values) {
+      binding.link.wakeNostr(recovery: true);
+    }
     // Keep the background policy and any transport retry deadlines. Mark an
     // inbox pass even if a native query is still in flight.
     _notified = true;
@@ -1814,7 +2136,13 @@ class MobileFallback {
         binding.link.wakeNostr(recovery: true);
       }
     }
-    if (!enabled) return;
+    if (!enabled) {
+      if (_privateAllowed) {
+        _watch();
+        if (!background) fire(sync());
+      }
+      return;
+    }
     _watch();
     if (background) return;
     // Even a short absence can swallow the native activity event. Queue an
@@ -1922,11 +2250,22 @@ class MobileFallback {
 
   Completer<void>? _pendingHint;
 
-  void _invalidateRoute() {
+  void _invalidateRoute({bool keepPeers = false}) {
     _epoch++;
+    _bootstrap.invalidatePending();
+    _cycle.invalidatePending();
+    _warmAfter = 0;
+    _speed.reset();
+    for (final binding in _private.values) {
+      binding.checked.clear();
+    }
+    _attempts.clear();
+    _privateCheckAfter = 0;
     _autoSessions.clear();
-    for (final id in _autoBriar.toList()) {
-      _removeNative(id, PrivateRoute.briar);
+    if (!keepPeers) {
+      for (final id in _autoBriar.toList()) {
+        _removeNative(id, PrivateRoute.briar);
+      }
     }
     final old = _pendingHint;
     _pendingHint = null;
@@ -1964,7 +2303,7 @@ class MobileFallback {
       max(2000, retryAt - elapsed);
 
   void _scheduleMaintenance() {
-    if (!_allowed || _offlineIdle) {
+    if (!_maintain || _offlineIdle) {
       _timer?.cancel();
       return;
     }
@@ -1980,7 +2319,13 @@ class MobileFallback {
         _retryReply.isEmpty;
     // A captive or unvalidated default route cannot deliver an SMP upload.
     // Android's validated route callback immediately reschedules and syncs.
-    final interval = offline
+    final interval = !enabled
+        ? (_background
+              ? (_tor || _hasWork ? 8000 : 15000)
+              : (_profile == SecurityProfile.performance && _hasWork
+                    ? 1000
+                    : 2000))
+        : offline
         ? max(10000, _core.tm('smpBackground'))
         : _tor && _torPort == null
         ? torPollDelay(_retryAt, _retryClock.elapsedMilliseconds)
@@ -2012,10 +2357,10 @@ class MobileFallback {
   Future<void> _disable() async {
     _failedCommits = _commitAfter = 0;
     _volatileInbox.clear();
-    clearPrivateRoutes();
+    if (!_autoConsent) clearPrivateRoutes();
     _core.rtc._cancel();
     _enabled = false;
-    _invalidateRoute();
+    _invalidateRoute(keepPeers: true);
     _inboxTimer?.cancel();
     _inboxTimer = null;
     _timer?.cancel();
@@ -2023,6 +2368,7 @@ class MobileFallback {
     _routeWake = null;
     try {
       try {
+        await _updatePaths(_profile, {DeliveryPath.simplex: false});
         await _core.db.del('kv', _setting);
       } catch (e) {
         // A failed delete need not imply a failed overwrite. Do not silently
@@ -2053,7 +2399,15 @@ class MobileFallback {
     } finally {
       _core.state.touch();
       await _boundedStop();
+      if (_privateAllowed) {
+        _watch();
+        fire(sync());
+        for (final id in _private.keys.toList()) {
+          if (_configuredPrivate(id)) _core.resendFor(id);
+        }
+      }
     }
+    if (_nostrConsent) return;
     _reserveKeys = null;
     for (final key in await _core.db.keysByPrefix('kv', _reservePrefix)) {
       await _core.db.del('kv', key);
@@ -2078,9 +2432,11 @@ class MobileFallback {
     try {
       await _shutdownClient();
     } finally {
+      _bootstrap.invalidatePending();
+      _cycle.invalidatePending();
       _bootstrap = TorBootstrap();
       _cycle = BridgeCycle();
-      if (_requestedTor) {
+      if (_requestedTor && (enabled || !_privateAllowed || !briarTor)) {
         await _core.torGateway!.stop();
         _requestedTor = false;
       }
@@ -2150,6 +2506,7 @@ class MobileFallback {
       final slot = _contactSlot(id);
       if (Platform.isAndroid) await BriarWindow.forget(slot);
       await _core.db.del('kv', 'briar-chat-v1/$slot');
+      await _core.db.del('kv', '$_onionPeers/$slot');
     }
     _resetHealth();
     _ready.remove(id);
@@ -2192,7 +2549,7 @@ class MobileFallback {
   // an intermediate offline callback. A stored contact is not a live socket.
   void _network() {
     _nostrDue = _quietPolls = _extraPages = 0;
-    if (!enabled || _closed) return;
+    if ((!enabled && !_autoConsent) || _closed) return;
     _onion?.networkChanged();
     for (final window in _briarWindows.values) {
       window.networkChanged();
@@ -2202,7 +2559,14 @@ class MobileFallback {
     for (final binding in _private.values) {
       binding.link.wakeNostr(recovery: true);
     }
-    _invalidateRoute();
+    // A Tor service is bound to loopback, not the previous Wi-Fi prefix.
+    // Keep its authenticated handle across handovers, gated on a fresh circuit.
+    for (final id in _autoBriar.toList()) {
+      if (!_usesTor(id, DeliveryPath.briar)) {
+        _removeNative(id, PrivateRoute.briar);
+      }
+    }
+    _invalidateRoute(keepPeers: briarTor);
     _syncFailures = _retryAt = 0;
     for (final m in _core.state.outbox.values) {
       for (final id in (m.undelivered ?? const []).whereType<String>()) {
@@ -2237,7 +2601,7 @@ class MobileFallback {
     _core.state.touch();
     _routeWake?.cancel();
     _routeWake = null;
-    if (!_allowed) {
+    if (!_maintain) {
       fire(_stop());
     } else if (_background &&
         !offline &&
@@ -2249,7 +2613,7 @@ class MobileFallback {
         Duration(milliseconds: 1000 - (clock - _lastRouteWake)),
         () {
           _routeWake = null;
-          if (_closed || !_allowed) return;
+          if (_closed || !_maintain) return;
           _lastRouteWake = _retryClock.elapsedMilliseconds;
           fire(sync());
         },
@@ -2261,35 +2625,82 @@ class MobileFallback {
   }
 
   void reconnect() {
-    if (!_allowed) return;
+    if (!_maintain) return;
     _lastProbe.clear();
     _readyReply.clear();
     _rebindAfter = null;
     _network();
   }
 
+  bool _checkingPrivateTor = false;
+  int _privateCheckAfter = 0;
+  Future<void> _standaloneTor() async {
+    if (_checkingPrivateTor ||
+        _stopping != null ||
+        _retryClock.elapsedMilliseconds < _privateCheckAfter) {
+      return;
+    }
+    _checkingPrivateTor = true;
+    final epoch = _epoch;
+    bool valid() => epoch == _epoch && _privateAllowed && briarTor && !offline;
+    try {
+      final port = await _checkTor();
+      if (port == null || !valid()) return;
+      if (!enabled) {
+        _torPort = port;
+        _reported = epoch;
+        _syncFailures = _retryAt = 0;
+      }
+      fire(_syncBriar());
+      _core.state.touch();
+    } on Exception {
+      if (valid()) {
+        if (!enabled) _torPort = null;
+        _privateCheckAfter = _retryClock.elapsedMilliseconds + 10000;
+      }
+    } finally {
+      _checkingPrivateTor = false;
+    }
+  }
+
   Future<void> sync() async {
     _resumeInbox();
-    if (!_allowed || _offlineIdle) return;
+    if (!_maintain || _offlineIdle) return;
     if (!offline && _reportedOffline) _notified = true;
     if (_routeWake != null && _background && _core.state.call == null) {
       return;
     }
+    _reviewHedges();
     _readPrivate();
     _autoSweep();
     // Background sweeps may be 8 s apart. At 16 s the previous Tor
     // observation expires. Recheck before tick() interprets the stale
     // snapshot as a lost connection and closes a healthy Bramble stream.
-    var pendingBriar = briarTor && !offline && !torReady;
+    fire(_warmBriar());
+    var pendingBriar =
+        _tor &&
+        !offline &&
+        (!torReady ||
+            (!enabled && _retryClock.elapsedMilliseconds >= _nextTorCheck));
     if (!pendingBriar && (briarTor || _briarWindows.isNotEmpty)) {
       fire(_syncBriar());
     }
-    if (!_tor &&
+    if ((!_tor || (briarTor && privateTorReady)) &&
         _reserveKeys?.isEmpty != true &&
         _retryClock.elapsedMilliseconds >= _nostrDue) {
       fire(_resumeNostr());
     }
-    if (_polling || _retryClock.elapsedMilliseconds < _retryAt) return;
+    if (!_allowed) {
+      if (pendingBriar && _autoConsent) await _standaloneTor();
+      return;
+    }
+    if (_polling || _checkingPrivateTor) return;
+    if (_retryClock.elapsedMilliseconds < _retryAt) {
+      if (_privateAllowed && _tor && !privateTorReady) {
+        await _standaloneTor();
+      }
+      return;
+    }
     _polling = true;
     var morePages = false;
     final epoch = _epoch;
@@ -2297,19 +2708,19 @@ class MobileFallback {
     try {
       await _stopping?.timeout(Duration(milliseconds: _core.tm('smpSnapshot')));
       if (!current()) return;
-      final engine = await _engine();
-      if (!current()) return;
       int? port;
       if (_tor) {
         try {
           port = await _checkTor();
         } catch (_) {
-          if (current() && engine.running) await _shutdownClient();
+          if (current() && _client?.running == true) await _shutdownClient();
           rethrow;
         }
         if (!current()) return;
         if (port == null) throw StateError('Tor required');
       }
+      final engine = await _engine();
+      if (!current()) return;
       if (engine.running && _torPort != port) {
         await _shutdownClient();
         if (!current()) return;
@@ -2320,7 +2731,7 @@ class MobileFallback {
           if (!current()) return;
         }
       }
-      if (pendingBriar && torReady) {
+      if (pendingBriar && privateTorReady) {
         pendingBriar = false;
         fire(_syncBriar());
       }
@@ -2918,7 +3329,7 @@ class MobileFallback {
   }
 
   bool pending(Msg m, String id) {
-    if (!selected(id)) return false;
+    if (!selected(id) || _alternate(id, m) != null) return false;
     final at = _value(m, 'smpAt', id);
     if (at == null) return false;
     final age = now() - at;
@@ -3295,7 +3706,9 @@ class MobileFallback {
                 !message.retryPaused &&
                 message['manualRetryOnly'] != true &&
                 (message.undelivered?.contains(id) ?? false)));
-    if (body['t'] == 'groupMod1' || body['t'] == 'group') {
+    if (body['t'] == 'groupMod1' ||
+        body['t'] == 'group' ||
+        body['t'] == 'nrFile1') {
       final frames = GroupFrames.split(body);
       if (frames.length > 1) {
         for (final frame in frames) {
@@ -3365,9 +3778,22 @@ class MobileFallback {
     for (final n in _routes(id, first: lane)) {
       if (!current()) return;
       try {
+        final cap = _core.tm('smpHandoff');
+        final observed = message == null
+            ? null
+            : receiptMs(id, DeliveryPath.simplex);
+        final timeout = observed == null || _tor
+            ? cap
+            : min(
+                cap,
+                max(
+                  _profile == SecurityProfile.performance ? 1500 : 3000,
+                  observed * 3,
+                ),
+              );
         item = await _client!
             .send(n, frame)
-            .timeout(Duration(milliseconds: _core.tm('smpHandoff')));
+            .timeout(Duration(milliseconds: timeout));
         via = n;
         break;
       } on SxException {
@@ -3545,10 +3971,24 @@ class MobileFallback {
     if (privateRoute == null && !onion && via != null && sentAt != null) {
       _confirmed(id, via, sentAt);
     }
-    final otherReceipt = privateRoute == null && !onion && m.privateSubmitted;
+    final path = switch (privateRoute) {
+      PrivateRoute.nostr => DeliveryPath.nostr,
+      PrivateRoute.briar => DeliveryPath.briar,
+      _ => DeliveryPath.simplex,
+    };
+    if (!onion) {
+      _speed.confirmed(id, mid, path, _retryClock.elapsedMilliseconds);
+    }
+    final otherReceipt =
+        privateRoute == null &&
+        !onion &&
+        ((m.chatId != id && (_value(m, 'nostrGroupAt', id) ?? 0) > 0) ||
+            m.privateSubmitted ||
+            (m['hedged'] == true && m['adaptivePath'] != 'simplex'));
     await _core._commitReceipt(
       m,
       id,
+      viaTor: !otherReceipt && !onion && m[_torMarker(id, m, path)] == true,
       route: otherReceipt
           ? 'internet'
           : privateRoute?.name ?? (onion ? 'onion' : 'smp'),

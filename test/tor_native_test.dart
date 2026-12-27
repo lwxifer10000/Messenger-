@@ -180,7 +180,7 @@ void main() {
             b.state.neighbors.isEmpty &&
             !a.core.profileBusy,
       );
-      await a.core.changeSecurityProfile(SecurityProfile.maximum, useTor: true);
+      await a.core.changeSecurityProfile(SecurityProfile.maximum);
       await pause(500);
       expect(x.running, false);
       gate.port = proxy.port;
@@ -245,13 +245,11 @@ void main() {
       );
       await b.core.changeSecurityProfile(
         SecurityProfile.maximum,
-        useTor: true,
         onion: true,
         bridges: true,
       );
       await a.core.changeSecurityProfile(
         SecurityProfile.maximum,
-        useTor: true,
         onion: true,
         bridges: true,
       );

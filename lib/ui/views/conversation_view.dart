@@ -1394,8 +1394,24 @@ class ChatViewState extends State<ChatView> {
         .where((x) => x != me && !un.contains(x))
         .toList();
     if (done.isEmpty) return null;
-    final ok = t('deliveredTo', {'names': _names(done)});
+    final routes = m['groupRoutes'];
+    final names = t('deliveredTo', {'names': _names(done)});
+    final paths = <String>{};
+    if (routes is Map) {
+      for (final id in done) {
+        final info = routes[id];
+        if (info is! Map) continue;
+        final name = routeName(info['route']);
+        if (name != null) paths.add(info['tor'] == true ? '$name · Tor' : name);
+      }
+    }
+    final ok = paths.isEmpty ? names : '$names · ${paths.join(' / ')}';
     return un.isEmpty ? ok : '$ok · ${t('notReached', {'names': _names(un)})}';
+  }
+
+  String? _confirmedRoute(Msg m) {
+    final path = routeName(m['deliveryRoute']);
+    return path != null && m['deliveredViaTor'] == true ? '$path · Tor' : path;
   }
 
   String statusLabel(Msg m) {
@@ -1414,7 +1430,7 @@ class ChatViewState extends State<ChatView> {
     }
     if (m.status == 'delivered' && !isGroup) {
       if (m['readByPeer'] == true) return t('readByPeer');
-      final path = routeName(m['deliveryRoute']);
+      final path = _confirmedRoute(m);
       if (path != null) return t('routeDelivered', {'path': path});
       if (m['viaInternet'] == true) return t('netDelivered');
     }
@@ -1428,7 +1444,7 @@ class ChatViewState extends State<ChatView> {
     final c = context.rc;
     final delivered =
         m.status == 'delivered' && !m.awaitingRelay && !m.externalCopy;
-    final route = delivered && !isGroup ? routeName(m['deliveryRoute']) : null;
+    final route = delivered && !isGroup ? _confirmedRoute(m) : null;
     final detail = route != null && m['readByPeer'] == true
         ? '${statusLabel(m)} · $route'
         : statusLabel(m);

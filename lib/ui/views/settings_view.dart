@@ -1,3 +1,4 @@
+import '../../routing/delivery_speed.dart';
 import '../components/transport_icon.dart';
 import '../components/scene_background.dart';
 import '../../services/private_clipboard.dart';
@@ -27,7 +28,7 @@ import '../components/radio_channels.dart';
 import '../components/fractional_text_and_section_head.dart';
 import '../../core/app_instances.dart' as api;
 import '../../core/diagnostic_log.dart';
-import '../../core/messenger_core.dart' show AutomaticRoutes;
+import '../../core/messenger_core.dart' show AutomaticRoutes, ProfileRoutes;
 import '../../core/app_state.dart';
 import '../../crypto/contact_card_codec.dart' show RipploError;
 import '../../services/app_updater.dart' show projectUrl;
@@ -1547,8 +1548,12 @@ class _SettingsViewState extends State<SettingsView> {
     final relay = api.core.mobile;
     setState(() => _mobileBusy = true);
     try {
-      if (!enable) {
-        await relay.disable();
+      if (!enable || relay.enrolled) {
+        await relay.configureProfile(
+          api.core.state.settings.profile,
+          path: DeliveryPath.simplex,
+          on: enable,
+        );
         return;
       }
       await enableSimplexRelay(context);
@@ -1600,7 +1605,6 @@ class _SettingsViewState extends State<SettingsView> {
       if (onion) {
         await core.changeSecurityProfile(
           SecurityProfile.maximum,
-          useTor: true,
           onion: enable,
           bridges: prefs.torBridges,
           snowflake: prefs.torSnowflake,
@@ -1608,14 +1612,13 @@ class _SettingsViewState extends State<SettingsView> {
         );
         if (!mounted || core != api.core) return;
       }
-      if (enable && !relay.enabled) {
-        await enableSimplexRelay(context);
-        if (!mounted || core != api.core || !relay.enabled) return;
-      }
       if (!onion) {
-        await relay.setTransports(
-          nostr: key == 'nostrTransport' ? enable : null,
-          bramble: key == 'brambleTransport' ? enable : null,
+        await relay.configureProfile(
+          prefs.profile,
+          path: key == 'nostrTransport'
+              ? DeliveryPath.nostr
+              : DeliveryPath.briar,
+          on: enable,
         );
       }
     } catch (_) {
@@ -1642,7 +1645,7 @@ class _SettingsViewState extends State<SettingsView> {
     String status(bool selected, int count, {bool paused = false}) {
       if (!selected) return t('transportOff');
       if (paused) return t('transportPause');
-      if (!preview && relay?.enabled != true) return t('transportNeedsSimplex');
+
       if (relay?.offline == true) return t('net_offline');
       return count == 0
           ? t('automaticWaiting')
@@ -1662,17 +1665,18 @@ class _SettingsViewState extends State<SettingsView> {
           active &&
           (preview ||
               (relay != null &&
-                  relay.enabled &&
                   !relay.offline &&
                   !api.core.internet.radioOnly &&
                   switch (icon) {
-                    LucideIcons.nostrRelays => !s.settings.maximum,
+                    LucideIcons.nostrRelays =>
+                      !s.settings.maximum || relay.privateTorReady,
                     LucideIcons.bramblePeers =>
                       s.settings.maximum
-                          ? onion && relay.torReady
+                          ? relay.privateTorReady
                           : !s.settings.nearbyOff,
-                    LucideIcons.torLayers => relay.onionAvailable,
-                    _ => !relay.failed && !relay.reconnecting,
+                    LucideIcons.torLayers =>
+                      relay.onionAvailable || relay.privateTorReady,
+                    _ => relay.enabled && !relay.failed && !relay.reconnecting,
                   }));
       return _toggle(
         t(label),
@@ -1685,13 +1689,7 @@ class _SettingsViewState extends State<SettingsView> {
 
     return RCard(
       children: [
-        if (s.settings.maximum && !s.settings.torSmp)
-          REntry(
-            LucideIcons.lock,
-            t('mobileFallback'),
-            subtitle: RHint(t('monitorPaused')),
-          )
-        else if (relay != null)
+        if (relay != null)
           transport(
             'mobileFallback',
             LucideIcons.simplexChat,
@@ -1710,7 +1708,7 @@ class _SettingsViewState extends State<SettingsView> {
                 : relay.count == 0
                 ? t('mobilePairing')
                 : t('mobileCount', {'n': relay.count}),
-            relay.enabled,
+            relay.simplexOn,
             _changeMobile,
           )
         else if (preview)
@@ -1730,7 +1728,7 @@ class _SettingsViewState extends State<SettingsView> {
             status(
               nostr,
               widget.offlinePreview ?? relay!.nostrCount,
-              paused: s.settings.maximum,
+              paused: s.settings.maximum && relay?.privateTorReady != true,
             ),
             nostr,
             change('nostrTransport'),
@@ -1741,7 +1739,7 @@ class _SettingsViewState extends State<SettingsView> {
             status(
               bramble,
               widget.offlinePreview ?? relay!.brambleCount,
-              paused: s.settings.maximum && !onion,
+              paused: s.settings.maximum && relay?.privateTorReady != true,
             ),
             bramble,
             change('brambleTransport'),

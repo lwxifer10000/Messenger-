@@ -1,15 +1,18 @@
+import 'dart:async';
 import 'dart:convert' as codec;
+import 'dart:io';
+import 'package:ripplo/util/byte_encoding.dart' show hex, random;
 import 'package:ripplo/simplex/chat.dart';
 import 'package:ripplo/simplex/native.dart';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:ripplo/core/app_state.dart' show SecurityProfile;
-import 'package:ripplo/simplex/tor.dart' show TorExtensions;
+import 'package:ripplo/simplex/tor.dart' show TorExtensions, TorBinding;
 import 'package:flutter/services.dart';
 import 'package:ripplo/data/app_database.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/messenger_core.dart';
 import 'package:ripplo/routing/private_routes.dart';
-import 'simplex_test.dart' show Mailbox, phone, path;
+import 'simplex_test.dart' show LocalEngine, Mailbox, phone, path;
 import 'internet_routes_test.dart' show StableMesh;
 import 'core_msgs_test.dart' hide main;
 
@@ -89,9 +92,20 @@ class _TorMailbox extends SimplexChat {
   Future<String> submission(int id, int item) => box.submission(id, item);
 }
 
-class _LocalTor implements TorExtensions {
+class _LocalTor implements TorExtensions, TorBinding {
+  int generation = 0;
+  int polls = 0;
+  bool bound = true;
   @override
-  Future<int?> poll() async => 9150;
+  Future<int?> bindingId(int verifiedPort) async =>
+      bound && verifiedPort == port ? generation : null;
+  int port = 9150;
+  @override
+  Future<int?> poll() async {
+    polls++;
+    return port > 0 ? port : null;
+  }
+
   @override
   Future<int?> bridge(String kind, String line) async => null;
   @override
@@ -102,92 +116,378 @@ class _LocalTor implements TorExtensions {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test(
-    'Maximum pairs Bramble over Onion without Wi-Fi or Nostr disclosure',
-    () async {
+  final library = Platform.environment['TEST_SIMPLEX_LIB'];
+  if (library != null) {
+    test('Native SMP loopback group file with test Signal adapter', () async {
       nodes.clear();
-      const peers = MethodChannel('messenger/peerRoutes');
-      const nostr = MethodChannel('messenger/nativeRoutes');
-      final binary =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      final identities = <String, String>{};
-      final opened = <Map>[];
-      final forbidden = <String>[];
-      binary.setMockMethodCallHandler(nostr, (call) async {
-        forbidden.add(call.method);
-        return null;
-      });
-      binary.setMockMethodCallHandler(peers, (call) async {
-        final args = call.arguments as Map;
-        if (call.method == 'wifiAddress') forbidden.add(call.method);
-        if (call.method == 'public') {
-          return identities.putIfAbsent(args['slot'], () {
-            final c = identities.isEmpty ? 'a' : 'b';
-            return '${c * 64}.${c * 64}.${c * 56}';
-          });
-        }
-        if (call.method == 'open') {
-          opened.add(args);
-          return args['own'];
-        }
-        if (call.method == 'read') return <String>[];
-        return null;
-      });
-      addTearDown(() {
-        binary.setMockMethodCallHandler(peers, null);
-        binary.setMockMethodCallHandler(nostr, null);
-      });
-      final x = _TorMailbox(_ProxyTransport()),
-          y = _TorMailbox(_ProxyTransport());
-      x.box.other = y.box;
-      y.box.other = x.box;
-      final a = await phone(
-        'Ana',
-        x,
+      final smp = File(
+        Platform.environment['TEST_SMP_FILE']!,
+      ).readAsStringSync().trim();
+      if (!RegExp(r'^smp://[^@]+@127\.0\.0\.1:[0-9]+$').hasMatch(smp)) {
+        fail('Local SMP only');
+      }
+      final dir = await Directory.systemTemp.createTemp('adaptive-smp-');
+      addTearDown(() => dir.delete(recursive: true));
+      Future<User> make(String name) async => phone(
+        name,
+        LocalEngine(
+          await NativeSimplex.open(
+            '${dir.path}/$name',
+            hex(random(32)),
+            library: library,
+          ),
+          smp,
+        ),
         device: _VerifiedMesh(),
-        gateway: _LocalTor(),
       );
-      final b = await phone(
-        'Dan',
-        y,
-        device: _VerifiedMesh(),
-        gateway: _LocalTor(),
-      );
-      connect(a.mesh, b.mesh);
+      final a = await make('Ana'), b = await make('Dan');
       await a.core.addContactFromLink(b.link);
       await unlock(a, b);
-      a.mesh.offline = b.mesh.offline = true;
-      x.box.linked = y.box.linked = true;
-      for (final (u, v) in [(a, b), (b, a)]) {
-        await u.core.db.put('kv', 'smpFallback/${u.id}/${v.id}', {'conn': 1});
+      connect(a.mesh, b.mesh);
+      await waitFor(() => a.state.neighbors.any((n) => n['card'] != null));
+      final chat = (await a.core.createGroup('Loopback', [b.id])).id;
+      await waitFor(() => b.core.chatOf(chat) != null);
+      for (final u in [a, b]..sort((x, y) => x.id.compareTo(y.id))) {
+        await u.core.mobile.setTransports(bramble: false, nostr: false);
         await u.core.mobile.enable(await u.core.mobile.policy());
-        await u.core.setVerified(v.id, 'manual');
-        await u.core.changeSecurityProfile(
-          SecurityProfile.maximum,
-          useTor: true,
-          onion: true,
+      }
+      await waitFor(
+        () => a.core.mobile.available(b.id) && b.core.mobile.available(a.id),
+        45000,
+      );
+      for (final u in [a, b]) {
+        u.mesh.offline = true;
+        u.state.neighbors.clear();
+      }
+      final bytes = Uint8List.fromList(List.generate(25900, (i) => i % 239));
+      final m = await a.core.sendAttachment(
+        chat,
+        file(bytes, 'application/octet-stream'),
+        'file',
+        name: 'test.bin',
+      );
+      await waitFor(() => m.status == 'delivered', 45000);
+      expect(m['deliveryRoute'], 'smp');
+      final row = await b.core.db.get('messages', '${a.id}.${m.id}') as Map;
+      expect(row['chatId'], chat);
+      expect(await b.core.db.getBin('blobs', row['att']['attId']), bytes);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+  }
+  for (final (profile, all) in [
+    for (final p in SecurityProfile.values) (p, false),
+    (SecurityProfile.maximum, true),
+  ]) {
+    final strict = profile == SecurityProfile.maximum;
+    test(
+      all
+          ? 'Maximum fails over from SMP to Tor Nostr then Onion'
+          : '$profile pairs Bramble over Onion without Wi-Fi or Nostr disclosure',
+      () async {
+        nodes.clear();
+        const peers = MethodChannel('messenger/peerRoutes');
+        const nostr = MethodChannel('messenger/nativeRoutes');
+        final binary =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final identities = <String, String>{};
+        final opened = <Map>[];
+        final gateway = _LocalTor();
+        final rotated = <String>[];
+        var rotateNext = false;
+        final forbidden = <String>[];
+        final boxes = <String, List<Uint8List>>{};
+        final targets = <String, String>{};
+        final keys = <String, String>{};
+        final release = Completer<void>();
+        addTearDown(() {
+          if (!release.isCompleted) release.complete();
+        });
+        String? receiver;
+        var slowReads = 0;
+        var replayHandled = false;
+        var reject = false;
+        var attempts = 0;
+        binary.setMockMethodCallHandler(nostr, (call) async {
+          if (all) {
+            final args = call.arguments as Map;
+            if (call.method == 'public') {
+              return keys.putIfAbsent(
+                args['slot'],
+                () => (keys.isEmpty ? 'c' : 'd') * 64,
+              );
+            }
+            if (call.method == 'open') {
+              expect(args['tor'], true);
+              targets[args['own']] = args['peer'];
+              boxes[args['own']] = [];
+              return args['own'];
+            }
+            final h = args['handle'];
+            if (call.method == 'send') {
+              attempts++;
+              if (reject) return false;
+              receiver ??= targets[h];
+              boxes[targets[h]]!.add(args['frame']);
+            }
+            if (call.method == 'read') {
+              if (reject && h == receiver && !release.isCompleted) {
+                slowReads++;
+                await release.future;
+              }
+              return boxes[h]!.toList();
+            }
+            if (call.method == 'consume' || call.method == 'defer') {
+              boxes[h]!.removeAt(0);
+              if (reject && h == receiver && release.isCompleted) {
+                replayHandled = true;
+              }
+            }
+            return true;
+          }
+          forbidden.add(call.method);
+          return null;
+        });
+        binary.setMockMethodCallHandler(peers, (call) async {
+          final args = call.arguments as Map;
+          if (call.method == 'wifiAddress') forbidden.add(call.method);
+          if (call.method == 'public') {
+            if (rotateNext) {
+              rotateNext = false;
+              final key = args['slot'];
+              identities[key] =
+                  '${identities[key]!.substring(0, 129)}.${'g' * 56}';
+            }
+            return identities.putIfAbsent(args['slot'], () {
+              final c = identities.isEmpty ? 'a' : 'b';
+              return '${c * 64}.${c * 64}.${c * 56}';
+            });
+          }
+          if (call.method == 'open') {
+            opened.add(args);
+            targets[args['own']] = args['peer'];
+            boxes[args['own']] = [];
+            return args['own'];
+          }
+          final handle = args['handle'];
+          if (call.method == 'moveOnion') {
+            final old = targets[handle]!;
+            targets[handle] = '${old.substring(0, 129)}.${args['host']}';
+            rotated.add(args['host']);
+          }
+          if (call.method == 'send') {
+            boxes[targets[handle]]!.add(args['frame']);
+            if (all &&
+                slowReads == 1 &&
+                boxes[receiver]!.isEmpty &&
+                !release.isCompleted) {
+              boxes[receiver]!.add(args['frame']);
+            }
+          }
+          if (call.method == 'read') return boxes[handle]!.toList();
+          if (call.method == 'consume') boxes[handle]!.removeAt(0);
+          return true;
+        });
+        addTearDown(() {
+          binary.setMockMethodCallHandler(peers, null);
+          binary.setMockMethodCallHandler(nostr, null);
+        });
+        final x = _TorMailbox(_ProxyTransport()),
+            y = _TorMailbox(_ProxyTransport());
+        x.box.other = y.box;
+        y.box.other = x.box;
+        final store = MemoryRawStore();
+        final mesh = _VerifiedMesh();
+        final a = await phone(
+          'Ana',
+          x,
+          storage: store,
+          device: mesh,
+          gateway: gateway,
         );
-        await waitFor(() => u.core.mobile.available(v.id), 6000);
-      }
-      await a.core.mobile.setAutomaticRoutes(true);
-      await b.core.mobile.setAutomaticRoutes(true);
-      await waitFor(() => opened.length >= 2, 8000);
-      for (final client in [x, y]) {
-        expect(client.transport.config['socksProxy'], '127.0.0.1:9150');
-      }
-      expect(forbidden, isEmpty);
-      expect(opened, hasLength(2));
-      expect(opened.first['peer'], opened.last['own']);
-      for (final args in opened) {
-        expect(args['tor'], true);
-        expect(args['automatic'], true);
-        expect(args['ip'], isEmpty);
-      }
-      await a.core.mobile.setAutomaticRoutes(false);
-      expect(a.core.mobile.automaticContactCount, 0);
-      expect(a.core.mobile.privateRoutes(b.id), isNull);
-    },
-  );
+        final b = await phone(
+          'Dan',
+          y,
+          device: _VerifiedMesh(),
+          gateway: _LocalTor(),
+        );
+        connect(a.mesh, b.mesh);
+        await a.core.addContactFromLink(b.link);
+        await unlock(a, b);
+        final group = !strict
+            ? (await a.core.createGroup('Shared', [b.id])).id
+            : null;
+        if (group != null) await waitFor(() => b.core.chatOf(group) != null);
+        a.mesh.offline = b.mesh.offline = true;
+        x.box.linked = y.box.linked = true;
+        for (final (u, v) in [(a, b), (b, a)]) {
+          await u.core.db.put('kv', 'smpFallback/${u.id}/${v.id}', {'conn': 1});
+          await u.core.mobile.enable(await u.core.mobile.policy());
+          await u.core.setVerified(v.id, 'manual');
+          await u.core.changeSecurityProfile(profile, onion: strict && !all);
+          await waitFor(() => u.core.mobile.available(v.id), 6000);
+        }
+        await a.core.mobile.setTransports(bramble: true, nostr: all);
+        await b.core.mobile.setTransports(bramble: true, nostr: all);
+        try {
+          await waitFor(() => opened.length >= 2, 8000);
+        } catch (_) {
+          fail(
+            'open=${opened.length}, identities=${identities.length}, forbidden=$forbidden, tor=${a.core.mobile.privateTorReady}/${b.core.mobile.privateTorReady}, ready=${a.core.mobile.available(b.id)}/${b.core.mobile.available(a.id)}',
+          );
+        }
+        for (final client in [x, y]) {
+          expect(
+            client.transport.config['socksProxy'],
+            strict ? '127.0.0.1:9150' : isNot('127.0.0.1:9150'),
+          );
+        }
+        expect(forbidden, isEmpty);
+        expect(opened, hasLength(2));
+        expect(opened.first['peer'], opened.last['own']);
+        for (final args in opened) {
+          expect(args['tor'], true);
+          expect(args['automatic'], true);
+          expect(args['ip'], isEmpty);
+        }
+        if (all) {
+          await waitFor(
+            () =>
+                a.core.mobile.nostrCount == 1 && b.core.mobile.nostrCount == 1,
+          );
+          x.box.failUpload = true;
+          final msg = await a.core.sendText(b.id, 'Tor fallback');
+          await waitFor(() => msg.privateSubmitted, 5000);
+          expect(msg['privateSubmission'], 'nostr');
+          for (final u in [b, a]) {
+            u.mesh.emit('relayVisibility', {'background': true});
+            u.mesh.emit('relayVisibility', {'background': false});
+            await u.core.mobile.sync();
+            await pause(100);
+          }
+          await waitFor(() => msg.status == 'delivered', 5000);
+          expect(msg['deliveryRoute'], 'nostr');
+          expect(msg['deliveredViaTor'], true);
+          reject = true;
+          attempts = 0;
+        }
+        Future<void> checkFile(String chat, String route) async {
+          final data = Uint8List.fromList(List.generate(25345, (i) => i % 251));
+          final m = await a.core.sendAttachment(
+            chat,
+            file(data, 'application/octet-stream'),
+            'file',
+            name: 'proof.bin',
+          );
+          await waitFor(() => m.status == 'delivered', 15000);
+          expect(m['deliveryRoute'], route);
+          final row = await b.core.db.get('messages', '${a.id}.${m.id}') as Map;
+          expect(row['chatId'], chat == b.id ? a.id : chat);
+          expect(await b.core.db.getBin('blobs', row['att']['attId']), data);
+        }
+
+        if (group != null) {
+          await a.core.mobile.setTransports(bramble: false, nostr: false);
+          await waitFor(() => a.core.mobile.available(b.id));
+          await checkFile(group, 'smp');
+          await a.core.mobile.setTransports(bramble: true, nostr: false);
+          await waitFor(() => a.core.mobile.brambleCount == 1, 12000);
+        }
+        for (final u in [a, b]) {
+          u.state.neighbors.clear();
+          await u.core.mobile.disable();
+          await waitFor(() => u.core.mobile.privateTorReady, 9000);
+        }
+        final count = opened.length;
+        final restart = !all && profile != SecurityProfile.performance;
+        if (restart) {
+          gateway.generation++;
+          if (!strict) gateway.port = 9151;
+          rotateNext = true;
+        }
+        path(a, 'mobile', 2);
+        await waitFor(() => a.core.mobile.privateTorReady);
+        if (restart) {
+          await waitFor(
+            () => opened.length > count && rotated.contains('g' * 56),
+            12000,
+          );
+          expect(opened.last['tor'], true);
+          expect(opened.last['own'], endsWith('g' * 56));
+        } else {
+          expect(opened.length, count);
+        }
+        expect(a.core.mobile.brambleCount, 1);
+        if (all) {
+          b.mesh.emit('relayVisibility', {'background': true});
+          b.mesh.emit('relayVisibility', {'background': false});
+          await waitFor(() => slowReads == 1, 6000);
+        }
+        final text = await a.core.sendText(b.id, 'Onion only');
+        await waitFor(() => text.privateSubmitted, 5000);
+        expect(text['privateSubmission'], 'briar');
+        if (all) expect(attempts, 1);
+        await waitFor(() => text.status == 'delivered', 40000);
+        expect(text['deliveryRoute'], 'briar');
+        if (all) {
+          expect(slowReads, 1);
+          release.complete();
+          await waitFor(() => replayHandled, 5000);
+          expect(
+            b.state.msgs(a.id)!.where((m) => m.text == text.text),
+            hasLength(1),
+          );
+          expect(text['deliveryRoute'], 'briar');
+        }
+        expect(text['deliveredViaTor'], true);
+        expect(x.running || y.running, false);
+        expect(forbidden, isEmpty);
+        if (group != null) {
+          final onionGroup = await a.core.createGroup('Onion group', [b.id]);
+          await waitFor(() => b.core.chatOf(onionGroup.id) != null, 12000);
+          final message = await a.core.sendText(
+            onionGroup.id,
+            'group via Bramble',
+          );
+          try {
+            await waitFor(() => message.status == 'delivered', 16000);
+          } catch (_) {
+            fail(
+              'group text status=${message.status}, pending roster=${a.core.chatOf(onionGroup.id)?["pendingRoster"]}, timer=${message["nostrGroupAt"]}, frames=${boxes.values.map((b) => b.length)}',
+            );
+          }
+          expect(message['deliveryRoute'], 'briar');
+          expect((message['groupRoutes'] as Map)[b.id], {
+            'route': 'briar',
+            'tor': true,
+          });
+          await checkFile(onionGroup.id, 'briar');
+          return;
+        }
+        if (!all) {
+          await a.core.close();
+          final next = Core(
+            mesh: mesh,
+            raw: store,
+            timing: timing,
+            mobileFactory: () async => x,
+            torGateway: _LocalTor(),
+            notifier: (_) {},
+          );
+          await next.init();
+          addTearDown(next.close);
+          path(User(mesh, next, a.id, a.link), 'mobile', 3);
+          await waitFor(() => next.mobile.brambleCount == 1, 7000);
+          expect(next.mobile.enabled, false);
+          expect(next.mobile.privateTorReady, true);
+          await next.mobile.setAutomaticRoutes(false);
+          expect(next.mobile.automaticContactCount, 0);
+        } else {
+          await a.core.mobile.setAutomaticRoutes(false);
+          expect(a.core.mobile.automaticContactCount, 0);
+          expect(a.core.mobile.privateRoutes(b.id), isNull);
+        }
+      },
+    );
+  }
   test('parallel reserve openings for two contacts stay independent', () async {
     nodes.clear();
     const channel = MethodChannel('messenger/nativeRoutes');
@@ -230,6 +530,76 @@ void main() {
       expect(a.core.mobile.privateRoutes(u.id), 'nostr');
     }
   });
+  test(
+    'LAN upgrade requires optional Tor and both authenticated pins',
+    () async {
+      const channel = MethodChannel('messenger/peerRoutes');
+      final binary =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var seq = 0;
+      binary.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'open') return 'peer-${seq++}';
+        return true;
+      });
+      addTearDown(() => binary.setMockMethodCallHandler(channel, null));
+      Future<NativeNostr> open(String a, String b, {bool tor = true}) {
+        final suffix = tor ? '.${'g' * 56}' : '';
+        return NativeNostr.pair(
+          '0' * 64,
+          PrivateRoute.briar,
+          "${'a' * 64}.${'b' * 64}$suffix",
+          '${a * 64}.${b * 64}$suffix',
+          tor ? '' : '192.168.1.3',
+          tor: tor,
+          automatic: true,
+        );
+      }
+
+      final lan = await open('c', 'd', tor: false);
+      final routes = NativeRouteSet(lan);
+      expect(lan.beginPoll(true), isTrue);
+      lan.endPoll(false, superseded: true);
+      expect(lan.beginPoll(true), isTrue);
+      final previous = Completer<List<Uint8List>>();
+      binary.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'read') return previous.future;
+        if (call.method == 'open') return 'peer-${seq++}';
+        return true;
+      });
+      var received = 0;
+      final reading = lan.read(PrivateRoute.briar, () => !lan.closed, (
+        _,
+      ) async {
+        received++;
+        return true;
+      });
+      for (final candidate in [await open('e', 'd'), await open('c', 'e')]) {
+        expect(
+          () => routes.add(candidate, optionalOnion: true, upgradeLan: true),
+          throwsFormatException,
+        );
+        expect(lan.closed, isFalse);
+        candidate.close();
+      }
+      final onion = await open('c', 'd');
+      expect(() => routes.add(onion, upgradeLan: true), throwsFormatException);
+      expect(lan.closed, isFalse);
+      routes.add(onion, optionalOnion: true, upgradeLan: true);
+      expect(lan.closed, isTrue);
+      previous.complete([
+        Uint8List.fromList([1, 2]),
+      ]);
+      await expectLater(reading, throwsFormatException);
+      lan.endPoll(false);
+      expect(received, 0);
+      expect(routes.inboxes.single, same(onion));
+      expect(onion.beginPoll(true), isTrue);
+      onion.endPoll(true);
+      expect(routes.usesTor(PrivateRoute.briar), isTrue);
+      expect(onion.closed, isFalse);
+      routes.close();
+    },
+  );
   test(
     'Onion rotation keeps listener and rejects either pin changing',
     () async {
@@ -356,6 +726,9 @@ void main() {
       final store = MemoryRawStore(), mesh = _VerifiedMesh();
       final a = await phone('Ana', x, device: mesh, storage: store);
       final b = await phone('Dan', y, device: _VerifiedMesh());
+      // Exercise mutual opt-in after both peers explicitly opt out.
+      await a.core.mobile.setAutomaticRoutes(false);
+      await b.core.mobile.setAutomaticRoutes(false);
       connect(a.mesh, b.mesh);
       await a.core.addContactFromLink(b.link);
       await unlock(a, b);
@@ -457,6 +830,33 @@ void main() {
         10000,
       );
       expect(opened.length, 2);
+      await a.core.mobile.disable();
+      await b.core.mobile.disable();
+      expect(a.core.mobile.privateRoutes(b.id), 'briar · nostr');
+      await b.core.mobile.setTransports(bramble: false);
+      await a.core.mobile.setTransports(bramble: false);
+      final direct = await a.core.sendText(b.id, 'standalone Nostr');
+      await waitFor(() => direct.privateSubmitted, 6000);
+      path(b, 'mobile', 5);
+      await waitFor(() => boxes[slots.values.first]!.isNotEmpty, 6000);
+      path(a, 'mobile', 5);
+      await waitFor(() => direct.status == 'delivered', 8000);
+      expect(direct['deliveryRoute'], 'nostr');
+      expect(x.running || y.running, false);
+      expect(
+        b.state.msgs(a.id)!.where((m) => m.text == direct.text),
+        hasLength(1),
+      );
+      for (final u in [a, b]) {
+        await u.core.mobile.setTransports(bramble: true);
+        path(u, 'wifi', 6);
+        await u.core.mobile.enable(await u.core.mobile.policy());
+      }
+      await waitFor(
+        () =>
+            a.core.mobile.brambleCount == 1 && b.core.mobile.brambleCount == 1,
+        12000,
+      );
       await a.core.mobile.setTransports(nostr: false);
       expect(a.core.mobile.privateRoutes(b.id), 'briar');
       expect(a.core.mobile.nostrCount, 0);
@@ -484,6 +884,109 @@ void main() {
       expect(next.mobile.enabled, true);
       expect(next.mobile.automaticRoutes, false);
       expect(next.mobile.privateRoutes(b.id), isNull);
+    },
+  );
+  test(
+    'verified local pairing and Tor Nostr restore without enabling SimpleX',
+    () async {
+      nodes.clear();
+      const channel = MethodChannel('messenger/nativeRoutes');
+      final binary =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final keys = <String, String>{};
+      final modes = <bool>[];
+      binary.setMockMethodCallHandler(channel, (call) async {
+        final args = call.arguments as Map;
+        if (call.method == 'public') {
+          return keys.putIfAbsent(
+            args['slot'],
+            () => (keys.isEmpty ? 'c' : 'd') * 64,
+          );
+        }
+        if (call.method == 'open') {
+          modes.add(args['tor'] == true);
+          return args['own'];
+        }
+        if (call.method == 'read') return <Uint8List>[];
+        return true;
+      });
+      addTearDown(() => binary.setMockMethodCallHandler(channel, null));
+      final x = Mailbox(), y = Mailbox();
+      final store = MemoryRawStore();
+      final mesh = _VerifiedMesh();
+      final a = await phone(
+        'Ana',
+        x,
+        device: mesh,
+        storage: store,
+        gateway: _LocalTor(),
+      );
+      final b = await phone(
+        'Dan',
+        y,
+        device: _VerifiedMesh(),
+        gateway: _LocalTor(),
+      );
+      connect(a.mesh, b.mesh);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      for (final (u, v) in [(a, b), (b, a)]) {
+        await u.core.setVerified(v.id, 'manual');
+        await u.core.mobile.setTransports(nostr: true);
+      }
+      await waitFor(
+        () => a.core.mobile.nostrCount == 1 && b.core.mobile.nostrCount == 1,
+        8000,
+      );
+      expect(modes, [false, false]);
+      await waitFor(() => !a.core.profileBusy);
+      await a.core.changeSecurityProfile(SecurityProfile.maximum);
+      await waitFor(() => a.core.mobile.nostrCount == 1, 7000);
+      expect(modes.last, true);
+      await a.core.close();
+      final gateway = _LocalTor()..port = 0;
+      final next = Core(
+        mesh: mesh,
+        raw: store,
+        timing: timing,
+        mobileFactory: () async => x,
+        torGateway: gateway,
+        notifier: (_) {},
+      );
+      await next.init();
+      addTearDown(next.close);
+      final restored = User(mesh, next, a.id, a.link);
+      path(restored, 'mobile', 3);
+      await next.mobile.sync();
+      await waitFor(() => gateway.polls > 0);
+      expect(next.mobile.privateTorReady, false);
+      expect(modes, [false, false, true]);
+      final queued = await next.sendText(b.id, 'wait for verified Tor');
+      expect(next.state.outbox.containsKey(queued.id), true);
+      expect(queued.privateSubmitted, false);
+      final polls = gateway.polls;
+      await next.mobile.sync();
+      expect(gateway.polls, polls);
+      gateway.port = 9150;
+      gateway.bound = false;
+      path(restored, 'wifi', 4);
+      await next.mobile.sync();
+      await waitFor(() => gateway.polls > polls);
+      expect(next.mobile.privateTorReady, false);
+      expect(modes, [false, false, true]);
+      expect(next.state.outbox.containsKey(queued.id), true);
+      expect(queued.privateSubmitted, false);
+      gateway.bound = true;
+      path(restored, 'mobile', 5);
+      await waitFor(() => next.mobile.nostrCount == 1, 7000);
+      expect(next.mobile.enabled, false);
+      expect(next.mobile.privateTorReady, true);
+      expect(modes, [false, false, true, true]);
+      expect(x.running || y.running, false);
+      await waitFor(() => queued.privateSubmitted, 15000);
+      expect(queued['privateSubmission'], 'nostr');
+      // A relay submission alone must not release the pending message.
+      expect(next.state.outbox.containsKey(queued.id), true);
     },
   );
 }

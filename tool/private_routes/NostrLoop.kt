@@ -6,6 +6,14 @@ import rust.nostr.sdk.*
 
 /** Same production transport, SDK relay bound exclusively to loopback. */
 fun main() = runBlocking {
+    val failure = NostrTransport.RelayUnavailable(listOf(
+        "Connection refused at example.invalid", "timed out for test-identity",
+        "DNS lookup failed", "TLS certificate", "HTTP 503", "socket unreachable",
+        "SOCKS proxy", "private diagnostic details"))
+    check(failure.categories == setOf("refused", "timeout", "DNS", "TLS", "HTTP 503",
+        "unreachable", "proxy", "unknown"))
+    check(failure.message == "relay unavailable" && failure.cause == null)
+    println("PASS relay failure categories omit raw SDK diagnostics")
     val history = NostrSeen()
     var disk = emptyList<String>()
     fun digest(i: Int) = i.toString(16).padStart(64, '0')
@@ -30,14 +38,30 @@ fun main() = runBlocking {
         val b = Keys.generate()
         val tx = NostrTransport(a, b.publicKey().toHex(), first.url(), false, listOf(second.url()))
         val rx = NostrTransport(b, a.publicKey().toHex(), first.url(), false, listOf(second.url()))
+        check(tx.transientRelays(mapOf(
+            0 to NostrTransport.RelayUnavailable(listOf("HTTP 503 Service Unavailable")),
+            1 to NostrTransport.RelayUnavailable(listOf("host:50300 refused")),
+            2 to IllegalStateException("HTTP 503 after send"),
+            3 to failure,
+            4 to NostrTransport.RelayUnavailable(listOf("HTTP 502 Bad Gateway")),
+            5 to NostrTransport.RelayUnavailable(listOf("HTTP 504 Gateway Timeout")),
+            6 to NostrTransport.RelayUnavailable(listOf("HTTP 503 Retry-After: 120")),
+            7 to NostrTransport.RelayUnavailable(listOf("HTTP 429")),
+            8 to NostrTransport.RelayUnavailable(listOf("connection refused on host:503")),
+            9 to NostrTransport.RelayUnavailable(listOf("timeout after 504 ms"))
+        )) == listOf(0, 4, 5))
+        println("PASS retry only transient handshake failures")
         val one = byteArrayOf(1, 21)
         tx.send(one)
         check(rx.read { false }.single().contentEquals(one))
         first.shutdown()
         val two = byteArrayOf(1, 22)
         tx.send(two)
+        check(tx.readyForUpload() == listOf(1))
+        val three = byteArrayOf(1, 23)
+        tx.send(three)
         val seen = NostrTransport.digest(one)
-        check(rx.read { it == seen }.single().contentEquals(two))
+        check(rx.read { it == seen }.map { it.toList() }.toSet() == setOf(two.toList(), three.toList()))
         tx.close()
         rx.close()
         println("PASS two relays, deduplicated batch, first relay offline")
@@ -75,16 +99,18 @@ fun main() = runBlocking {
                 try {
                     c.addRelay(url)
                     check(c.tryConnect(java.time.Duration.ofSeconds(5)).success.isNotEmpty())
-                    for (i in 0..129) {
+                    for (i in 0..179) {
                         val frame = byteArrayOf(1, 0, i.toByte())
                         val content = "MR1." + java.util.Base64.getEncoder().encodeToString(frame)
                         val rumor = EventBuilder.privateMsgRumor(b.publicKey(), content).build(a.publicKey())
                         check(c.sendEvent(giftWrap(signer, b.publicKey(), rumor, emptyList())).success.isNotEmpty())
                     }
                     val seen = mutableSetOf(NostrTransport.digest(bytes))
-                    repeat(15) {
+                    val head = mutableSetOf<String>()
+                    repeat(15) { round ->
                         val page = rx.read { it in seen }
                         check(page.size == 8)
+                        if (round == 0) head.addAll(page.map(NostrTransport::digest))
                         page.forEach { check(seen.add(NostrTransport.digest(it))) }
                     }
                     // Interrupt persistence at the end of a full relay page.
@@ -95,12 +121,25 @@ fun main() = runBlocking {
                     val retry = rx.read { it in seen }.map(NostrTransport::digest)
                     check(retry == remaining.map(NostrTransport::digest))
                     println("PASS interrupted Nostr page stays available until acknowledged")
+                    remaining.forEach { check(seen.add(NostrTransport.digest(it))) }
+                    check(rx.read { it in seen }.isEmpty() && rx.hasOlderPage)
+                    repeat(4) {
+                        val older = rx.read { it in seen }
+                        check(older.size == 8)
+                        older.forEach { check(seen.add(NostrTransport.digest(it))) }
+                    }
+                    // Make previously deferred head frames eligible during
+                    // recovery. The next read must revisit them, then resume.
+                    val refreshed = rx.read { it in seen && it !in head }
+                    check(refreshed.map(NostrTransport::digest).toSet() == head && rx.hasOlderPage)
+                    check(rx.read { it in seen }.size == 8)
+                    println("PASS Nostr head refresh during older page recovery")
                     for (attempt in 1..22) {
                         for (frame in rx.read { it in seen }) check(seen.add(NostrTransport.digest(frame)))
-                        if (seen.size == 131) break
+                        if (seen.size == 181) break
                     }
-                    check(seen.size == 131)
-                    println("PASS 130 new frames across multiple pages")
+                    check(seen.size == 181)
+                    println("PASS 180 new frames across multiple pages")
                 } finally {
                     c.shutdown()
                     c.close()

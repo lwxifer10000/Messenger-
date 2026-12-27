@@ -69,22 +69,44 @@ public final class CheckBriarSync {
         var versions = new GroupId(random(32));
         var messages = new GroupId(random(32));
         writer.writeVersions(new Versions(SyncConstants.SUPPORTED_VERSIONS));
+        var early = factory.createMessage(messages, 97, CheckBriarWire.modern("retry", false));
+        writer.writeMessage(early);
+        writer.writeMessage(factory.createMessage(versions, 98, new byte[]{96, 96}));
+        writer.writeMessage(factory.createMessage(versions, 99, CheckBriarWire.clients(-1, true, true)));
         long[] revisions = {0, 1, 2, 1, 3};
         boolean[] allowed = {false, false, true, true, false};
         for (int i = 0; i < revisions.length; i++) {
             writer.writeMessage(factory.createMessage(versions, 100+i,
                 CheckBriarWire.clients(revisions[i], i != 0 && i != 3, i != 1 && i != 4)));
         }
+        writer.writeMessage(early);
         writer.flush();
+        var replies = new ByteArrayOutputStream();
         var chat = new BrambleChat(transport(input.toByteArray(), true),
-            new ByteArrayOutputStream(), "fixture", versions, messages, false);
+            replies, "fixture", versions, messages, false);
         chat.start();
+        int before = replies.size();
+        if (!chat.next((id, body) -> {throw new AssertionError("premature delivery");})
+                || replies.size() != before || chat.getReady()) throw new AssertionError("premature ACK");
+        for (int i = 0; i < 2; i++) {
+            if (!chat.next((id, body) -> {throw new AssertionError("Unexpected text");})
+                    || !chat.getUnsupported() || chat.getReady() || chat.getPrivateGroups()
+                    || replies.size() != before) throw new AssertionError("invalid version ACK");
+        }
         for (int i = 0; i < revisions.length; i++) {
             if (!chat.next((id, body) -> {throw new AssertionError("Unexpected text");})
                 || !chat.getReady() || chat.getPrivateGroups() != allowed[i]
                 || chat.getGroupFiles()) throw new AssertionError("capability update " + i);
             chat.submit("private", 500+i);
         }
+        var retried = new ArrayList<MessageId>();
+        if (!chat.next((id, body) -> {
+            if (!body.getText().equals("retry")) throw new AssertionError("retry text");
+            retried.add(id);
+            return kotlin.Unit.INSTANCE;
+        }) || !retried.equals(List.of(early.getId()))) throw new AssertionError("retry lost");
+        System.out.println("PASS private history retried after version negotiation, no premature ACK");
+        System.out.println("PASS malformed capability records skipped without ACK before valid negotiation");
         System.out.println("PASS independent group and invitation support, stale revision, private messages");
     }
 
@@ -149,6 +171,12 @@ public final class CheckBriarSync {
                 || !media.receive(second).containsKey(album.getId()))
             throw new AssertionError("shared photo lost before album completion");
         System.out.println("PASS shared part in two pending Briar messages");
+        var late = new io.github.nahida4479.ripplo.bridge.BrambleMedia();
+        var plain = factory.createMessage(group, 128, CheckBriarWire.untimedPhoto(part.getId().getBytes()));
+        if (!late.receive(part).isEmpty() || !late.receive(plain).containsKey(plain.getId())
+                || !late.receive(second).isEmpty() || !late.receive(album).containsKey(album.getId()))
+            throw new AssertionError("late album lost a previously delivered part");
+        System.out.println("PASS upstream BDF album after earlier standalone photo");
         sender.writeMessage(factory.createMessage(group, System.currentTimeMillis()+90000000L,
             CheckBriarWire.modern("future", false)));
         sender.writeMessage(photo);
@@ -191,16 +219,22 @@ public final class CheckBriarSync {
         output.reset();
         sender = new SyncRecordWriterImpl(factory, new RecordWriterImpl(input));
         sender.writeVersions(new Versions(SyncConstants.SUPPORTED_VERSIONS));
-        var stored = List.of(part.getId(), photo.getId());
-        sender.writeOffer(new Offer(List.of(part.getId(), photo.getId(), ids.get(2))));
+        // A stored record in a different BSP group must receive the same
+        // acknowledgement whether it is offered or retransmitted directly.
+        byte[] otherId = new byte[32];
+        otherId[31] = 77;
+        var other = factory.createMessage(new GroupId(otherId), 129, new byte[]{1,2,3});
+        var stored = List.of(part.getId(), photo.getId(), other.getId());
+        sender.writeOffer(new Offer(List.of(part.getId(), photo.getId(), other.getId(), ids.get(2))));
         sender.writeMessage(part);
         sender.writeMessage(photo);
+        sender.writeMessage(other);
         sender.flush();
         var resumed = new BrambleChat(transport(input.toByteArray(), true),
             output, "fixture", new GroupId(new byte[32]), group, true);
         resumed.remember(stored.stream().map(id -> HexFormat.of().formatHex(id.getBytes())).toList());
         resumed.start();
-        for (int i=0; i<3; i++)
+        for (int i=0; i<4; i++)
             if (!resumed.next((id, body) -> { throw new AssertionError("duplicate photo"); }))
                 throw new AssertionError("truncated retry");
         receiver = new SyncRecordReaderImpl(factory,
@@ -215,7 +249,7 @@ public final class CheckBriarSync {
             if (!receiver.hasAck() || !List.copyOf(receiver.readAck().getMessageIds()).equals(List.of(id)))
                 throw new AssertionError("missing direct ACK");
         if (!receiver.eof()) throw new AssertionError("extra retry records");
-        System.out.println("PASS lost photo ACK, mixed offer and direct retries");
+        System.out.println("PASS lost photo and cross-group ACKs, mixed offer and direct retries");
         System.out.println("PASS bidirectional upstream Bramble streams, records, BSP offer, one ACK, " + (ids.size()-1) + " requested, timed media joined");
     }
 }

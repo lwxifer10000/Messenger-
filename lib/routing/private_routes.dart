@@ -18,6 +18,32 @@ bool enabledMessengerRoutes(List<PrivateRoute> routes) =>
       (route) => route == PrivateRoute.briar || route == PrivateRoute.nostr,
     );
 
+// Keep native error text, endpoint names and keys out of logs and UI.
+String nostrFailureLabel(Exception error) {
+  if (error is! PlatformException ||
+      error.code != 'relayUnavailable' ||
+      error.details is! List) {
+    return '';
+  }
+  const safe = {
+    'TLS',
+    'DNS',
+    'proxy',
+    'HTTP 502',
+    'HTTP 503',
+    'HTTP 504',
+    'backoff',
+    'refused',
+    'unreachable',
+    'timeout',
+  };
+  final categories = (error.details as List)
+      .whereType<String>()
+      .where(safe.contains)
+      .toSet();
+  return (categories.toList()..sort()).join(', ');
+}
+
 class NostrInboxSchedule {
   int _empty = 0;
   int _due = 0;
@@ -83,18 +109,25 @@ bool torProxyReady({
     nextCheckMs > 0 &&
     nowMs < nextCheckMs + 6000;
 
-/// Tor is opt-in and only available in Maximum Privacy. Never use a
-/// previously paired direct route while waiting for Tor to bootstrap.
+/// Optional Onion is scoped to Bramble. Strict profiles reject every direct link.
 bool privateTransportAllowed({
   required bool maximum,
   required bool torSmp,
   required bool onion,
   required bool ready,
   required bool viaTor,
-}) => viaTor ? maximum && torSmp && onion && ready : !maximum && !torSmp;
+  bool optionalOnion = false,
+}) => viaTor
+    ? (maximum && torSmp || !maximum && !torSmp && optionalOnion) &&
+          onion &&
+          ready
+    : !maximum && !torSmp;
 
 /// Transport-independent scheduling for sealed Messenger frames.
 abstract class PrivateRoutes {
+  // A native handle has its own read deadline, backoff and cancellation.
+  // Non-native adapters retain their existing single mailbox.
+  List<PrivateRoutes> get inboxes => [this];
   List<PrivateRoute> get routes;
   bool sameMailbox(PrivateRoutes other);
   bool _closed = false;
@@ -160,8 +193,17 @@ abstract class PrivateRoutes {
 
   bool polling = false;
   int _readFailures = 0;
-  bool endPoll(bool online) {
+  bool endPoll(bool online, {bool superseded = false}) {
     polling = false;
+    // A discarded read of the local Bramble inbox says nothing about the
+    // replacement network. Do not penalise the next valid circuit.
+    if (superseded &&
+        !_closed &&
+        routes.length == 1 &&
+        routes.single == PrivateRoute.briar) {
+      _readFailures = pollAt = 0;
+      return false;
+    }
     // A successful Briar read must not reset Nostr's retry allowance.
     final resume =
         _pendingWake &&
@@ -190,12 +232,20 @@ abstract class PrivateRoutes {
   }
 
   int pollAt = 0;
-  bool beginPoll(bool background) {
+  bool beginPoll(bool background, {bool Function(PrivateRoute)? eligible}) {
     if (_closed || polling || _clock.elapsedMilliseconds < pollAt) return false;
-    if (!routes.any(due)) return false;
+    // A configured but unavailable Onion route must not count as a
+    // failed poll while the independent Nostr mailbox is sleeping.
+    if (!routes.any((r) => due(r) && (eligible?.call(r) ?? true))) return false;
     _background = background;
     polling = true;
-    pollAt = _clock.elapsedMilliseconds + (background ? 60000 : 15000);
+    // Bramble reads its on-device inbox. Nostr retains its independent
+    // remote polling schedule via due(), including after empty reads.
+    pollAt =
+        _clock.elapsedMilliseconds +
+        (routes.contains(PrivateRoute.briar)
+            ? (background ? 8000 : 2000)
+            : (background ? 60000 : 15000));
     return true;
   }
 
@@ -430,8 +480,9 @@ class NativeNostr extends PrivateRoutes {
     String own,
     String relay,
     String peer,
-    bool authenticate,
-  ) async {
+    bool authenticate, {
+    bool tor = false,
+  }) async {
     final addresses = relay.split(';').map((e) => e.trim()).toList();
     if (!_key.hasMatch(slot) ||
         !_key.hasMatch(own) ||
@@ -462,6 +513,7 @@ class NativeNostr extends PrivateRoutes {
       'relay': addresses.join(';'),
       'peer': peer,
       'auth': authenticate,
+      if (tor) 'tor': true,
     });
     final handle = await opening.timeout(
       const Duration(seconds: 20),
@@ -480,7 +532,7 @@ class NativeNostr extends PrivateRoutes {
       },
     );
     if (handle == null || handle.isEmpty) throw StateError('unavailable');
-    return NativeNostr._(handle, peer);
+    return NativeNostr._(handle, peer, PrivateRoute.nostr, tor);
   }
 
   @override
@@ -572,20 +624,66 @@ class NativeRouteSet extends PrivateRoutes {
     if (ok != true || link.closed) throw StateError('inactive');
   }
 
+  @override
+  List<PrivateRoutes> get inboxes => [
+    for (final route in routes) _links[route]!,
+  ];
+
+  @override
+  void wakeNostr({bool recovery = false}) =>
+      _links[PrivateRoute.nostr]?.wakeNostr(recovery: recovery);
+
+  @override
+  void expectFileWindow() => _links[PrivateRoute.nostr]?.expectFileWindow();
+
   NativeRouteSet(NativeNostr first) {
     add(first);
   }
   bool get viaTor =>
-      _links.length == 1 && _links[PrivateRoute.briar]?.viaTor == true;
-  void add(NativeNostr link) {
-    if (_links.isNotEmpty && viaTor != link.viaTor) {
+      _links.isNotEmpty && _links.values.every((link) => link.viaTor);
+  bool usesTor(PrivateRoute route) => _links[route]?.viaTor == true;
+  void add(
+    NativeNostr link, {
+    bool optionalOnion = false,
+    bool upgradeLan = false,
+  }) {
+    if (upgradeLan) {
+      final old = _links[PrivateRoute.briar];
+      if (!optionalOnion ||
+          closed ||
+          old == null ||
+          old.closed ||
+          old.viaTor ||
+          link.closed ||
+          link.kind != PrivateRoute.briar ||
+          !link.viaTor ||
+          link._peer.substring(0, 129) != old._peer) {
+        throw const FormatException('unpaired upgrade');
+      }
+      // Only replace the LAN handle after the new listener opened with both
+      // pinned keys. Keep the Nostr mailbox and its retry schedule intact.
+      _links[PrivateRoute.briar] = link;
+      _retry.remove(PrivateRoute.briar);
+      old.close();
+      return;
+    }
+    if (_links.isNotEmpty &&
+        viaTor != link.viaTor &&
+        !(optionalOnion &&
+            link.kind == PrivateRoute.briar &&
+            link.viaTor &&
+            _links.containsKey(PrivateRoute.nostr)) &&
+        !(optionalOnion &&
+            link.kind == PrivateRoute.nostr &&
+            !link.viaTor &&
+            usesTor(PrivateRoute.briar))) {
       throw StateError('transport policy');
     }
     if (closed || _links.containsKey(link.kind)) {
       throw StateError('already configured');
     }
     _links[link.kind] = link;
-    wakeNostr();
+    if (link.kind == PrivateRoute.nostr) wakeNostr();
   }
 
   void remove(PrivateRoute kind) {
@@ -642,6 +740,7 @@ class BriarWindow {
   bool get canQueueGroups => !ready || privateGroups;
   bool groupFiles = false;
   String author = '', _saved = '';
+  int _ackThrough = 0;
   final entries = <Map>[];
   bool _writing = false;
   bool automatic = false;
@@ -679,6 +778,7 @@ class BriarWindow {
   }
 
   bool Function()? network;
+  bool Function()? checkingTor;
   String? issue;
   int revision = 0;
   int minor = 0;
@@ -755,6 +855,28 @@ class BriarWindow {
             }..remove('expires'),
           );
           continue;
+        }
+        // An offline LEAVE needs the original invitation timestamp when
+        // Bramble rebuilds the response after restart. Never retain its note.
+        if (r['kind'] == 'invite' &&
+            r['out'] == false &&
+            entries.any(
+              (row) =>
+                  row['room'] == r['room'] &&
+                  row['kind'] == 'decline' &&
+                  row['out'] == true &&
+                  row['pending'] == true,
+            )) {
+          keep.add({
+            'room': r['room'],
+            'kind': 'declineContext',
+            'event': {
+              'kind': 'invite',
+              'room': r['room'],
+              'id': r['mid'],
+              'time': r['event']['time'],
+            },
+          });
         }
         _expired.addAll(_receivedIds(r));
       }
@@ -847,6 +969,7 @@ class BriarWindow {
     bool listen,
     bool resume,
   ) async {
+    _ackThrough = 0;
     _handle = await _call<String>('briarStart', {
       'own': own,
       'peer': peer,
@@ -911,6 +1034,10 @@ class BriarWindow {
       return;
     }
     if (!_online) {
+      // A slow background sweep can outlive the last circuit sample.
+      // Keep the handle idle until verification completes. _call still
+      // rejects all traffic and explicit handovers take precedence.
+      if (connected && checkingTor?.call() == true) return;
       if (connected) {
         await _drop();
       }
@@ -1103,24 +1230,59 @@ class BriarWindow {
     }
   }
 
-  Future<void> _sendPieces(Set<dynamic> acks) async {
-    // Commit acknowledgements for every file before any socket write can fail.
-    for (var i = 0; i < entries.length; i++) {
-      final row = entries[i];
-      if (row['file'] == null || row['out'] != true) continue;
-      final ids = Map<String, String>.from(row['ids'] as Map);
+  // An incoming message can hit the storage limit or fail validation.
+  // Persist the independent outbound receipts first, in a single transaction.
+  Future<void> _commitReceipts(Set<dynamic> acks) async {
+    if (acks.isEmpty) return;
+    final rows = List<Map>.of(entries);
+    var changed = false;
+    for (var i = 0; i < rows.length; i++) {
+      final row = rows[i];
+      if (row['out'] != true) continue;
+      if (row['pending'] == true && acks.contains(row['mid'])) {
+        rows[i] = {
+          ...row,
+          'pending': false,
+          if (row['timer'] is int) 'expires': now() + (row['timer'] as int),
+        };
+        changed = true;
+      }
+      if (row['file'] == null) continue;
       final done = Set<int>.from(row['done'] as List);
       final before = done.length;
-      for (final entry in ids.entries) {
+      for (final entry in (row['ids'] as Map).entries) {
         if (acks.contains(entry.value)) {
-          done.add(int.parse(entry.key));
-          _chunkFlight.remove(entry.value);
+          done.add(int.parse(entry.key as String));
         }
       }
       if (done.length != before) {
-        await _replace(i, {...row, 'done': done.toList()});
+        rows[i] = {...rows[i], 'done': done.toList()};
+        changed = true;
       }
     }
+    if (changed) {
+      final resolved = rows
+          .where(
+            (r) =>
+                r['kind'] == 'decline' &&
+                r['out'] == true &&
+                r['pending'] == false,
+          )
+          .map((r) => r['room'])
+          .toSet();
+      rows.removeWhere(
+        (r) => r['kind'] == 'declineContext' && resolved.contains(r['room']),
+      );
+      await _save(rows);
+      entries
+        ..clear()
+        ..addAll(rows);
+      _schedule();
+    }
+    _chunkFlight.removeWhere((mid, _) => acks.contains(mid));
+  }
+
+  Future<void> _sendPieces() async {
     if (!chunks || !ready) return;
     for (var i = 0; i < entries.length; i++) {
       final row = entries[i];
@@ -1338,6 +1500,9 @@ class BriarWindow {
               !source._joined(room)) {
             continue;
           }
+          // Older persisted posts do not carry the signed predecessor.
+          // Keep their original order if an earlier post is still waiting.
+          var waitingForPost = false;
           for (final row in source.entries) {
             final e = row['event'];
             if (e is! Map ||
@@ -1352,7 +1517,13 @@ class BriarWindow {
               continue;
             }
             if (next.length >= 256 || next.length - entries.length >= 12) break;
-            if (e['parent'] != null && !seen.contains(e['parent'])) break;
+            final previous = e['previous'];
+            if ((e['parent'] != null && !seen.contains(e['parent'])) ||
+                (previous != null && !seen.contains(previous)) ||
+                (waitingForPost && e['kind'] == 'post' && previous == null)) {
+              if (e['kind'] == 'post') waitingForPost = true;
+              continue;
+            }
             final copy = {
               'room': room,
               'kind': e['kind'],
@@ -1445,7 +1616,7 @@ class BriarWindow {
         !canQueueGroups ||
         !roomOpen(room) ||
         !hasRoomEvent(room, 'invite') ||
-        (kind == 'accept' &&
+        ((kind == 'accept' || kind == 'decline') &&
             entries.any(
               (r) => r['room'] == room && r['kind'] == 'invite' && expired(r),
             )) ||
@@ -1612,10 +1783,11 @@ class BriarWindow {
         // Persist closure and cancellations together. A cancelled post is not an ACK.
         final next = <Map>[
           for (final r in entries)
-            if (r['room'] == e['room'] && r['pending'] == true)
-              {...r, 'pending': false, 'cancelled': true}
-            else
-              r,
+            if (r['room'] != e['room'] || r['kind'] != 'declineContext')
+              if (r['room'] == e['room'] && r['pending'] == true)
+                {...r, 'pending': false, 'cancelled': true}
+              else
+                r,
           incoming,
         ];
         await _save(next);
@@ -1671,6 +1843,7 @@ class BriarWindow {
       final wasActive = canRelay;
       final state = await _call<Map>('briarPoll', {
         'saved': _saved,
+        if (_ackThrough > 0) 'ackThrough': _ackThrough,
         if (_rejected) 'rejected': true,
       });
       _rejected = false;
@@ -1703,6 +1876,8 @@ class BriarWindow {
       chunks = ready && state['chunks'] == true;
       _envelopes = ready && state['envelopes'] == true;
       if (!wasActive && canRelay) onRelayReady?.call();
+      final acks = (state['acks'] as List? ?? []).whereType<String>().toSet();
+      if (id.isNotEmpty) await _commitReceipts(acks);
       final mid = state['mid'] as String;
       if (mid.isNotEmpty) {
         if (state['envelope'] case final Uint8List bytes) {
@@ -1722,26 +1897,6 @@ class BriarWindow {
         }
         _saved = mid;
       }
-      final acks = (state['acks'] as List? ?? []).toSet();
-      if (acks.isNotEmpty &&
-          entries.any((r) => r['pending'] == true && acks.contains(r['mid']))) {
-        final rows = [
-          for (final r in entries)
-            if (r['pending'] == true && acks.contains(r['mid']))
-              {
-                ...r,
-                'pending': false,
-                if (r['timer'] is int) 'expires': now() + (r['timer'] as int),
-              }
-            else
-              r,
-        ];
-        await _save(rows);
-        entries
-          ..clear()
-          ..addAll(rows);
-        _schedule();
-      }
       for (final row in entries) {
         if (row['pending'] == false) _inFlight.remove(row['stamp']);
       }
@@ -1751,7 +1906,7 @@ class BriarWindow {
         throw StateError('timeout');
       }
       if (state['ended'] == true) ready = false;
-      await _sendPieces(acks);
+      await _sendPieces();
       if (state['ended'] == true && mid.isEmpty) throw StateError('failed');
       if (privateGroups && ready) {
         for (final e in entries.toList()) {
@@ -1829,6 +1984,8 @@ class BriarWindow {
           break;
         }
       }
+      // Release only the page whose message and file updates were committed.
+      _ackThrough = state['ackThrough'] as int? ?? 0;
     } finally {
       _writing = false;
     }

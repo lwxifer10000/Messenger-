@@ -100,19 +100,69 @@ const _nrPart = 6144;
 const _nrWindow = 4;
 int _nrCount(int size) => (size + 28 + _nrPart - 1) ~/ _nrPart;
 
-extension _NostrFiles on MobileFallback {
-  bool _mediaAllowed(String id, String chat) =>
-      nostrMedia(id) &&
-      selected(id) &&
-      !_core.internet.radioOnly &&
-      _configuredPrivate(id) &&
-      (chat == id || _groupAllowed(id, chat));
+extension _RoutedFiles on MobileFallback {
+  bool _mediaAllowed(String id, String chat, DeliveryPath path) {
+    if (!eligible(id, path) ||
+        _core.chatOf(chat)?.vaultHidden == true ||
+        _core.chatOf(id)?.vaultHidden == true ||
+        _core.state.insecureStorage ||
+        _core.mesh.devCrypto ||
+        (chat != id && _core.groupOf(chat) == null)) {
+      return false;
+    }
+    if (path == DeliveryPath.simplex) return true;
+    final route = path == DeliveryPath.nostr
+        ? PrivateRoute.nostr
+        : PrivateRoute.briar;
+    return (path != DeliveryPath.nostr || nostrMedia(id)) &&
+        _configuredPrivate(id) &&
+        _routeReady(id, route) &&
+        (chat == id || _groupAllowed(id, chat, route));
+  }
+
+  Future<bool> _sendSealed(
+    String id,
+    DeliveryPath path,
+    Map<String, Object?> frame,
+    bool Function() active,
+  ) async {
+    if (!active()) return false;
+    if (path == DeliveryPath.simplex) {
+      var sent = false;
+      try {
+        await _post(
+          id,
+          frame,
+          needed: active,
+          submitted: (_, _) => sent = true,
+        );
+      } on SxException {
+        return false;
+      }
+      return sent;
+    }
+    final link = _private[id]?.link;
+    if (link == null) return false;
+    final packet = await _core.buildPacket(_core.contactOf(id)!, frame, true);
+    bool current() => active() && identical(link, _private[id]?.link);
+    if (!current()) return false;
+    final route = path == DeliveryPath.nostr
+        ? PrivateRoute.nostr
+        : PrivateRoute.briar;
+    final sent = await link.submit(
+      decodePacket(packet).payload,
+      current,
+      reply: route,
+    );
+    if (sent == PrivateRoute.nostr) link.wakeNostr(recovery: true);
+    return sent == route;
+  }
 
   bool _mediaCandidate(String id, Msg m) =>
       m.att != null &&
       _automatic(m) &&
       (m.undelivered?.contains(id) ?? false) &&
-      _mediaAllowed(id, m.chatId) &&
+      DeliveryPath.values.any((path) => _mediaAllowed(id, m.chatId, path)) &&
       _core._currentRecipient(m, id) &&
       _core._rosterKnown(_core.chatOf(m.chatId)!, id);
 
@@ -131,7 +181,12 @@ extension _NostrFiles on MobileFallback {
 
   int _mediaDelay(String id, Msg m) {
     if (!_mediaCandidate(id, m)) return 0;
-    final at = _fileState(id, m)?['due'];
+    final state = _fileState(id, m);
+    final last = DeliveryPath.values
+        .where((p) => p.name == state?['path'])
+        .firstOrNull;
+    if (last != null && !_mediaAllowed(id, m.chatId, last)) return 0;
+    final at = state?['due'];
     if (at is! int) return 0;
     final left = at - now();
     return left > 0 && left <= 2000000 ? left : 0;
@@ -144,7 +199,7 @@ extension _NostrFiles on MobileFallback {
     Map<String, Object?> body,
   ) async {
     if (!_mediaCandidate(id, m) || _mediaDelay(id, m) > 0) return;
-    final binding = _private[id]!;
+
     final epoch = _epoch;
     final session = _core._delivery;
     session.clearMedia();
@@ -157,40 +212,63 @@ extension _NostrFiles on MobileFallback {
     final total = _nrCount(m.att!.size);
     if (start < 0 || start >= total) return;
     final attempt = resume ? min(6, (old!['tries'] as int) + 1) : 1;
-    _saveFileState(id, m, {
-      'sha': sha,
-      'next': start,
-      'due': now() + (30000 << attempt) + _jitter.nextInt(10000),
-      'tries': attempt,
-    });
-    bool active() =>
-        _epoch == epoch &&
-        identical(binding, _private[id]) &&
-        _mediaCandidate(id, m) &&
-        _fileState(id, m)?['next'] == start &&
-        identical(_core.state.outbox[m.id], m);
-    await _core.persistMsg(m);
-    for (var i = start; i < min(start + _nrWindow, total) && active(); i++) {
-      final bytes = Uint8List.sublistView(
-        enc.ct,
-        i * _nrPart,
-        min(enc.ct.length, (i + 1) * _nrPart),
-      );
-      final packet = await _core.buildPacket(_core.contactOf(id)!, {
-        ...body,
-        't': 'nrFile1',
-        'i': i,
-        'chunks': total,
-        'data': b64(bytes),
-      }, true);
-      if (!active()) return;
-      final sent = await binding.link.submit(
-        decodePacket(packet).payload,
-        active,
-        reply: PrivateRoute.nostr,
-      );
-      if (sent == null) return;
-      binding.link.wakeNostr(recovery: true);
+    final last = DeliveryPath.values
+        .where((p) => p.name == old?['path'])
+        .firstOrNull;
+    final paths = ranked(
+      id,
+      m,
+      rejected: resume && attempt > 1 ? last : null,
+    ).where((p) => _mediaAllowed(id, m.chatId, p)).toList();
+    if (resume &&
+        attempt == 1 &&
+        last != null &&
+        !impaired(id, last) &&
+        paths.remove(last)) {
+      paths.insert(0, last);
+    }
+    for (final (index, path) in paths.indexed) {
+      bool valid() =>
+          epoch == _epoch &&
+          _mediaCandidate(id, m) &&
+          _mediaAllowed(id, m.chatId, path) &&
+          identical(_core.state.outbox[m.id], m);
+      if (!valid()) continue;
+      _attempt(id, m, path, index > 0 || (attempt > 1 && last != path));
+      _saveFileState(id, m, {
+        'sha': sha,
+        'next': start,
+        'path': path.name,
+        'due': now() + (30000 << attempt) + _jitter.nextInt(10000),
+        'tries': attempt,
+      });
+      bool active() =>
+          valid() &&
+          _fileState(id, m)?['next'] == start &&
+          identical(_core.state.outbox[m.id], m);
+      await _core.persistMsg(m);
+      var failed = false;
+      for (var i = start; i < min(start + _nrWindow, total) && active(); i++) {
+        final bytes = Uint8List.sublistView(
+          enc.ct,
+          i * _nrPart,
+          min(enc.ct.length, (i + 1) * _nrPart),
+        );
+        if (!await _sendSealed(id, path, {
+          ...body,
+          't': 'nrFile1',
+          'i': i,
+          'chunks': total,
+          'data': b64(bytes),
+        }, active)) {
+          failed = true;
+          break;
+        }
+      }
+      if (!failed || epoch != _epoch || _fileState(id, m)?['next'] != start) {
+        return;
+      }
+      _speed.failed(id, m.id, path, _elapsed);
     }
   }
 
@@ -198,11 +276,12 @@ extension _NostrFiles on MobileFallback {
     String id,
     Map<String, dynamic> frame,
     bool Function() active,
+    DeliveryPath path,
   ) async {
     final mid = frame['id'] as String;
     final chat = (frame['g'] as String?) ?? id;
     final sha = frame['sha256'];
-    bool allowed() => active() && _mediaAllowed(id, chat);
+    bool allowed() => active() && _mediaAllowed(id, chat, path);
     if (!allowed() ||
         !_msgWireId(mid) ||
         sha is! String ||
@@ -227,7 +306,13 @@ extension _NostrFiles on MobileFallback {
         return false;
       }
       if (next == total) {
-        await _core._commitReceipt(m, id, route: 'nostr');
+        _speed.confirmed(id, m.id, path, _elapsed);
+        await _core._commitReceipt(
+          m,
+          id,
+          route: path == DeliveryPath.simplex ? 'smp' : path.name,
+          viaTor: m[_torMarker(id,m,path)] == true,
+        );
         if (m.undelivered?.isEmpty == true) {
           if (_core._delivery.mediaBatch?.mid == mid) {
             _core._delivery.clearMedia();
@@ -236,7 +321,13 @@ extension _NostrFiles on MobileFallback {
         }
       } else if (next == start + _nrWindow ||
           (next == 0 && start > 0 && frame['reset'] == start)) {
-        _saveFileState(id, m, {'sha': sha, 'next': next, 'due': 0, 'tries': 0});
+        _saveFileState(id, m, {
+          'sha': sha,
+          'next': next,
+          'due': 0,
+          'tries': 0,
+          'path': path.name,
+        });
         await _core.persistMsg(m);
         if (allowed() && _automatic(m)) _core.resendFor(id);
       }
@@ -329,22 +420,17 @@ extension _NostrFiles on MobileFallback {
       }
     }
     if (!valid()) return false;
-    final packet = await _core.buildPacket(_core.contactOf(id)!, {
+    final sent = await _sendSealed(id, path, {
       't': 'nrStored1',
       'id': mid,
       'g': ?frame['g'],
       'sha256': sha,
       'next': next,
       if (next == 0) 'reset': start,
-    }, true);
-    if (!valid()) return false;
-    final link = _private[id]!.link;
-    final sent = await link.submit(
-      decodePacket(packet).payload,
-      valid,
-      reply: PrivateRoute.nostr,
-    );
-    if (sent != null && next < total && valid()) link.expectFileWindow();
+    }, valid);
+    if (sent && path == DeliveryPath.nostr && next < total && valid()) {
+      _private[id]?.link.expectFileWindow();
+    }
     return true;
   }
 }

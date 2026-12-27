@@ -46,6 +46,19 @@ extension _SavedDelivery on _Base {
     // A successful waiter also advances fanout. Keep it pending on disk
     // failure so a replay can commit the receipt before the queue changes.
     await _storeSaved(peer, key);
+    // Private mailboxes can deliver the proof after the initial waiter timed out.
+    if (!session.closed && key.startsWith('g/')) {
+      final chat = chatOf(key.substring(2));
+      if (chat != null &&
+          chat.type == 'group' &&
+          chat['owner'] == me.id &&
+          !_rosterKnown(chat, peer) &&
+          chat.members?.contains(peer) == true &&
+          contactOf(peer)?.conflict == false) {
+        await _confirmRoster(chat, peer);
+        if (wait == null && !session.closed) resendFor(peer);
+      }
+    }
     if (!session.closed && wait != null && !wait.isCompleted) {
       wait.complete(true);
     }
@@ -232,6 +245,25 @@ extension _SavedDelivery on _Base {
       chat['pendingRoster'] is! List ||
       !(chat['pendingRoster'] as List).contains(id);
 
+  Future<void> _confirmRoster(Chat chat, String id) async {
+    if (_rosterKnown(chat, id)) return;
+    final previous = chat['pendingRoster'] as List;
+    final packet = chat['rosterPacket'];
+    final left = previous.where((peer) => peer != id).toList();
+    chat.put('pendingRoster', left.isEmpty ? null : left);
+    if (left.isEmpty) chat.remove('rosterPacket');
+    try {
+      await persistChat(chat);
+    } catch (_) {
+      if (identical(chatOf(chat.id), chat)) {
+        chat['pendingRoster'] = [...?(chat['pendingRoster'] as List?), id];
+        chat['rosterPacket'] = packet;
+      }
+      rethrow;
+    }
+    _resumeModeration(id);
+  }
+
   Future<bool> _sendRoster(Chat chat, String id) {
     if (chat.recoveringAuthority) return Future.value(false);
     if (_rosterKnown(chat, id)) return Future.value(true);
@@ -254,23 +286,27 @@ extension _SavedDelivery on _Base {
                 (chat.members?.contains(id) ?? false);
             if (!active()) return false;
             Future<TxResult> send() async {
-              if (peer['savedV1'] == true &&
-                  mobile.available(id) &&
-                  !_direct(id)) {
-                var sent = false;
-                await mobile._post(
-                  id,
-                  {...Map<String, Object?>.from(body), 'savedV1': true},
-                  needed: active,
-                  submitted: (_, _) => sent = true,
-                );
+              if (mobile.allOff || _suspendTraffic) return txFail;
+              if (state.settings.maximum ||
+                  !_direct(id) &&
+                      (mobile.available(id) || mobile._canUsePrivate(id))) {
+                if (peer['savedV1'] != true) return txFail;
+                final sent = await mobile._postGroup(id, {
+                  ...Map<String, Object?>.from(body),
+                  'savedV1': true,
+                }, active);
                 return (ok: sent, hops: null, error: false);
               }
               final packet = await buildPacket(
                 peer,
                 Map<String, Object?>.from(body),
               );
-              if (!active()) return txFail;
+              if (!active() ||
+                  state.settings.maximum ||
+                  mobile.allOff ||
+                  _suspendTraffic) {
+                return txFail;
+              }
               return transmit(packet);
             }
 
@@ -279,13 +315,7 @@ extension _SavedDelivery on _Base {
                   ? await _withSaved(peer, 'g/${chat.id}', send, active: active)
                   : await send();
               if (!active() || !result.ok) return false;
-              (chat['pendingRoster'] as List).remove(id);
-              if ((chat['pendingRoster'] as List).isEmpty) {
-                chat.remove('pendingRoster');
-                chat.remove('rosterPacket');
-              }
-              await persistChat(chat);
-              _resumeModeration(id);
+              await _confirmRoster(chat, id);
               return true;
             } catch (_) {
               return false;

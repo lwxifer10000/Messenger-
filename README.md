@@ -1,22 +1,26 @@
-# Messenger 0.66.178
+# Messenger 0.66.179
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.178 · Note și verificări](VERSIUNE-0.66.178.md) · [Audit funcțional](IMPLEMENTATION_MATRIX.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.179 · Note și verificări](VERSIUNE-0.66.179.md) · [Audit funcțional](IMPLEMENTATION_MATRIX.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.178 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.178) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.179 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.179) · [Licență AGPLv3](LICENSE)
 
-Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este serviciul principal de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
+Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. Rutarea adaptivă compară rutele eligibile prin internet pentru conversațiile compatibile.
 
-[APK public 0.66.178 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.178/Messenger-v0.66.178-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.178.md)
+[APK public 0.66.179 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.179/Messenger-v0.66.179-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.179.md)
 
 ## Setări în versiunea de dezvoltare
 
 Profilul, confidențialitatea și aspectul rămân în partea de sus. În Comunicare găsești conversațiile, apelurile și notificările. Conexiuni grupează rețeaua și stațiile radio. Sistem include copiile de siguranță, bateria și actualizările. Opțiunile pentru dispozitive apar doar când sunt disponibile.
 
 Pentru actualizare, deschide Setări → Actualizări și informații → Verifică acum.
+
+## Ce se schimbă în 0.66.179
+
+Diagnostic automat în monitorul de securitate și rutare adaptivă. [Detalii și limite](VERSIUNE-0.66.179.md)
 
 ## Ce se schimbă în 0.66.178
 

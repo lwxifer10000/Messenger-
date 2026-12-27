@@ -8,6 +8,224 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class BrambleExchangeTest {
+    @Test fun retiredPairingCannotReplaceNewerSessionForSameAuthor() {
+        var stored: ByteArray? = null
+        val author = "a".repeat(64)
+        fun resume() = BrambleResume("test", author, { stored }, { stored = it })
+        fun state(n: Long) = BrambleResume.State(author, GroupId(ByteArray(32)),
+            GroupId(ByteArray(32) { 1 }), "", ByteArray(32), 1, n, 3,
+            Array(4) { ByteArray(32) }, false)
+        val old = resume()
+        val key = org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters(java.security.SecureRandom())
+        BrambleLive("test", key, old).close()
+        resume().install(state(7))
+        val current = stored!!.clone()
+        assertThrows(IllegalStateException::class.java) { old.install(state(1)) }
+        assertThrows(IllegalStateException::class.java) { old.restore() }
+        assertArrayEquals(current, stored)
+        assertEquals(7L, resume().restore().outgoing)
+    }
+
+    @Test fun closingDuringStoreComparisonAbortsPairingWrite() {
+        val author = "a".repeat(64)
+        var reads = 0
+        lateinit var resume: BrambleResume
+        resume = BrambleResume("test", author, {
+            if (++reads == 2) resume.cancelled = true
+            null
+        }, { fail("Retired writer reached storage") })
+        val state = BrambleResume.State(author, GroupId(ByteArray(32)),
+            GroupId(ByteArray(32) { 1 }), "", ByteArray(32), 1, 1, 1,
+            Array(4) { ByteArray(32) }, false)
+        assertThrows(IllegalStateException::class.java) { resume.install(state) }
+        assertEquals(2, reads)
+        assertFalse(resume.installed)
+    }
+
+    @Test fun failedPairingWriteNeverAdvertisesResume() {
+        val author = "a".repeat(64)
+        val resume = BrambleResume("test", author, { null }, { throw IOException("disk full") })
+        val state = BrambleResume.State(author, GroupId(ByteArray(32)),
+            GroupId(ByteArray(32) { 1 }), "", ByteArray(32), 1, 1, 1,
+            Array(4) { ByteArray(32) }, false)
+        assertThrows(IOException::class.java) { resume.install(state) }
+        assertFalse(resume.installed)
+    }
+
+    @Test fun liveStreamRetiresEvenWhenReplacementReusesSocksPort() {
+        var current = true
+        var checks = 0
+        val owner = object : BrambleSession {
+            override fun current() = current
+            override fun briarSocks(): Int {
+                checks++
+                current = false // replacement during the control request
+                return 9150
+            }
+            override fun publishBriar(port: Int): String = error("Unexpected")
+            override fun publishPending(port: Int, blob: ByteArray): String = error("Unexpected")
+            override fun removeBriar(host: String) = error("Unexpected")
+        }
+        val replacement = object : BrambleTor by owner {
+            override fun briarSocks(): Int = error("Cannot validate old stream via new Tor")
+        }
+        val key = org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters(java.security.SecureRandom())
+        val live = BrambleLive("test", key, session = owner)
+        java.net.Socket().use { socket ->
+            live.attach(socket)
+            live.verifyRoute(replacement)
+            assertTrue(socket.isClosed)
+            assertEquals(true, live.poll("")["ended"])
+            assertEquals(false, live.poll("")["ready"])
+            assertThrows(IllegalStateException::class.java) { live.submit("expired") }
+        }
+        val stale = BrambleLive("test", key, session = owner)
+        stale.verifyRoute(replacement)
+        assertTrue(stale.ended)
+        assertEquals(1, checks)
+    }
+
+    @Test fun retiredPendingSessionStopsBeforeAcceptingAnotherContact() {
+        val a = BramblePending()
+        val b = BramblePending()
+        a.begin(b.link).use { server ->
+            var published = false
+            var removed = false
+            val tor = object : BrambleSession {
+                override fun current() = !published
+                override fun briarSocks(): Int = error("No outgoing connection")
+                override fun publishBriar(port: Int): String = error("No fallback")
+                override fun publishPending(port: Int, blob: ByteArray): String {
+                    published = true
+                    return server.localHost
+                }
+                override fun removeBriar(host: String) { removed = true }
+            }
+            assertThrows(IllegalStateException::class.java) { server.listen(tor) }
+            assertTrue(published && removed)
+        }
+    }
+
+    @Test fun retiredTorListenerCannotDialThroughReplacement() {
+        var port = 9150
+        var removed = 0
+        var generation = 1
+        val controller = object : BrambleTor, BrambleBinding {
+            override fun bindingId() = generation
+            override fun briarSocks() = port
+            override fun publishBriar(port: Int) = "a".repeat(56)
+            override fun publishPending(port: Int, blob: ByteArray): String = error("Unexpected")
+            override fun removeBriar(host: String) { removed++ }
+        }
+        BrambleOnion(controller).use { listener ->
+            assertTrue(listener.current())
+            generation++
+            assertFalse(listener.current())
+            generation--
+            assertTrue(listener.current())
+            port++
+            assertFalse(listener.current())
+            try {
+                listener.connect("b".repeat(56)).close()
+                fail("Stale Tor endpoint accepted")
+            } catch (_: IllegalStateException) {}
+        }
+        assertEquals(1, removed)
+    }
+
+    @Test fun lateAlbumReusesOnlyRecentNonExpiringParts() {
+        val group = GroupId(ByteArray(32))
+        val factory = org.briarproject.bramble.sync.MessageFactoryImpl()
+        val media = BrambleMedia()
+        fun part(t: Long) = factory.createMessage(group, t,
+            BrambleMedia.descriptor("image/png") + byteArrayOf(t.toByte()))
+        fun header(t: Long, id: MessageId, timer: Any = Unit) = factory.createMessage(group, t,
+            BrambleBdf.encode(0, Unit, listOf(listOf(id.bytes, "image/png")), timer))
+        for (i in 1L..11L) {
+            val file = part(i)
+            assertTrue(media.receive(file).isEmpty())
+            assertEquals(1, media.receive(header(i, file.id)).size)
+        }
+        assertTrue(media.receive(header(12, part(1).id)).isEmpty())
+        assertEquals(1, media.receive(header(13, part(2).id)).size)
+        val timed = part(14)
+        media.receive(timed)
+        assertEquals(1, media.receive(header(15, timed.id, 60000L)).size)
+        assertTrue(media.receive(header(16, timed.id)).isEmpty())
+    }
+
+    @Test fun overlappingAlbumsCannotRecacheTimedParts() {
+        val group = GroupId(ByteArray(32))
+        val factory = org.briarproject.bramble.sync.MessageFactoryImpl()
+        val media = BrambleMedia()
+        fun part(t: Long) = factory.createMessage(group, t,
+            BrambleMedia.descriptor("image/png") + byteArrayOf(t.toByte()))
+        val shared = part(1)
+        val missing = part(2)
+        fun header(t: Long, ttl: Any, vararg parts: Message) = factory.createMessage(group, t,
+            BrambleBdf.encode(0, Unit, parts.map { listOf(it.id.bytes, "image/png") }, ttl))
+        val album = header(3, Unit, shared, missing)
+        assertTrue(media.receive(album).isEmpty())
+        assertTrue(media.receive(shared).isEmpty())
+        assertEquals(1, media.receive(header(4, 60000L, shared)).size)
+        assertTrue(media.receive(header(7, Unit, shared)).isEmpty())
+        assertEquals(2, media.receive(missing).getValue(album.id).parts.size)
+        assertEquals(1, media.receive(header(5, Unit, missing)).size)
+        assertTrue(media.receive(header(6, Unit, shared)).isEmpty())
+    }
+
+    @Test fun photoReceiptRequiresBothAcksEvenAcrossPolls() {
+        val group = GroupId(ByteArray(32) { 1 })
+        val factory = org.briarproject.bramble.sync.MessageFactoryImpl()
+        val data = byteArrayOf(1, 2, 3)
+        val part = factory.createMessage(group, 100, BrambleMedia.descriptor("image/jpeg") + data)
+        val headers = listOf(listOf(part.id.bytes, "image/jpeg"))
+        val header = factory.createMessage(group, 100, BrambleBdf.encode(0, "test", headers))
+        for (order in listOf(listOf(header, part), listOf(part, header))) {
+            val input = ByteArrayOutputStream()
+            val sender = org.briarproject.bramble.sync.SyncRecordWriterImpl(factory,
+                org.briarproject.bramble.record.RecordWriterImpl(input))
+            for (m in order) sender.writeAck(Ack(listOf(m.id)))
+            sender.flush()
+            val chat = BrambleChat(input.toByteArray().inputStream(), ByteArrayOutputStream(),
+                "a".repeat(64), GroupId(ByteArray(32)), group, true)
+            chat.minor = 3
+            val id = chat.submitRich("test", 100, 0, "image/jpeg", data)
+            check(chat.next { _, _ -> error("unexpected message") })
+            val first = chat.receipts(0)
+            assertTrue(first.second.isEmpty())
+            check(chat.next { _, _ -> error("unexpected message") })
+            assertEquals(listOf(id), chat.receipts(first.first).second)
+        }
+    }
+
+    @Test fun receiptsStayUntilCommittedAndDoNotConsumeLaterAcks() {
+        val group = GroupId(ByteArray(32) { 1 })
+        val factory = org.briarproject.bramble.sync.MessageFactoryImpl()
+        val input = ByteArrayOutputStream()
+        val sender = org.briarproject.bramble.sync.SyncRecordWriterImpl(factory,
+            org.briarproject.bramble.record.RecordWriterImpl(input))
+        val messages = (1..130).map { n ->
+            factory.createMessage(group, n.toLong(), BrambleBdf.encode("message $n"))
+        }
+        for (m in messages) sender.writeAck(Ack(listOf(m.id)))
+        sender.flush()
+        val chat = BrambleChat(input.toByteArray().inputStream(), ByteArrayOutputStream(),
+            "a".repeat(64), GroupId(ByteArray(32)), group, true)
+        val ids = messages.indices.map { index ->
+            val id = chat.submit("message ${index+1}", index+1L)
+            check(chat.next { _, _ -> error("unexpected message") })
+            id
+        }
+        val page = chat.receipts(0)
+        assertEquals(ids.take(128), page.second)
+        assertEquals(page, chat.receipts(0))
+        assertThrows(IllegalArgumentException::class.java) { chat.receipts(page.first+1) }
+        val tail = chat.receipts(page.first)
+        assertEquals(ids.takeLast(2), tail.second)
+        assertTrue(chat.receipts(tail.first).second.isEmpty())
+    }
+
     @Test fun restoredCapabilitiesIgnoreDelayedUpdatesAndWaitForStorageBeforeAck() {
         val author = "a".repeat(64)
         val versions = GroupId(ByteArray(32))
@@ -106,6 +324,7 @@ class BrambleExchangeTest {
         fun frame(bytes:ByteArray)=java.util.Base64.getEncoder().encodeToString(bytes)
         val f=first.create(room,"piece",15,frame(raw),filename="Școală.pdf")
         assertEquals("Școală.pdf",f.second["filename"])
+        assertEquals(first.create(room,"join",14,"").second["id"], f.second["previous"])
         assertTrue(second.incoming(f.first,false).isEmpty())
         val changed=f.first.body.clone()
         changed[changed.size-4]=(changed[changed.size-4].toInt() xor 1).toByte()
@@ -160,10 +379,33 @@ class BrambleExchangeTest {
         val batch = carol.incoming(bj.first)
         assertEquals(listOf("join", "post"), batch.map { it.second["kind"] })
         assertEquals(parent, batch.last().second["parent"])
+        assertEquals(bj.second["id"], batch.last().second["previous"])
+        assertEquals(aj.second["id"], post.second["previous"])
         val resumed = BrambleGroups(bobKey, creatorId)
         resumed.restore(history + listOf(bj.second, aj.second, post.second))
         assertEquals(reply.first.id, resumed.create(room, "post", 17, "Bună", parent).first.id)
         assertEquals(parent, resumed.receive(reply.first)?.get("parent"))
+    }
+
+    @Test fun abortWithEarlierPeerClockClosesOnlyThePairedRoom() {
+        val random = java.security.SecureRandom()
+        fun key() = org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters(random)
+        fun id(g: BrambleGroups) = org.bouncycastle.util.encoders.Hex.toHexString(g.mine)
+        val b = key()
+        val creator = BrambleGroups(key(), id(BrambleGroups(b, "0".repeat(64))))
+        val guest = BrambleGroups(b, id(creator))
+        val factory = org.briarproject.bramble.sync.MessageFactoryImpl()
+        for ((i, receiver) in listOf(creator, guest).withIndex()) {
+            val (invite, event) = creator.create("a$i".repeat(32), "invite", 100, "Room")
+            guest.receive(invite)
+            val room = event["room"] as String
+            val bytes = org.bouncycastle.util.encoders.Hex.decode(room)
+            fun send(body: ByteArray) = receiver.receive(factory.createMessage(receiver.invites, 99, body))
+            assertThrows(IllegalArgumentException::class.java) { send(BrambleBdf.encode(1, bytes, Unit)) }
+            assertThrows(IllegalArgumentException::class.java) { send(BrambleBdf.encode(3, bytes, Unit)) }
+            assertEquals("closed", send(BrambleBdf.encode(3, bytes))?.get("kind"))
+            assertTrue(runCatching { receiver.create(room, "accept", 102, "") }.isFailure)
+        }
     }
 
     @Test fun signedInvitationSurvivesReconnectAndBothMembersCanPost() {

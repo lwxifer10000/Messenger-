@@ -129,8 +129,9 @@ void main() {
       expect(a.core.rtc.available(b.id), false);
       expect(a.core.canCall(peer), false);
       final private = await a.core.sendText(b.id, 'private');
-      await waitFor(() => private.status == 'delivered');
-      expect(private['deliveryRoute'], 'localWifi');
+      await pause(150);
+      expect(private.status, isNot('delivered'));
+      expect(b.state.msgs(a.id)!.where((m) => m.text == 'private'), isEmpty);
       expect(x.running, false);
       await waitFor(() => !a.core.profileBusy);
       a.mesh.offline = b.mesh.offline = true;

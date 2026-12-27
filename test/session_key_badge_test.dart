@@ -1,3 +1,6 @@
+import 'simplex_test.dart' show Mailbox;
+import 'internet_routes_test.dart' show StableMesh;
+import 'package:ripplo/data/app_database.dart' show MemoryRawStore;
 import 'package:ripplo/simplex/tor.dart';
 import 'dart:async';
 import 'dart:typed_data';
@@ -219,7 +222,45 @@ void main() {
     },
   );
 
-  testWidgets('Tor requires explicit confirmation in the Maximum preview', (
+  testWidgets(
+    'profile controls are independent before Apply and can be reset',
+    (tester) async {
+      final app = Core(
+        mesh: StableMesh(),
+        raw: MemoryRawStore(),
+        mobileFactory: () async => Mailbox(),
+        notifier: (_) {},
+      );
+      await tester.runAsync(() async {
+        await app.init();
+        await app.createProfile('Ana');
+      });
+      try {
+        await pumpScreen(
+          tester,
+          SingleChildScrollView(child: SecurityProfiles(app)),
+          theme: Brightness.dark,
+        );
+        Finder toggle(String profile) =>
+            find.byKey(ValueKey('route-$profile-nostr'));
+        expect(tester.widget<RSwitch>(toggle('balanced')).value, true);
+        await tester.tap(find.byKey(const ValueKey('profile-maximum')));
+        await tester.pumpAndSettle();
+        await tester.tap(toggle('maximum'));
+        await tester.pumpAndSettle();
+        expect(tester.widget<RSwitch>(toggle('maximum')).value, false);
+        expect(app.mobile.nostrEnabled, true);
+        await tester.tap(find.text(t('routeReset')));
+        await tester.pumpAndSettle();
+        expect(tester.widget<RSwitch>(toggle('maximum')).value, true);
+        expect(app.state.settings.maximum, false);
+      } finally {
+        await tester.runAsync(app.close);
+      }
+    },
+  );
+
+  testWidgets('Maximum preview requires Tor without a separate switch', (
     tester,
   ) async {
     await chat(tester, tor: true);
@@ -229,11 +270,7 @@ void main() {
     await tester.tap(choice);
     await tester.pumpAndSettle();
     final toggle = find.byKey(const ValueKey('tor-smp'));
-    await tester.ensureVisible(toggle);
-    await tester.pumpAndSettle();
-    expect(find.text(t('torConsent')), findsNothing);
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
+    expect(toggle, findsNothing);
     expect(find.text(t('torConsent')), findsOneWidget);
     expect(find.byKey(const ValueKey('tor-onion')), findsOneWidget);
     final bridges = find.byKey(const ValueKey('tor-bridges'));

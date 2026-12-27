@@ -19,8 +19,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import rust.nostr.sdk.Keys
 
-/** No secret key, message body, relay diagnostics or Android credentials enter Dart. */
-class NostrPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
+/** No secret key, message body, raw relay diagnostics or Android credentials enter Dart. */
+class NostrPlugin(private val verifiedSocks: () -> NostrGateway) : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var channel: MethodChannel
     private lateinit var root: File
     private lateinit var scope: CoroutineScope
@@ -83,7 +83,8 @@ class NostrPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         require(addresses.size in 1..3)
                         val relays = addresses.map { NostrTransport.endpoint(it.trim()) }
                         val route = NostrTransport(keys, peer, relays.first(),
-                            call.argument<Boolean>("auth") == true, relays.drop(1))
+                            call.argument<Boolean>("auth") == true, relays.drop(1),
+                            if (call.argument<Boolean>("tor") == true) verifiedSocks else null)
                         val h = Handle(route, AtomicFile(File(root, "$slot-$peer.seen")))
                         withContext(Dispatchers.IO) {
                             if (h.file.baseFile.exists()) h.seen.restore(h.file.readFully().decodeToString().lines())
@@ -125,6 +126,8 @@ class NostrPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 result.error("cancelled", null, null)
             } catch (_: LinkageError) {
                 result.error("sdkUnavailable", null, null)
+            } catch (e: NostrTransport.RelayUnavailable) {
+                result.error("relayUnavailable", null, e.categories.sorted())
             } catch (e: Exception) {
                 result.error("routeFailed", e.javaClass.simpleName, null)
             }

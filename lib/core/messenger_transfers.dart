@@ -69,7 +69,12 @@ extension _Transfers on _Base {
   // Take an immutable snapshot. The same Neighbor object changes medium
   // in place, even when the phone keeps its node identifier.
   _FileRoute? _fileRoute(String id, bool directOnly) {
-    if (internet.radioOnly) return null;
+    if (internet.radioOnly ||
+        state.settings.maximum ||
+        mobile.allOff ||
+        _suspendTraffic) {
+      return null;
+    }
     final n = _localLink(id);
     if (n != null) return (via: n.node, medium: n.medium);
     return directOnly ? null : (via: 'local', medium: 'mesh');
