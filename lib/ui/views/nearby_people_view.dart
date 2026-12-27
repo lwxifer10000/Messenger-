@@ -26,38 +26,37 @@ import '../../util/js_compat.dart';
 import '../components/call_controls.dart';
 import '../components/privacy_prompt.dart';
 
-
 part 'live_contacts_map.dart';
 
 const _radarIcon = LucideData('ContactRadar', [
-                                    6,
-                                    12,
-                                    12,
-                                    10,
-                                    10,
-                                    0,
-                                    12,
-                                    12,
-                                    1,
-                                    19,
-                                    5,
-                                    0,
-                                    17,
-                                    12,
-                                    4,
-                                    5,
-                                    5,
-                                    0,
-                                    1,
-                                    1,
-                                    12,
-                                    7,
-                                    6,
-                                    12,
-                                    12,
-                                    .8,
-                                    .8,
-                                  ]);
+  6,
+  12,
+  12,
+  10,
+  10,
+  0,
+  12,
+  12,
+  1,
+  19,
+  5,
+  0,
+  17,
+  12,
+  4,
+  5,
+  5,
+  0,
+  1,
+  1,
+  12,
+  7,
+  6,
+  12,
+  12,
+  .8,
+  .8,
+]);
 
 String _clock(int ms) {
   final d = DateTime.fromMillisecondsSinceEpoch(ms);
@@ -123,7 +122,10 @@ class _PeopleViewState extends State<PeopleView> {
   @override
   void didUpdateWidget(PeopleView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if(oldWidget.lock!=widget.lock){oldWidget.lock?.removeListener(_syncPolling);widget.lock?.addListener(_syncPolling);}
+    if (oldWidget.lock != widget.lock) {
+      oldWidget.lock?.removeListener(_syncPolling);
+      widget.lock?.addListener(_syncPolling);
+    }
     _syncPolling();
   }
 
@@ -284,22 +286,28 @@ class _PeopleViewState extends State<PeopleView> {
   bool _dialing = false;
   String _tr(String ro, String en) => locale.value == 'ro' ? ro : en;
 
-  bool _visible(Contact peer) => identical(_state.contact(peer.id), peer) &&
-      !_state.hidesChat(peer.id) && widget.lock?.locked != true &&
+  bool _visible(Contact peer) =>
+      identical(_state.contact(peer.id), peer) &&
+      !_state.hidesChat(peer.id) &&
+      widget.lock?.locked != true &&
       ModalRoute.of(context)?.isCurrent != false;
 
   Future<void> _call(Contact peer, bool video) async {
     if (!widget.live || _dialing || !_visible(peer)) return;
     final core = api.core;
     final db = core.dbOrNull;
-    bool valid() => mounted && _visible(peer) && identical(db, core.dbOrNull) &&
-        _state.call == null && core.canCall(peer);
+    bool valid() =>
+        mounted &&
+        _visible(peer) &&
+        identical(db, core.dbOrNull) &&
+        _state.call == null &&
+        core.canCall(peer);
     if (!valid()) return;
     _dialing = true;
     try {
       if (core.needsCallConsent(peer.id)) {
-        if (!await confirmPrivacy(context,'directNotice') || !valid()) return;
-        await core.saveSettings({'directConsent':true});
+        if (!await confirmPrivacy(context, 'directNotice') || !valid()) return;
+        await core.saveSettings({'directConsent': true});
       }
       if (!valid()) return;
       if (video) {
@@ -316,260 +324,524 @@ class _PeopleViewState extends State<PeopleView> {
     }
   }
 
-  Future<String?> _menu(List<(LucideData,String,String)> items) =>
-    showGeneralDialog<String>(
-      context: context, barrierDismissible: true, barrierLabel: t('close'),
-      barrierColor: const Color(0x66000000),
-      transitionDuration: motion(context,const Duration(milliseconds:180)),
-      pageBuilder: (ctx,_,_) => SafeArea(child: Align(
-        alignment: Alignment.bottomCenter,
-        child: Container(
-          margin: const EdgeInsets.all(14),
-          constraints: const BoxConstraints(maxWidth:480),
-          padding: const EdgeInsets.symmetric(vertical:10),
-          decoration: ctx.rc.panel(floating:true),
-          child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min,children:[
-            for(final (icon,label,id) in items)
-              RMenuAction(icon:icon,label:label,onTap:()=>Navigator.pop(ctx,id)),
-          ])),
+  Future<String?> _menu(List<(LucideData, String, String)> items) =>
+      showGeneralDialog<String>(
+        context: context,
+        barrierDismissible: true,
+        barrierLabel: t('close'),
+        barrierColor: const Color(0x66000000),
+        transitionDuration: motion(context, const Duration(milliseconds: 180)),
+        pageBuilder: (ctx, _, _) => SafeArea(
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: Container(
+              margin: const EdgeInsets.all(14),
+              constraints: const BoxConstraints(maxWidth: 480),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              decoration: ctx.rc.panel(floating: true),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final (icon, label, id) in items)
+                      RMenuAction(
+                        icon: icon,
+                        label: label,
+                        onTap: () => Navigator.pop(ctx, id),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
-      )),
-    );
+      );
 
   Future<void> _options(Contact peer) async {
     final starred = peer['favorite'] == true;
-    final chat = _state.chats.where((c)=>c.id==peer.id).firstOrNull;
-    final muted = chat?['alerts']=='off';
+    final chat = _state.chats.where((c) => c.id == peer.id).firstOrNull;
+    final muted = chat?['alerts'] == 'off';
     final choice = await _menu([
-      (LucideIcons.pushPin, starred ? _tr('Elimină din favorite','Remove from favorites') : _tr('Adaugă la favorite','Add to favorites'),'favorite'),
-      (LucideIcons.users,t('profile'),'profile'),
-      (LucideIcons.qrCode,t('verifyQr'),'verify'),
-      if(chat!=null)(LucideIcons.quietMoon,t(muted?'chatUnmute':'chatMute'),'mute'),
+      (
+        LucideIcons.pushPin,
+        starred
+            ? _tr('Elimină din favorite', 'Remove from favorites')
+            : _tr('Adaugă la favorite', 'Add to favorites'),
+        'favorite',
+      ),
+      (LucideIcons.users, t('profile'), 'profile'),
+      (LucideIcons.qrCode, t('verifyQr'), 'verify'),
+      if (chat != null)
+        (LucideIcons.quietMoon, t(muted ? 'chatUnmute' : 'chatMute'), 'mute'),
     ]);
-    if(!mounted || !_visible(peer)) return;
-    switch(choice) {
+    if (!mounted || !_visible(peer)) return;
+    switch (choice) {
       case 'favorite':
         peer.put('favorite', starred ? null : true);
         try {
-          if(widget.live) await api.core.persistContact(peer);
+          if (widget.live) await api.core.persistContact(peer);
         } catch (_) {
-          peer.put('favorite',starred ? true : null);
-          if(mounted) toast(t('saveFailed'));
+          peer.put('favorite', starred ? true : null);
+          if (mounted) toast(t('saveFailed'));
         }
-      case 'profile': widget.openProfile?.call(peer.id);
-      case 'verify': ui.add = AddRequest(mode:'verify',id:peer.id);
+      case 'profile':
+        widget.openProfile?.call(peer.id);
+      case 'verify':
+        ui.add = AddRequest(mode: 'verify', id: peer.id);
       case 'mute':
-        if(chat==null || !_state.chats.contains(chat)) return;
-        final before=chat['alerts'], prior=chat['beforeMute'];
-        if(!muted) chat.put('beforeMute',before);
-        chat.put('alerts',muted ? chat.remove('beforeMute') : 'off');
+        if (chat == null || !_state.chats.contains(chat)) return;
+        final before = chat['alerts'], prior = chat['beforeMute'];
+        if (!muted) chat.put('beforeMute', before);
+        chat.put('alerts', muted ? chat.remove('beforeMute') : 'off');
         try {
-          if(widget.live) await api.core.persistChat(chat);
+          if (widget.live) await api.core.persistChat(chat);
         } catch (_) {
-          chat.put('alerts',before);
-          chat.put('beforeMute',prior);
-          if(mounted) toast(t('saveFailed'));
+          chat.put('alerts', before);
+          chat.put('beforeMute', prior);
+          if (mounted) toast(t('saveFailed'));
         }
     }
   }
 
   Future<void> _add(int pending) async {
-    final action=await _menu([
-      (LucideIcons.qrCode,_tr('Cod QR sau link','QR code or link'),'add'),
-      (_radarIcon,t('friendNearby'),'radar'),
-      (LucideIcons.users,'${t('requests')} · $pending','requests'),
+    final action = await _menu([
+      (LucideIcons.qrCode, _tr('Cod QR sau link', 'QR code or link'), 'add'),
+      (_radarIcon, t('friendNearby'), 'radar'),
+      (LucideIcons.users, '${t('requests')} · $pending', 'requests'),
     ]);
-    if(!mounted || widget.lock?.locked==true) return;
-    switch(action){
-      case 'add': ui.add=const AddRequest();
-      case 'radar': _switch(1);
-      case 'requests': _switch(3);
+    if (!mounted || widget.lock?.locked == true) return;
+    switch (action) {
+      case 'add':
+        ui.add = const AddRequest();
+      case 'radar':
+        _switch(1);
+      case 'requests':
+        _switch(3);
     }
   }
 
-  void _back(){
-    if(_mode!=0) {
+  void _back() {
+    if (_mode != 0) {
       _switch(0);
     } else {
-      setState((){_searching=false;_query='';});
+      setState(() {
+        _searching = false;
+        _query = '';
+      });
     }
   }
 
   Widget _tool(int mode) => RIconBtn(
-    key:ValueKey(mode==1?'people.radar':'people.map'),
-    label:t(mode==1?'friendNearby':'chatLive'),
-    icon:mode==1?_radarIcon:LucideIcons.foldedMap,
-    onTap:()=>_switch(mode),
+    key: ValueKey(mode == 1 ? 'people.radar' : 'people.map'),
+    label: t(mode == 1 ? 'friendNearby' : 'chatLive'),
+    icon: mode == 1 ? _radarIcon : LucideIcons.foldedMap,
+    onTap: () => _switch(mode),
   );
 
-  Widget _header(int count){
-    if(_mode!=0) {
-      return Row(children:[
-        RIconBtn(key:const ValueKey('people.back'),icon:LucideIcons.chevronLeft,label:t('back'),onTap:_back),
-        Expanded(child:Text(t(_mode==1?'friendNearby':_mode==2?'chatLive':'requests'),style:rs(context,RipploText.titleLarge))),
-        if(_mode==1) _tool(2),
-        if(_mode==2) _tool(1),
-      ]);
+  Widget _header() {
+    if (_mode != 0) {
+      return Row(
+        children: [
+          RIconBtn(
+            key: const ValueKey('people.back'),
+            icon: LucideIcons.chevronLeft,
+            label: t('back'),
+            onTap: _back,
+          ),
+          Expanded(
+            child: Text(
+              t(
+                _mode == 1
+                    ? 'friendNearby'
+                    : _mode == 2
+                    ? 'chatLive'
+                    : 'requests',
+              ),
+              style: rs(context, RipploText.titleLarge),
+            ),
+          ),
+          if (_mode == 1) _tool(2),
+          if (_mode == 2) _tool(1),
+        ],
+      );
     }
-    if(_searching) {
-      return Padding(padding:const EdgeInsets.only(left:10),child:RField(
-        key:const ValueKey('people.query'),search:true,autofocus:true,hint:t('search'),
-        onChanged:(v)=>setState(()=>_query=v),onCloseSearch:_back,
-      ));
+    if (_searching) {
+      return Padding(
+        padding: const EdgeInsets.only(left: 10),
+        child: RField(
+          key: const ValueKey('people.query'),
+          search: true,
+          autofocus: true,
+          hint: t('search'),
+          onChanged: (v) => setState(() => _query = v),
+          onCloseSearch: _back,
+        ),
+      );
     }
-    return Padding(padding:const EdgeInsets.only(left:10),child:Row(children:[
-      Expanded(child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,
-        child:Text(t('contactsTab'),style:rs(context,RipploText.h1)))),
-      RIconBtn(key:const ValueKey('people.search'),icon:LucideIcons.search,label:t('search'),onTap:()=>setState(()=>_searching=true)),
-      _tool(1),_tool(2),
-      const SizedBox(width:4),
-      Stack(children:[
-        DecoratedBox(decoration:BoxDecoration(color:context.rc.action,shape:BoxShape.circle),
-          child:RIconBtn(key:const ValueKey('people.add'),icon:LucideIcons.plus,label:t('addContact'),
-            color:context.rc.onAction,onTap:()=>_add(count))),
-        if(count>0) Positioned(right:1,top:1,child:IgnorePointer(child:Container(width:11,height:11,
-          decoration:BoxDecoration(shape:BoxShape.circle,color:context.rc.ok,border:Border.all(width:2,color:context.rc.bg))))),
-      ]),
-    ]));
-  }
+    return Padding(
+      padding: const EdgeInsets.only(left: 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(t('contactsTab'), style: rs(context, RipploText.h1)),
+            ),
+          ),
+          RIconBtn(
+            key: const ValueKey('people.search'),
+            icon: LucideIcons.search,
+            label: t('search'),
+            onTap: () => setState(() => _searching = true),
+          ),
+          _tool(1),
+          _tool(2),
 
-  Widget _contact(Contact p) {
-    final colors=context.rc;
-    final enabled=_state.call==null && !p.conflict && (!_state.settings.maximum) &&
-      (widget.live ? api.core.canCall(p) : true);
-    final ink=enabled?colors.actionText:colors.text2.withValues(alpha:.48);
-    return GestureDetector(
-      key:ValueKey('people.contact.${p.id}'),
-      onLongPress:()=>_options(p),
-      child:RRow(compact:true,children:[
-        Pressable(label:t('profile'),onTap:()=>widget.openProfile?.call(p.id),
-          builder:(_,_)=>Avatar(name:p.name,photo:p.avatar,size:46)),
-        Expanded(child:Pressable(onTap:()=>widget.openChat?.call(p.id),
-          builder:(_,pressed)=>Container(alignment:Alignment.centerLeft,height:48,
-            child:Row(children:[
-              Flexible(child:Text(p.name,maxLines:1,overflow:TextOverflow.ellipsis,
-                style:rs(context,RipploText.rowLabel,pressed?colors.actionText:colors.text))),
-              if(p.identityVerified || p.conflict)...[
-                const SizedBox(width:5),
-                Lucide(p.conflict?LucideIcons.info:LucideIcons.shieldCheck,size:16,
-                  color:p.conflict?colors.danger:colors.ok,
-                  semanticLabel:p.conflict?_tr('Conflict de identitate','Identity conflict'):t('verified')),
-              ],
-            ])))),
-        Row(mainAxisSize:MainAxisSize.min,children:[
-          RIconBtn(label:t('audioCall'),icon:LucideIcons.phone,size:20,color:ink,onTap:enabled?()=>_call(p,false):null),
-          RIconBtn(label:t('videoCall'),onTap:enabled?()=>_call(p,true):null,child:CallGlyph(CallSymbol.video,ink,size:21)),
-        ]),
-      ]),
+        ],
+      ),
     );
   }
 
-  String _fold(String name)=>name.toLowerCase().replaceAll(RegExp('[ăâ]'),'a')
-      .replaceAll('î','i').replaceAll(RegExp('[șş]'),'s').replaceAll(RegExp('[țţ]'),'t');
+  Widget _contact(Contact p) {
+    final colors = context.rc;
+    final enabled =
+        _state.call == null &&
+        !p.conflict &&
+        (!_state.settings.maximum) &&
+        (widget.live ? api.core.canCall(p) : true);
+    final ink = enabled
+        ? colors.actionText
+        : colors.text2.withValues(alpha: .48);
+    return GestureDetector(
+      key: ValueKey('people.contact.${p.id}'),
+      onLongPress: () => _options(p),
+      child: RRow(
+        compact: true,
+        children: [
+          Pressable(
+            label: t('profile'),
+            onTap: () => widget.openProfile?.call(p.id),
+            builder: (_, _) => Avatar(name: p.name, photo: p.avatar, size: 46),
+          ),
+          Expanded(
+            child: Pressable(
+              onTap: () => widget.openChat?.call(p.id),
+              builder: (_, pressed) => Container(
+                alignment: Alignment.centerLeft,
+                height: 48,
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        p.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: rs(
+                          context,
+                          RipploText.rowLabel,
+                          pressed ? colors.actionText : colors.text,
+                        ),
+                      ),
+                    ),
+                    if (p.identityVerified || p.conflict) ...[
+                      const SizedBox(width: 5),
+                      Lucide(
+                        p.conflict ? LucideIcons.info : LucideIcons.shieldCheck,
+                        size: 16,
+                        color: p.conflict ? colors.danger : colors.ok,
+                        semanticLabel: p.conflict
+                            ? _tr('Conflict de identitate', 'Identity conflict')
+                            : t('verified'),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RIconBtn(
+                label: t('audioCall'),
+                icon: LucideIcons.phone,
+                size: 20,
+                color: ink,
+                onTap: enabled ? () => _call(p, false) : null,
+              ),
+              RIconBtn(
+                label: t('videoCall'),
+                onTap: enabled ? () => _call(p, true) : null,
+                child: CallGlyph(CallSymbol.video, ink, size: 21),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
-  List<Widget> _directory(List<Contact> all) {
-    final q=_fold(_query.trim());
-    final list=all.where((p)=>p.request==null && (_fold(p.name).contains(q)||p.id.toLowerCase().contains(q))).toList()
-      ..sort((a,b)=>_fold(a.name).compareTo(_fold(b.name)));
-    final favorites=list.where((p)=>p['favorite']==true).toList();
-    if(list.isEmpty) {
+  String _fold(String name) => name
+      .toLowerCase()
+      .replaceAll(RegExp('[ăâ]'), 'a')
+      .replaceAll('î', 'i')
+      .replaceAll(RegExp('[șş]'), 's')
+      .replaceAll(RegExp('[țţ]'), 't');
+
+  Widget _requests(int count) => RCard(children: [
+    REntry(LucideIcons.users, "${t('requests')} · $count",
+      opens: true, onTap: () => _switch(3)),
+  ]);
+
+  List<Widget> _directory(List<Contact> all, int pending) {
+    final q = _fold(_query.trim());
+    final list =
+        all
+            .where(
+              (p) =>
+                  p.request == null &&
+                  (_fold(p.name).contains(q) || p.id.toLowerCase().contains(q)),
+            )
+            .toList()
+          ..sort((a, b) => _fold(a.name).compareTo(_fold(b.name)));
+    final favorites = list.where((p) => p['favorite'] == true).toList();
+    if (list.isEmpty) {
       return [
-        Padding(padding:const EdgeInsets.only(top:60,bottom:12),
-          child:Center(child:Container(padding:const EdgeInsets.all(20),
-            decoration:BoxDecoration(shape:BoxShape.circle,color:context.rc.action.withValues(alpha:.11)),
-            child:Lucide(q.isEmpty?LucideIcons.users:LucideIcons.search,size:36,color:context.rc.actionText)))),
-        REmpty(t(q.isEmpty?'noContacts':'noResults')),
-        if(q.isEmpty) Center(child:RBtn(text:t('addContact'),sm:true,icon:LucideIcons.plus,onTap:()=>ui.add=const AddRequest())),
+        Padding(
+          padding: const EdgeInsets.only(top: 60, bottom: 12),
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: context.rc.action.withValues(alpha: .11),
+              ),
+              child: Lucide(
+                q.isEmpty ? LucideIcons.users : LucideIcons.search,
+                size: 36,
+                color: context.rc.actionText,
+              ),
+            ),
+          ),
+        ),
+        REmpty(t(q.isEmpty ? 'noContacts' : 'noResults')),
+        if (q.isEmpty && pending > 0) _requests(pending),
+        if (q.isEmpty)
+          Center(
+            child: RBtn(
+              text: t('addContact'),
+              sm: true,
+              icon: LucideIcons.plus,
+              onTap: () => ui.add = const AddRequest(),
+            ),
+          ),
       ];
     }
     return [
-      if(favorites.isNotEmpty && q.isEmpty)...[
-        RSection(_tr('Favorite','Favorites')),
-        SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
-          for(final p in favorites)
-            Pressable(key:ValueKey('people.favorite.${p.id}'),onTap:()=>widget.openChat?.call(p.id),
-              onLongPress:()=>_options(p),builder:(_,_)=>SizedBox(width:76,child:Column(children:[
-                Container(padding:const EdgeInsets.all(3),decoration:BoxDecoration(
-                  shape:BoxShape.circle,border:Border.all(color:context.rc.actionText,width:1.5)),
-                  child:Avatar(name:p.name,photo:p.avatar,size:46)),
-                const SizedBox(height:5),
-                Text(p.name,style:rs(context,RipploText.rowHint),maxLines:1,overflow:TextOverflow.ellipsis),
-              ]))),
-        ])),
+      if (pending > 0 && q.isEmpty) _requests(pending),
+      if (favorites.isNotEmpty && q.isEmpty) ...[
+        RSection(_tr('Favorite', 'Favorites')),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final p in favorites)
+                Pressable(
+                  key: ValueKey('people.favorite.${p.id}'),
+                  onTap: () => widget.openChat?.call(p.id),
+                  onLongPress: () => _options(p),
+                  builder: (_, _) => SizedBox(
+                    width: 76,
+                    child: Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: context.rc.actionText,
+                              width: 1.5,
+                            ),
+                          ),
+                          child: Avatar(
+                            name: p.name,
+                            photo: p.avatar,
+                            size: 46,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          p.name,
+                          style: rs(context, RipploText.rowHint),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ],
-      RSection('${_tr('Toate contactele','All contacts')} · ${list.length}'),
-      for(var i=0;i<list.length;i++)
-        Container(decoration:BoxDecoration(color:context.rc.surface2,
-          borderRadius:BorderRadius.vertical(
-            top:i==0?const Radius.circular(22):Radius.zero,
-            bottom:i==list.length-1?const Radius.circular(22):Radius.zero)),
-          child:_contact(list[i])),
+      Row(children: [
+        Expanded(child: RSection('${_tr('Toate contactele', 'All contacts')} · ${list.length}')),
+        if (!_searching)
+          Flexible(child: Align(alignment: Alignment.centerRight,child: Pressable(
+            key: const ValueKey('people.add'),
+            onTap: () => _add(pending),
+            builder: (_, pressed) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 4),
+              child: Text(t('addContact'),textAlign: TextAlign.end,
+                style: rs(context, RipploText.labelLarge, pressed ? context.rc.text2 : context.rc.actionText)),
+            ),
+          ))),
+      ]),
+      for (var i = 0; i < list.length; i++)
+        Container(
+          decoration: BoxDecoration(
+            color: context.rc.surface2,
+            borderRadius: BorderRadius.vertical(
+              top: i == 0 ? const Radius.circular(22) : Radius.zero,
+              bottom: i == list.length - 1
+                  ? const Radius.circular(22)
+                  : Radius.zero,
+            ),
+          ),
+          child: _contact(list[i]),
+        ),
     ];
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable:Listenable.merge([_state,locale,widget.lock]),
-    builder:(context,_){
-      final s=_state;
-      final hidden={for(final chat in s.chats) if(chat.vaultHidden) chat.id};
-      final all=[for(final id in s.contacts.keys)
-        if(!hidden.contains(id) && id!=s.profile?.ripploId)
-          ?s.contact(id)];
-      final pending=all.where((p)=>p.request!=null).toList();
-      final neighbors=s.neighbors.where((n){
-        final card=n['card'];
+    listenable: Listenable.merge([_state, locale, widget.lock]),
+    builder: (context, _) {
+      final s = _state;
+      final hidden = {
+        for (final chat in s.chats)
+          if (chat.vaultHidden) chat.id,
+      };
+      final all = [
+        for (final id in s.contacts.keys)
+          if (!hidden.contains(id) && id != s.profile?.ripploId) ?s.contact(id),
+      ];
+      final pending = all.where((p) => p.request != null).toList();
+      final neighbors = s.neighbors.where((n) {
+        final card = n['card'];
         return card is! Map || !hidden.contains(card['id']);
       }).toList();
-      final people=s.people.where((p)=>!hidden.contains(p.id)).toList();
-      final page=RPage(
-        key:ValueKey(_mode),keepClearOfBars:true,fadeEdges:false,lazy:_mode==0,
-        fixedHeader:_header(pending.length),
-        children:switch(_mode){
-          1=>[
-            FindFriendView(state:s,references:widget.live?api.core.bluetoothReferences:widget.references,
-              live:widget.live,lock:widget.lock,openChat:widget.openChat),
-            if(neighbors.isNotEmpty)...[
-              _section(context,'nearby',LucideIcons.waves,neighbors.length),
-              RCard(children:[for(final n in neighbors)_nearbyRow(context,s,n)]),
+      final people = s.people.where((p) => !hidden.contains(p.id)).toList();
+      final page = RPage(
+        key: ValueKey(_mode),
+        keepClearOfBars: true,
+        fadeEdges: false,
+        lazy: _mode == 0,
+        fixedHeader: _header(),
+        children: switch (_mode) {
+          1 => [
+            FindFriendView(
+              state: s,
+              references: widget.live
+                  ? api.core.bluetoothReferences
+                  : widget.references,
+              live: widget.live,
+              lock: widget.lock,
+              openChat: widget.openChat,
+            ),
+            if (neighbors.isNotEmpty) ...[
+              _section(context, 'nearby', LucideIcons.waves, neighbors.length),
+              RCard(
+                children: [
+                  for (final n in neighbors) _nearbyRow(context, s, n),
+                ],
+              ),
             ],
-            if(people.isNotEmpty)...[
-              _section(context,'inMesh',LucideIcons.radioTower,people.length),
-              RCard(children:[for(final p in people)_personRow(context,s,p)]),
+            if (people.isNotEmpty) ...[
+              _section(
+                context,
+                'inMesh',
+                LucideIcons.radioTower,
+                people.length,
+              ),
+              RCard(
+                children: [for (final p in people) _personRow(context, s, p)],
+              ),
             ],
           ],
-          2=>[ListenableBuilder(listenable:Listenable.merge([s,ChatLiveSession.of(s)]),
-            builder:(context,_)=>LiveContactsMap(local:ChatLiveSession.of(s),state:s,
-              visible:_current && widget.lock?.locked!=true && !s.lockedCall && s.call==null))],
-          3=>[
-            if(pending.isEmpty) REmpty(_tr('Nu ai cereri în așteptare','No pending requests')),
-            for(final peer in pending)
-              RCard(children:[
-                RRow(children:[Avatar(name:peer.name,photo:peer.avatar,size:40),Expanded(child:RLabel(peer.name))]),
-                RRow(children:[
-                  if(peer.request=='in')
-                    RBtn(sm:true,kind:RBtnKind.ghost,text:t('decline'),onTap:()=>api.declineRequest(peer.id)),
-                  _action(context,peer.id,contact:false,add:()=>_invite(Person(s.map({
-                    'id':peer.id,'name':peer.name,'card':peer.card,'hops':0,
-                  })))),
-                ]),
-              ]),
+          2 => [
+            ListenableBuilder(
+              listenable: Listenable.merge([s, ChatLiveSession.of(s)]),
+              builder: (context, _) => LiveContactsMap(
+                local: ChatLiveSession.of(s),
+                state: s,
+                visible:
+                    _current &&
+                    widget.lock?.locked != true &&
+                    !s.lockedCall &&
+                    s.call == null,
+              ),
+            ),
           ],
-          _=>_directory(all),
+          3 => [
+            if (pending.isEmpty)
+              REmpty(_tr('Nu ai cereri în așteptare', 'No pending requests')),
+            for (final peer in pending)
+              RCard(
+                children: [
+                  RRow(
+                    children: [
+                      Avatar(name: peer.name, photo: peer.avatar, size: 40),
+                      Expanded(child: RLabel(peer.name)),
+                    ],
+                  ),
+                  RRow(
+                    children: [
+                      if (peer.request == 'in')
+                        RBtn(
+                          sm: true,
+                          kind: RBtnKind.ghost,
+                          text: t('decline'),
+                          onTap: () => api.declineRequest(peer.id),
+                        ),
+                      _action(
+                        context,
+                        peer.id,
+                        contact: false,
+                        add: () => _invite(
+                          Person(
+                            s.map({
+                              'id': peer.id,
+                              'name': peer.name,
+                              'card': peer.card,
+                              'hops': 0,
+                            }),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+          ],
+          _ => _directory(all, pending.length),
         },
       );
       return PopScope(
-        canPop:_mode==0&&!_searching,
-        onPopInvokedWithResult:(didPop,_) {
-          if(!didPop && !ui.hasSheet && (_mode!=0||_searching)) _back();
+        canPop: _mode == 0 && !_searching,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && !ui.hasSheet && (_mode != 0 || _searching)) _back();
         },
-        child:RefreshIndicator(
-          onRefresh:() async {
-            if(widget.live&&!s.peopleRefreshing) await api.refreshPeople();
+        child: RefreshIndicator(
+          onRefresh: () async {
+            if (widget.live && !s.peopleRefreshing) await api.refreshPeople();
           },
-          child:ScrollConfiguration(
-            behavior:ScrollConfiguration.of(context).copyWith(physics:const AlwaysScrollableScrollPhysics()),
-            child:page,
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(
+              context,
+            ).copyWith(physics: const AlwaysScrollableScrollPhysics()),
+            child: page,
           ),
         ),
       );
@@ -668,4 +940,3 @@ class _PeopleViewState extends State<PeopleView> {
     ],
   );
 }
-
