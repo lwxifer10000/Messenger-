@@ -70,7 +70,7 @@ jobs:
         run: flutter analyze --no-pub
       - name: Flutter suite including receipt loss and link warnings
         if: matrix.suite != 'stress'
-        run: time flutter test --update-goldens --no-pub -j 2 --reporter expanded --total-shards=4 --shard-index=${{ matrix.suite }}
+        run: time flutter test --no-pub -j 2 --reporter expanded --total-shards=4 --shard-index=${{ matrix.suite }}
       - name: Report pixel differences without replacing references
         if: failure()
         run: |
@@ -84,13 +84,8 @@ jobs:
                   delta = ImageChops.difference(Image.open(reference).convert('RGB'), Image.open(output).convert('RGB'))
                   print(prefix, 'bounds', delta.getbbox(), 'RGB range', delta.getextrema())
           PYTHON
-      - name: Stage updated references
-        if: always() && matrix.suite != 'stress'
-        run: |
-          mkdir -p test/goldens/failures
-          git -c safe.directory="$GITHUB_WORKSPACE" diff --name-only -- 'test/goldens/*.png' | while read -r f; do cp "$f" "test/goldens/failures/$(basename "$f" .png)_testImage.png"; done
       - name: Collect changed reference previews for review
-        if: always() && matrix.suite != 'stress'
+        if: failure() && matrix.suite != 'stress'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: changed-previews-${{ matrix.suite }}

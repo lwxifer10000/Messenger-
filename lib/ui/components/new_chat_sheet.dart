@@ -193,11 +193,6 @@ class _NewChatSheetState extends State<NewChatSheet> {
                   ),
               ],
             ),
-          if (!group)
-            REntry(LucideIcons.qrCode, t('addContact'), onTap: () {
-              _close();
-              ui.add = const AddRequest();
-            }),
           if (group)
             Padding(
               padding: const EdgeInsets.only(top: 12),

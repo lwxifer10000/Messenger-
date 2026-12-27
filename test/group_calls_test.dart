@@ -192,6 +192,8 @@ void main() {
     x.leave();
     expect(records(), hasLength(2));
     expect(records().last, {
+      'group': true,
+      'participants': [a.id, ...ids],
       'dir': 'out',
       'reason': 'cancelled',
       'ms': 0,

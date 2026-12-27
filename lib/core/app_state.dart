@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../util/js_compat.dart' as js;
 
 import 'package:flutter/foundation.dart';
 
@@ -130,7 +131,7 @@ extension type Chat(ObsMap m) implements ObsMap {
   Object? get alertMode {
     final until = m['alertsUntil'];
     if (m['alerts'] == 'off' && until is int &&
-        until <= DateTime.now().millisecondsSinceEpoch) { return m['beforeMute']; }
+        until <= js.now()) { return m['beforeMute']; }
     return m['alerts'];
   }
   String get lastText => m['lastText'] as String? ?? '';

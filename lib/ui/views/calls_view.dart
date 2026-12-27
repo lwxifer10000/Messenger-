@@ -83,10 +83,11 @@ class _CallsViewState extends State<CallsView> {
                 }.where((id) => !widget.state.hidesChat(id)).toList(),
         )
         .then((rows) {
-          if (valid())
+          if (valid()) {
             more = limit == 200
                 ? db?.fullCallIndex == true
                 : rows.length > limit;
+          }
           return rows.take(limit).toList();
         });
   }
@@ -247,8 +248,9 @@ class _CallsViewState extends State<CallsView> {
       onOk: () async {
         for (final entry in rows.entries) {
           if (!mounted || !identical(storage, core.dbOrNull)) return;
-          if (!widget.state.hidesChat(entry.value))
+          if (!widget.state.hidesChat(entry.value)) {
             await core.removeMessage(entry.value, entry.key);
+          }
         }
         if (mounted) reset();
       },
@@ -316,14 +318,30 @@ class _CallsViewState extends State<CallsView> {
                 onTap: () => done('clips'),
               ),
             for (final r in rows)
-              ListTile(
-                title: Text(stamp(r).toString().split('.').first),
-                subtitle: Text(describe(r)),
-                trailing: RIconBtn(
-                  icon: LucideIcons.bin,
-                  label: t('delete'),
-                  onTap: () => done('del:${r['id']}'),
-                ),
+              RListRow(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        RListName(stamp(r).toString().split('.').first),
+                        Text(
+                          describe(r),
+                          style: rs(
+                            context,
+                            RipploText.rowHint,
+                            context.rc.text2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  RIconBtn(
+                    icon: LucideIcons.bin,
+                    label: t('delete'),
+                    onTap: () => done('del:${r['id']}'),
+                  ),
+                ],
               ),
             RBtn(
               text: t('cancel'),
@@ -341,11 +359,12 @@ class _CallsViewState extends State<CallsView> {
         widget.state.hidesChat(id)) {
       return;
     }
-    if (action == 'turn') await showRtcSettings(context, core.rtc, id);
+    if (action == 'turn') return showRtcSettings(context, core.rtc, id);
     if (action == 'chat') widget.openChat(id);
-    if (action == 'clips') await recordings(context, core, ids: clips);
-    if (action == 'audio' || action == 'video')
-      await redial(id, video: action == 'video');
+    if (action == 'clips') return recordings(context, core, ids: clips);
+    if (action == 'audio' || action == 'video') {
+      return redial(id, video: action == 'video');
+    }
     if (action.startsWith('del:')) erase({action.substring(4): id});
   }
 
@@ -506,7 +525,7 @@ class _CallsViewState extends State<CallsView> {
   }
 
   Widget header(BuildContext context) {
-    if (selected.isNotEmpty)
+    if (selected.isNotEmpty) {
       return RHdr(
         children: [
           RIconBtn(icon: LucideIcons.x, label: t('cancel'), onTap: reset),
@@ -518,6 +537,7 @@ class _CallsViewState extends State<CallsView> {
           ),
         ],
       );
+    }
     final c = context.rc;
     final profile = widget.state.profile;
     return RHdr(
@@ -635,6 +655,7 @@ class _CallsViewState extends State<CallsView> {
         if (picking) {
           for (final group in widget.state.chats) {
             if (group.type != 'group' ||
+                group.excluded ||
                 widget.state.hidesChat(group.id) ||
                 !group.name.toLowerCase().contains(
                   query.trim().toLowerCase(),
@@ -643,9 +664,14 @@ class _CallsViewState extends State<CallsView> {
             }
             items.add(
               ListTile(
-                leading: Avatar(name: group.name, size: 44),
+                leading: Avatar(
+                  name: group.name,
+                  photo: group.groupPhoto,
+                  group: true,
+                  size: 44,
+                ),
                 title: Text(group.name),
-                subtitle: Text(t('chats')),
+                subtitle: Text(ro ? 'Apel de grup' : 'Group call'),
                 onTap: () => redial(group.id, choose: true),
               ),
             );

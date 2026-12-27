@@ -22,7 +22,7 @@ Map<String, Object?> release({
   'html_url': 'https://github.com/lwxifer10000/Messenger-/releases/tag/v1.2.3',
   'body': body,
   'assets': [
-    {
+    <String, Object?>{
       'name': 'Messenger-v1.2.3.apk',
       'browser_download_url': url,
       'digest': ?digest,
