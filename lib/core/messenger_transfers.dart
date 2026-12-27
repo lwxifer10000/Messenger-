@@ -69,33 +69,17 @@ extension _Transfers on _Base {
   // Take an immutable snapshot. The same Neighbor object changes medium
   // in place, even when the phone keeps its node identifier.
   _FileRoute? _fileRoute(String id, bool directOnly) {
-    if (internet.radioOnly ||
-        state.settings.maximum ||
-        mobile.allOff ||
-        _suspendTraffic) {
-      return null;
-    }
     final n = state.settings.nearbyOff ? null : _localLink(id);
-    if (_peer(id, cellular: false) != null) {
-      return (via: 'p2pWifi', medium: 'p2pWifi');
-    }
-    if (n != null &&
-        const {
-          'wifi',
-          'wifi-aware',
-          'wifi-direct',
-          'aware',
-          'lan',
-        }.contains(n.medium)) {
-      return (via: n.node, medium: n.medium);
-    }
-    if (_peer(id, cellular: true) != null) {
-      return (via: 'p2pMobile', medium: 'p2pMobile');
-    }
-
-    if (relayConnected(id)) return (via: 'mqttRelay', medium: 'mqttRelay');
-    if (n != null) return (via: n.node, medium: n.medium);
-    return directOnly ? null : (via: 'local', medium: 'mesh');
+    return attachmentPath(
+      wifiPeer: _peer(id, cellular: false) != null,
+      mobilePeer: _peer(id, cellular: true) != null,
+      relay: relayConnected(id),
+      directOnly: directOnly,
+      radioOnly: internet.radioOnly,
+      restricted: state.settings.maximum || mobile.allOff || _suspendTraffic,
+      node: n?.node,
+      medium: n?.medium,
+    );
   }
 
   bool _isPeerRoute(_FileRoute route) =>
