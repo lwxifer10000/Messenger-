@@ -1,0 +1,46 @@
+name: Android Iroh dependency validation
+on:
+  push:
+    branches: ['lab/messenger-quic-*']
+permissions:
+  contents: read
+concurrency:
+  group: quic-lab-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      MESSENGER_SMP: 'true'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: android/app/build.gradle
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Resolve Android adapter in isolation
+        run: |
+          if ! grep -q '^  iroh_flutter:' pubspec.lock; then
+            flutter pub get
+            git diff -- pubspec.lock
+          fi
+          flutter pub get --enforce-lockfile
+          bash tool/simplex/smp.sh
+          bash tool/simplex/tor_core.sh
+          flutter analyze --no-pub
+      - name: Build ARM64 and verify native integration
+        run: |
+          flutter build apk --release --flavor full --target-platform android-arm64 --no-pub --dart-define=MESSENGER_SMP=true
+          apk=build/app/outputs/flutter-apk/app-full-release.apk
+          unzip -tq "$apk"
+          unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libirohdart_ffi.so
