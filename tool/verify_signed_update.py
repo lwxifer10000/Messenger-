@@ -82,6 +82,11 @@ def review_permissions(old_build, build, previous, current):
                 and "android.permission.ACCESS_FINE_LOCATION" in previous
                 and "android.permission.ACCESS_BACKGROUND_LOCATION" not in current,
                 f"Unexpected 6756 permission delta: {sorted(current ^ previous)}")
+    elif (old_build, build) == (6779, 6780):
+        # Android 17 gates direct LAN connections behind this runtime permission.
+        require(added == {"android.permission.ACCESS_LOCAL_NETWORK"}
+                and previous - current == {"android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"},
+                f"Unexpected 6780 permission delta: {sorted(current ^ previous)}")
     else:
         require(not added, f"Review added permissions: {sorted(added)}")
 

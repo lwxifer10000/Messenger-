@@ -15,6 +15,15 @@ def library(align=16384, address=0, arch=183, kind=1):
 
 
 class PermissionReview(unittest.TestCase):
+    def test_direct_lan_upgrade(self):
+        old = {"android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "android.permission.INTERNET"}
+        current = {"android.permission.ACCESS_LOCAL_NETWORK", "android.permission.INTERNET"}
+        review_permissions(6779, 6780, old, current)
+        for build, candidate in [(6780, current | old), (6780, current | {"android.permission.CAMERA"}),
+                                 (6780, current - old), (6781, current)]:
+            with self.assertRaises(ValueError):
+                review_permissions(6779, build, old, candidate)
+
     def test_live_service_only(self):
         old = {"android.permission.ACCESS_FINE_LOCATION"}
         current = old | {"android.permission.FOREGROUND_SERVICE_LOCATION"}
