@@ -313,6 +313,7 @@ abstract class _Base {
         state.ready &&
         !state.devCrypto &&
         !state.insecureStorage &&
+        !state.settings.maximum &&
         !internet.radioOnly &&
         identical(c, contactOf(id)) &&
         c.ik == ik &&
@@ -3250,6 +3251,8 @@ abstract class _Base {
       prefs['torOnion'] = onion;
       mobile._webTunnel = webTunnel;
       if (prefs.maximum) {
+        _stopPeers();
+        _stopRelays();
         _visibilityTimer?.cancel();
         prefs.hidden = true;
         rtc._cancel();

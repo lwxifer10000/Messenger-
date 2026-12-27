@@ -509,7 +509,8 @@ class _ContactViewState extends State<ContactView> {
             !_state.insecureStorage &&
             api.core.chatOf(c.id)?.vaultHidden != true)
           ...[
-            DirectPeerCard(c.id, key: ValueKey(c.id)),
+            if (!_state.settings.maximum)
+              DirectPeerCard(c.id, key: ValueKey(c.id)),
             if (api.core.mobile.supported)
               ContactInternet(
                 key: ValueKey('smp-${c.id}'),

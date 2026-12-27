@@ -7,7 +7,16 @@ plugins {
 def ripploKeystore = System.getenv('RIPPLO_KEYSTORE_FILE')
 def ripploDev = System.getenv('RIPPLO_DEV_BUILD') == 'true'
 
+def withTor = System.getenv('MESSENGER_SMP') == 'true'
 android {
+    if (withTor) {
+        sourceSets.main.java.srcDir("tor-generated/java")
+        sourceSets.main.java.srcDir("src/withTor/java")
+        sourceSets.test.java.srcDir("src/withTorTest/java")
+        sourceSets.main.jniLibs.srcDir("tor-generated/jni")
+    } else {
+        sourceSets.main.java.srcDir("src/withoutTor/java")
+    }
     namespace = "io.github.nahida4479.ripplo"
     testOptions {
         unitTests.returnDefaultValues = true
@@ -51,9 +60,10 @@ android {
             // Load aligned libraries from the APK without a second extracted copy.
             useLegacyPackaging = false
             if (System.getenv("MESSENGER_SMP") != "true") {
-                excludes += ["**/libsimplex.so"]
+                excludes += ["**/libsimplex.so", "**/libtor.so"]
             }
-            excludes += ["**/libtor.so", "**/libgojni.so", "**/libnostr_sdk_ffi.so", "**/libjnidispatch.so"]
+            keepDebugSymbols += ["**/libtor.so", "**/libsimplex.so"]
+            excludes += ["**/libgojni.so", "**/libnostr_sdk_ffi.so", "**/libjnidispatch.so"]
             // Exclude other ABIs from transitive AARs before merging and
             // stripping. The selected 64-bit ABIs are filtered by ndk above.
             excludes += ['**/mips/*.so', '**/mips64/*.so', '**/armeabi/*.so', '**/armeabi-v7a/*.so', '**/x86/*.so']
@@ -76,6 +86,7 @@ android {
             dimension "store"
         }
     }
+    if (withTor) sourceSets.full.manifest.srcFile("src/withTor/AndroidManifest.xml")
     buildTypes {
         release {
             if (ripploKeystore) signingConfig signingConfigs.release
