@@ -282,7 +282,7 @@ abstract class _Base {
   bool p2pPending(String id) =>
       _peers[id]?.any((link) => !link.connected && !link.closed) == true;
   bool canPairDirect(String id) =>
-      (_peers[id]?.length ?? 0) < 2 && !p2pPending(id);
+      DirectPeer.loopbackEnabled && (_peers[id]?.length ?? 0) < 2 && !p2pPending(id);
   void disconnectPeer(String id) {
     for (final link in _peers.remove(id) ?? <DirectPeer>[]) {
       link.close();
@@ -467,7 +467,7 @@ abstract class _Base {
           if (!isCallWifi(route.medium)) return null;
           return const DirectConfig(lan: true);
         }
-        // Do not reveal IP addresses before direct-call consent.
+        // Online media must reuse the negotiated TURN profile.
         final config = rtc.options(peer);
         if (config == null || !rtc.allowed(peer) || !rtc.connected) {
           return null;
@@ -2692,25 +2692,17 @@ abstract class _Base {
     );
   }
 
-  bool needsCallConsent(String id) =>
-      mesh is MeshBridge &&
-      state.settings['directConsent'] != true &&
-      rtc.options(id)?.relayOnly == false;
-
   Future<void> startCall(String id) => _startCall(id, false);
 
   Future<void> startVideoCall(String id) => _startCall(id, true);
 
   Future<void> _startCall(String id, bool video) async {
     if (!canCall(contactOf(id))) throw RipploError('call_no_contact');
-    if (needsCallConsent(id)) throw RipploError('call_no_link');
     if (groupCalls.busy) throw RipploError('call_busy');
     return calls.start(id, video: video);
   }
 
   Future<void> acceptCall() async {
-    final peer = state.call?.peer;
-    if (peer != null && needsCallConsent(peer)) return;
     await calls.accept();
   }
 
@@ -3357,7 +3349,6 @@ abstract class _Base {
       'relayOnly',
       'askVideo',
       'fullGallery',
-      'directConsent',
       'autoUpdate',
       'autoAttachments',
       'autoVideoPreview',

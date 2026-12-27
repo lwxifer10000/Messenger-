@@ -206,7 +206,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(t('monitorSignal')), findsOneWidget);
       expect(find.byKey(const ValueKey('profile-maximum')), findsNothing);
-      expect(find.text(t('peerTitle')), findsNothing);
+      expect(find.textContaining('P2P'), findsNothing);
       expect(find.text('SimpleX SMP'), findsNothing);
       expect(tester.takeException(), isNull);
     },

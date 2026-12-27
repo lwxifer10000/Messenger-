@@ -1230,11 +1230,8 @@ void main() {
           );
         }
         final row = await u.core.db.get('kv', 'rtcCalls/${u.id}/${other.id}');
-        if (turn || !enabled) {
-          expect((row as Map)['wifiHandover'], enabled);
-        } else {
-          expect(row, isNull);
-        }
+        expect((row as Map)['wifiHandover'], enabled);
+        expect(row['mode'], 'turn');
         expect(u.core.rtc.options(other.id)?.wifiHandover, enabled);
       }
       connect(a.mesh, b.mesh);

@@ -220,7 +220,7 @@ class GroupCalls extends ChangeNotifier {
   bool _canMove(_Room r, String peer) =>
       !_core.state.settings.relayOnly &&
       !_core.state.settings.nearbyOff &&
-      r.configs[peer]?.relayOnly == false &&
+      r.configs[peer] != null &&
       identical(r.configs[peer], _core.rtc.options(peer)) &&
       _core.rtc._allowsWifi(peer);
 

@@ -7,7 +7,6 @@ import 'dart:ui' as ui;
 import '../../core/call_video.dart';
 
 import 'package:material_ui/material_ui.dart';
-import 'privacy_prompt.dart';
 
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
@@ -819,19 +818,6 @@ class _CallOverlayState extends State<CallOverlay> {
                               incoming: true,
                               label: t('callAnswer'),
                               onTap: () async {
-                                if (api.core.needsCallConsent(c.peer)) {
-                                  if (!await confirmPrivacy(
-                                        context,
-                                        'directNotice',
-                                      ) ||
-                                      !mounted ||
-                                      _state.call?.id != c.id) {
-                                    return;
-                                  }
-                                  await api.saveSettings({
-                                    'directConsent': true,
-                                  });
-                                }
                                 if (mounted && _state.call?.id == c.id) {
                                   await api.acceptCall();
                                 }

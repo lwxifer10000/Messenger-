@@ -37,7 +37,7 @@ void main() {
         Center(child: SizedBox(width: 320, child: DirectFileBar(docs, 'peer'))),
         theme: theme,
       );
-      expect(find.text(t('streamTurn')), relay ? findsOneWidget : findsNothing);
+      expect(find.text(t('streamTurn')), findsOneWidget);
       expect(find.text(t('streamDirect')), findsNothing);
       expect(find.textContaining('Internet'), findsOneWidget);
       expect(find.textContaining('secret'), findsNothing);

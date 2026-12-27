@@ -24,7 +24,6 @@ import '../ui_request_state.dart';
 import '../shared_widgets.dart';
 import '../../util/js_compat.dart';
 import '../components/call_controls.dart';
-import '../components/privacy_prompt.dart';
 
 part 'live_contacts_map.dart';
 
@@ -305,10 +304,6 @@ class _PeopleViewState extends State<PeopleView> {
     if (!valid()) return;
     _dialing = true;
     try {
-      if (core.needsCallConsent(peer.id)) {
-        if (!await confirmPrivacy(context, 'directNotice') || !valid()) return;
-        await core.saveSettings({'directConsent': true});
-      }
       if (!valid()) return;
       if (video) {
         await core.startVideoCall(peer.id);

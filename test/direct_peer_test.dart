@@ -6,6 +6,12 @@ import 'package:ripplo/routing/direct_peer.dart';
 import 'package:ripplo/util/byte_encoding.dart';
 
 void main() {
+  test('retired invitations cannot dial local interfaces or internet addresses', () async {
+    expect(await DirectPeer.addresses(), [InternetAddress.loopbackIPv4]);
+    for (final ip in ['192.168.1.1', '100.64.1.2', '203.0.113.1', '2001:db8::1', '::']) {
+      expect(DirectPeer.suitable(InternetAddress(ip)), isFalse);
+    }
+  });
   test('private and carrier addresses are flagged for direct invitations', () {
     for (final ip in [
       '192.168.1.1',

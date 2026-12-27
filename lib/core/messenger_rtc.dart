@@ -27,8 +27,7 @@ class SimplexCalls {
   SimplexCalls._(this._core, this._create);
   final _Base _core;
   final RtcLink Function()? _create;
-  // An explicit null means off (or unreadable). Only absent records inherit
-  // the default. In particular, never fall back from TURN-only to direct.
+  // No record, disabled or unreadable all mean no internet media.
   final _options = <String, RtcOptions?>{};
   final _ended = <String, int>{};
   _RtcSession? _session;
@@ -39,10 +38,7 @@ class SimplexCalls {
     if (!supported || _core.state.insecureStorage) return null;
     // Existing direct profiles and newly paired contacts require TURN setup.
     final value = _options[id];
-    if (_core.state.settings.relayOnly &&
-        (value == null || !value.relayOnly || value.plainTurn)) {
-      return null;
-    }
+    if (requireRelay && value?.plainTurn == true) return null;
     return value;
   }
 
@@ -113,7 +109,7 @@ class SimplexCalls {
       _options[peer] = null;
       await _core.db.put('kv', '$_root/$peer', {'v': 1, 'mode': 'off'});
     } else {
-      if (requireRelay && (!value.relayOnly || value.plainTurn)) {
+      if (requireRelay && value.plainTurn) {
         throw const FormatException('TURN');
       }
       if (!supported ||

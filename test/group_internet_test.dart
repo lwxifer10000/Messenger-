@@ -629,6 +629,9 @@ void main() {
           await synced(3);
           expect(x.eligible(team.id, ids.last, online: true), true);
         }
+        await a.core.rtc.configure(
+          ids.first, RtcOptions.turn('turn:relay.example.org:3478', 'client', 'test'),
+        );
         a.state.settings['relayOnly'] = true;
         expect(x.eligible(team.id, ids.first, online: true), false);
         a.state.settings['relayOnly'] = false;

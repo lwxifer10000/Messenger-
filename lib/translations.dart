@@ -34,24 +34,8 @@ const Map<String, String> _en = {
   'relayPaired': 'Verified peer online · Signal encryption',
   'relayInfo':
       'Automatic for verified contacts on both phones. Public test relays see IP addresses and traffic times. Messages wait locally until both phones connect.',
-  'peerTitle': 'Direct P2P',
-  'peerLocal':
-      'Exchange contact details privately, then verify the contact and open their profile for a direct invitation.',
-  'peerOrder':
-      'Wi-Fi → Mobile data → Bluetooth → LoRa / Meshtastic. Direct connections expose your IP to the contact.',
-  'peerHelp':
-      'Both phones must be online. Choose a reachable address and send the code privately. Your contact can see your IP.',
-  'peerLocalOnly': 'Private address · use on the same network',
-  'peerCarrier': 'Private address · usually unreachable from the internet',
-  'peerUnreachable':
-      'Cannot reach the address. Check local network access or try another address.',
-  'peerHost': 'Choose address and copy invitation',
-  'peerPaste': 'Invitation code',
-  'peerJoin': 'Connect directly',
-  'peerStop': 'Close connection or invitation',
-  'peerError': 'Check the code, network and verified identity.',
-  'peerActive': 'Connected · Signal encryption',
-  'peerCopied': 'Invitation copied · Single use · 5 minutes',
+  'peerLocal': 'Exchange contact details privately, then verify the contact.',
+  'peerHelp': 'Queued messages will be retried when a route is available.',
   'peerWaiting': 'Pending messages',
   'monitorTitle': 'Security monitor',
   'monitorChecks': 'Session security',
@@ -158,13 +142,12 @@ const Map<String, String> _en = {
   'confirm_unban':
       'Lift the ban for {name}? Readmission requires a separate invitation.',
   'gcAdmission':
-      'Allow {name} to join? They will hear audio and see shared video. Direct internet connections may reveal your IP.',
+      'Allow {name} to join? They will hear audio and see shared video. Online calls use TURN.',
   'gcAllow': 'Allow participant',
   'gcLocal': 'Local',
-  'gcNetInfo':
-      'Select 2 or 3 people. Each pair needs SimpleX and WebRTC. Direct connections may reveal your IP to participants. The host can invite another member up to four people.',
+  'gcNetInfo': 'Select 2 or 3 people. Each pair needs SimpleX and TURN. The host can invite up to four people in total including the host.',
   'gcNetInvite':
-      '{name} invited you over the internet. Joining enables your microphone. Your camera stays off. Direct connections may reveal your IP to participants, including later additions.',
+      '{name} invited you over the internet. Joining enables your microphone. Your camera stays off. The TURN provider sees your IP.',
   'gcNetConnecting': 'Connecting via WebRTC…',
   'gcRestoring': 'Connecting participants…',
   'gcAdd': 'Add participant',
@@ -173,7 +156,7 @@ const Map<String, String> _en = {
   'gcVoice': 'Group voice call',
   'gcVideo': 'Group video call',
   'gcInfo':
-      'Select 2 or 3 people. Connect via Wi-Fi or Bluetooth. With automatic switching enabled, WebRTC can use mobile data and expose your IP to participants. Keep Messenger open. Leaving the app ends participation.',
+      'Select 2 or 3 people. Connect via Wi-Fi or Bluetooth. With automatic switching enabled, WebRTC can use mobile data via TURN. Keep Messenger open. Leaving the app ends participation.',
   'gcAll': 'Select all',
   'gcStart': 'Call · {n} selected',
   'gcUnavailable':
@@ -182,7 +165,7 @@ const Map<String, String> _en = {
       'Group call stopped. A participant or connection is unavailable.',
   'gcCameraError': 'Camera unavailable',
   'gcInvitation':
-      '{name} invited you locally. Joining enables your microphone. Your camera stays off. Automatic switching can use mobile data and reveal your IP to participants.',
+      '{name} invited you locally. Joining enables your microphone. Your camera stays off. Automatic switching can use mobile data via TURN.',
   'gcConnecting': 'Waiting for nearby participants…',
   'gcWaiting': 'Waiting',
   'gcJoin': 'Join with microphone',
@@ -747,8 +730,7 @@ const Map<String, String> _en = {
   'mute_43200': '1 month (30 days)',
   'saveFailed': 'Could not save',
   'emptyRecent': 'No recent emoji in this session',
-  'rtcPrivacyHint':
-      'TURN only hides your IP from the other person. Your provider sees it. If the relay is unavailable, the call will not connect.',
+  'rtcPrivacyHint': 'Your TURN provider sees your IP. If the relay is unavailable, the call will not connect.',
   'chats': 'Chats',
   'people': 'Find people',
   'settings': 'Settings',
@@ -829,7 +811,7 @@ const Map<String, String> _en = {
   'callInternet': 'Internet',
   'netCalls': 'Internet calls',
   'netCallsHint':
-      'WebRTC calls turn on automatically after pairing. SimpleX carries invitations.',
+      'Online calls require TURN on both phones. SimpleX carries invitations.',
   'callVoiceGaps': 'Voice packets · {reordered} recovered · {missed} missing',
   'callVideoRates': 'Video · {out} sent FPS · {in} received FPS',
   'callHdOnly': 'HD 720p profile, up to 60 FPS',
@@ -1610,24 +1592,8 @@ const Map<String, String> _ro = {
   'relayPaired': 'Contact verificat online · Criptare Signal',
   'relayInfo':
       'Conectare automată după verificarea reciprocă. Releele publice de test văd adresele IP și orele traficului. Mesajele așteaptă local până se conectează ambele telefoane.',
-  'peerTitle': 'P2P direct',
-  'peerLocal':
-      'Schimbă datele de contact în privat, apoi verifică identitatea și deschide profilul contactului pentru invitația directă.',
-  'peerOrder':
-      'Wi-Fi → Date mobile → Bluetooth → LoRa / Meshtastic. Contactul îți poate vedea IP-ul la conectarea directă.',
-  'peerHelp':
-      'Ambele telefoane trebuie să fie online. Alege o adresă accesibilă și trimite codul în privat. Contactul îți poate vedea IP-ul.',
-  'peerLocalOnly': 'Adresă privată · folosește aceeași rețea',
-  'peerCarrier': 'Adresă privată · de obicei inaccesibilă prin internet',
-  'peerUnreachable':
-      'Adresa nu răspunde. Verifică accesul la rețeaua locală sau încearcă altă adresă.',
-  'peerHost': 'Alege adresa și copiază invitația',
-  'peerPaste': 'Cod de invitație',
-  'peerJoin': 'Conectează direct',
-  'peerStop': 'Închide conexiunea sau invitația',
-  'peerError': 'Verifică invitația, rețeaua și identitatea verificată.',
-  'peerActive': 'Conectat · Criptare Signal',
-  'peerCopied': 'Invitație copiată · O utilizare · 5 minute',
+  'peerLocal': 'Schimbă datele de contact în privat, apoi verifică identitatea contactului.',
+  'peerHelp': 'Mesajele în așteptare vor fi retrimise când există o rută disponibilă.',
   'peerWaiting': 'Mesaje în așteptare',
   'monitorTitle': 'Monitor de securitate',
   'monitorChecks': 'Securitatea sesiunilor',
@@ -1734,13 +1700,12 @@ const Map<String, String> _ro = {
   'confirm_unban':
       'Ridici interdicția pentru {name}? Readmiterea necesită o invitație separată.',
   'gcAdmission':
-      'Permiți intrarea lui {name}? Va auzi sunetul și va vedea imaginile partajate. Conexiunile directe prin internet pot dezvălui adresa ta IP.',
+      'Permiți intrarea lui {name}? Va auzi sunetul și va vedea imaginile partajate. Apelurile online folosesc TURN.',
   'gcAllow': 'Permite intrarea',
   'gcLocal': 'Rețea locală',
-  'gcNetInfo':
-      'Alege 2 sau 3 persoane. Fiecare pereche are nevoie de SimpleX și WebRTC. Participanții pot vedea adresa IP în modul direct. Inițiatorul poate invita încă un membru până la limita de patru.',
+  'gcNetInfo': 'Alege 2 sau 3 persoane. Fiecare pereche are nevoie de SimpleX și TURN. Grupul poate avea cel mult patru participanți, inclusiv inițiatorul.',
   'gcNetInvite':
-      '{name} te invită prin internet. Intrarea activează microfonul. Camera rămâne oprită. Conexiunile directe pot dezvălui adresa IP participanților, inclusiv celor adăugați ulterior.',
+      '{name} te invită prin internet. Intrarea activează microfonul. Camera rămâne oprită. Furnizorul TURN îți vede adresa IP.',
   'gcNetConnecting': 'Se conectează prin WebRTC…',
   'gcRestoring': 'Se conectează participanții…',
   'gcAdd': 'Adaugă participant',
@@ -1749,7 +1714,7 @@ const Map<String, String> _ro = {
   'gcVoice': 'Apel audio de grup',
   'gcVideo': 'Apel video de grup',
   'gcInfo':
-      'Alege 2 sau 3 persoane. Conectați-vă prin Wi-Fi sau Bluetooth. Cu trecerea automată activă, WebRTC poate folosi date mobile și dezvălui adresa IP participanților. Dacă treci aplicația în fundal, părăsești apelul.',
+      'Alege 2 sau 3 persoane. Conectați-vă prin Wi-Fi sau Bluetooth. Cu trecerea automată activă, WebRTC poate folosi date mobile prin TURN. Dacă treci aplicația în fundal, părăsești apelul.',
   'gcAll': 'Selectează toți',
   'gcStart': 'Apelează · {n} selectați',
   'gcUnavailable':
@@ -1758,7 +1723,7 @@ const Map<String, String> _ro = {
       'Apelul s-a oprit. Un participant sau o conexiune nu mai este disponibilă.',
   'gcCameraError': 'Camera nu este disponibilă',
   'gcInvitation':
-      '{name} te invită la un apel local. Intrarea activează microfonul. Camera rămâne oprită. Trecerea automată poate folosi date mobile și dezvălui adresa IP participanților.',
+      '{name} te invită la un apel local. Intrarea activează microfonul. Camera rămâne oprită. Trecerea automată poate folosi date mobile prin TURN.',
   'gcConnecting': 'Se așteaptă participanții din apropiere…',
   'gcWaiting': 'În așteptare',
   'gcJoin': 'Intră cu microfonul pornit',
@@ -2335,8 +2300,7 @@ const Map<String, String> _ro = {
   'mute_43200': '1 lună (30 de zile)',
   'saveFailed': 'Salvarea a eșuat',
   'emptyRecent': 'Niciun emoji recent în această sesiune',
-  'rtcPrivacyHint':
-      'Cu „Doar TURN”, interlocutorul nu vede adresa ta IP. Furnizorul releului o vede. Dacă releul nu este disponibil, apelul nu se conectează.',
+  'rtcPrivacyHint': 'Furnizorul TURN îți vede adresa IP. Dacă releul nu este disponibil, apelul nu se conectează.',
   'chats': 'Conversații',
   'people': 'Caută persoane',
   'settings': 'Setări',
@@ -2419,7 +2383,7 @@ const Map<String, String> _ro = {
   'callInternet': 'Internet',
   'netCalls': 'Apeluri prin internet',
   'netCallsHint':
-      'Apelurile WebRTC se activează automat după asociere. SimpleX transmite invitațiile.',
+      'Apelurile online necesită TURN pe ambele telefoane. SimpleX transmite invitațiile.',
   'callVoiceGaps': 'Pachete audio · {reordered} recuperate · {missed} lipsă',
   'callVideoRates': 'Video · {out} FPS la trimitere · {in} FPS la recepție',
   'callHdOnly': 'Profil HD 720p, până la 60 FPS',

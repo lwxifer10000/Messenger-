@@ -432,7 +432,7 @@ void main() {
               safety: (_) async => '',
             ),
             RtcSettings(
-              initial: const RtcOptions.direct(),
+              initial: RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
               apply: (_) async {},
             ),
           ],

@@ -422,10 +422,8 @@ class _Detail extends StatefulWidget {
     this.label,
     this.value,
     this.hint,
-    this.color, {
-    this.showHint = false,
-  });
-  final bool showHint;
+    this.color,
+  );
   final LucideData icon;
   final String label, value, hint;
   final Color color;
@@ -450,8 +448,8 @@ class _DetailState extends State<_Detail> {
       ),
       child: RHint(widget.value, color: widget.color),
     ),
-    subtitle: widget.showHint || expanded ? RHint(widget.hint) : null,
-    onTap: widget.showHint ? null : () => setState(() => expanded = !expanded),
+    subtitle: expanded ? RHint(widget.hint) : null,
+    onTap: () => setState(() => expanded = !expanded),
   );
 }
 

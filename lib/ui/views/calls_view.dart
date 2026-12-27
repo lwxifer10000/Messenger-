@@ -5,7 +5,6 @@ import '../../core/messenger_core.dart';
 import '../../crypto/contact_card_codec.dart' show RipploError;
 import '../../data/app_database.dart';
 import '../../translations.dart';
-import '../components/privacy_prompt.dart';
 import '../components/call_controls.dart';
 import '../shared_widgets.dart';
 import '../ui_request_state.dart';
@@ -140,10 +139,6 @@ class _CallsViewState extends State<CallsView> {
         video = selection;
       }
       if (!mounted) return;
-      if (core.needsCallConsent(peer)) {
-        if (!await confirmPrivacy(context, 'directNotice') || !valid()) return;
-        await core.saveSettings({'directConsent': true});
-      }
       if (valid()) {
         if (picking) reset();
         if (video) {

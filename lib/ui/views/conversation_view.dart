@@ -8,7 +8,6 @@ import '../components/media_album_grid.dart';
 import 'dart:async';
 import '../components/group_call.dart';
 import '../components/call_controls.dart';
-import '../components/privacy_prompt.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show compute;
 import '../../util/mesh_thumbnail.dart';
@@ -1337,15 +1336,6 @@ class ChatViewState extends State<ChatView> {
     }
     try {
       final peer = id;
-      if (_callCore.needsCallConsent(peer)) {
-        if (!await confirmPrivacy(context, 'directNotice') ||
-            !mounted ||
-            id != peer) {
-          return;
-        }
-        await _callCore.saveSettings({'directConsent': true});
-        if (!mounted || id != peer) return;
-      }
       if (video) {
         await _callCore.startVideoCall(peer);
       } else {

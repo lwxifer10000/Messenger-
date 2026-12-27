@@ -266,19 +266,21 @@ void main() {
       await waitFor(() => hello.status == 'delivered', 18000);
       final direct = await b.core.sendText(a.id, 'direct onion');
       await waitFor(() => direct.status == 'delivered', 18000);
-      expect(direct['deliveryRoute'], 'onion');
+      expect(direct['deliveryRoute'], 'smp');
+      expect(gate.services, isEmpty);
+      expect(a.state.settings.torOnion, isFalse);
+      expect(b.state.settings.torOnion, isFalse);
       expect(
         a.state.msgs(b.id)!.where((m) => m.text == 'direct onion'),
         hasLength(1),
       );
-      // Lose the return path after A's frame reached B. The SMP retry
-      // must use a fresh envelope without creating another chat entry.
+      // A stale request for onion P2P cannot start a listener or bypass SMP.
       dropNext = true;
       final lost = await a.core.sendText(b.id, 'lost onion receipt');
       await waitFor(() => lost.status == 'delivered', 22000);
-      expect(discarded, 1);
+      expect(discarded, 0);
       expect(lost['deliveryRoute'], 'smp');
-      expect(a.core.mobile.deliveryReport(), contains('onionFallbacks=1'));
+      expect(a.core.mobile.deliveryReport(), contains('onionFallbacks=0'));
       expect(
         b.state.msgs(a.id)!.where((m) => m.text == 'lost onion receipt'),
         hasLength(1),
@@ -292,8 +294,8 @@ void main() {
         hasLength(1),
       );
       final report = b.core.mobile.deliveryReport();
-      expect(report, contains('onionConfirmed=1'));
-      expect(report, contains('onionFallbacks=1'));
+      expect(report, contains('onionConfirmed=0'));
+      expect(report, contains('onionFallbacks=0'));
       expect(report, isNot(contains('.onion')));
       expect(report, isNot(contains(a.id)));
       await b.core.changeSecurityProfile(SecurityProfile.balanced);

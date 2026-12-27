@@ -11,7 +11,7 @@ class RtcOptions {
     this.user,
     this.password, {
     this.wifiHandover = defaultWifiHandover,
-  }) :        plainTurn = address.startsWith('turn:'),
+  }) : plainTurn = address.startsWith('turn:'),
        server = address.replaceFirst(RegExp(r'^turns?:'), '') {
     final parts = server.split(':');
     final port = parts.length == 2 ? int.tryParse(parts.last) : null;
@@ -44,29 +44,22 @@ class RtcOptions {
         throw const FormatException('ICE settings');
       }
     }
-    // A conflicting mode must not silently enable a direct connection.
-    if ((row.containsKey('relayOnly') &&
-            row['relayOnly'] != (row['mode'] == 'turn')) ||
-        (row['mode'] == 'direct' && row['plainTurn'] == true)) {
-      throw const FormatException('ICE settings');
-    }
-    final move = row.containsKey('wifiHandover')
-        ? row['wifiHandover'] == true
-        : defaultWifiHandover;
+    // Upgrade old automatic configurations to TURN only. A direct-only
+    // profile has no relay credentials and must be configured again.
     final mode = row['mode'];
-    if (
-        (!(mode == 'turn' || mode == 'auto') ||
-            row['server'] is! String ||
-            row['user'] is! String ||
-            row['password'] is! String)) {
+    if ((mode != 'turn' && mode != 'auto') ||
+        (row.containsKey('relayOnly') && row['relayOnly'] != (mode == 'turn')) ||
+        row['server'] is! String ||
+        row['user'] is! String ||
+        row['password'] is! String) {
       throw const FormatException('ICE settings');
     }
     return RtcOptions.turn(
-            row['plainTurn'] == true ? 'turn:${row['server']}' : row['server'],
-            row['user'],
-            row['password'],
-            wifiHandover: move,
-          );
+      row['plainTurn'] == true ? 'turn:${row['server']}' : row['server'],
+      row['user'],
+      row['password'],
+      wifiHandover: row['wifiHandover'] ?? defaultWifiHandover,
+    );
   }
 
   Map<String, Object> toStored() => {

@@ -37,7 +37,7 @@ class DirectPeer implements SealedLink {
   bool _started = false;
   @override
   bool get connected => _active != null && !_closed && authorized();
-  bool cellular = false;
+  bool get cellular => false;
   bool get closed => _closed;
 
   // A change of default network does not imply that a secondary socket
@@ -46,11 +46,12 @@ class DirectPeer implements SealedLink {
 
   // Loopback only for the delivery regression harness. No network listener
   // or invitation can be opened in an installed release.
+  static const loopbackEnabled = kDebugMode;
   static bool suitable(InternetAddress ip) =>
-      kDebugMode && ip == InternetAddress.loopbackIPv4;
+      loopbackEnabled && ip == InternetAddress.loopbackIPv4;
 
   static Future<List<InternetAddress>> addresses() async =>
-      kDebugMode ? [InternetAddress.loopbackIPv4] : [];
+      loopbackEnabled ? [InternetAddress.loopbackIPv4] : [];
 
   static bool privateAddress(InternetAddress ip) {
     final b = ip.rawAddress;
@@ -183,18 +184,9 @@ class DirectPeer implements SealedLink {
       if (_closed || !authorized() || _active != null) {
         throw StateError('cancelled');
       }
-      final interfaces = await NetworkInterface.list();
-      final local = interfaces
-          .where((i) => i.addresses.contains(socket.address))
-          .firstOrNull;
-      if (_closed ||
-          _active != null ||
-          !authorized() ||
-          local == null ||
-          !_allowedInterface(local.name)) {
+      if (!suitable(socket.address) || !suitable(socket.remoteAddress)) {
         throw StateError('network');
       }
-      cellular = _data.hasMatch(local.name);
       _pending.remove(socket);
       _active = socket;
       _timer?.cancel();

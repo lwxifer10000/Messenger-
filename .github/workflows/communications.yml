@@ -84,6 +84,14 @@ jobs:
                   delta = ImageChops.difference(Image.open(reference).convert('RGB'), Image.open(output).convert('RGB'))
                   print(prefix, 'bounds', delta.getbbox(), 'RGB range', delta.getextrema())
           PYTHON
+      - name: Collect changed reference previews for review
+        if: failure() && matrix.suite != 'stress'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: changed-previews-${{ matrix.suite }}
+          path: test/goldens/failures/*_testImage.png
+          if-no-files-found: ignore
+          retention-days: 1
       - name: Simulated handover, storage and media stress
         if: always() && !cancelled() && matrix.suite == 'stress'
         run: |
