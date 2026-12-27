@@ -40,3 +40,13 @@ Verifică fișierul generat și adaugă-l ca `.github/workflows/attach.yml` numa
 Descarcă din nou metadatele și rulează `python3 tool/check_update_assets.py "$STAGE/draft.json" "$APK" "$SUMS" --draft`. După publicarea autorizată, repetă verificarea pentru releases/latest fără --draft. Compară APK-ul descărcat și verifică actualizarea peste versiunea anterioară cu `python3 tool/verify_signed_update.py "$PREVIOUS" "$DOWNLOADED_APK"`. Verificarea pe un telefon rămâne separată.
 
 Pentru verificarea rapidă a rutării în dezvoltare folosește `bash tool/check_delivery_fast.sh`. Înainte de lansare rulează ambele fluxuri complete.
+
+## Verificarea și încărcarea directă în ciornă
+
+După semnarea izolată, din checkout-ul curat al commitului testat, folosește Python 3.11+, GitHub CLI și Android Build Tools. Ciorna goală trebuie să indice SHA-ul complet. Suma și marcajul ABI trebuie să existe deja în descriere. Mai întâi poți executa numai verificările.
+
+```bash
+python3 tool/stage_release.py "$PREVIOUS" "$APK" "$SUMS" "$BRANCH" "$DRAFT_ID"
+```
+
+Pentru încărcarea autorizată a celor două fișiere folosește aceeași comandă cu `--upload`. Comanda verifică semnătura și actualizarea, compară conținutul APK-ului semnat cu artefactul testat și confirmă sumele returnate de GitHub. Refuză ramurile experimentale SMP, alte commituri sau ciorne cu fișiere existente. Nu înlocuiește atașamente. Dacă încărcarea s-a întrerupt, verifică ce fișiere au ajuns în ciornă înaintea unei noi încercări. Publicarea către utilizatori rămâne separată.
