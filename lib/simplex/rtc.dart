@@ -137,6 +137,19 @@ class AndroidRtcLink implements RtcLink {
   AndroidRtcLink._probe() : file = null, _probe = true;
   final bool _probe;
   String? failureStage;
+  void Function(String)? onFinalIce;
+
+  Future<void> addFinalIce(String sdp) async {
+    if (_closed || onFinalIce == null || !validRtcSdp(sdp)) return;
+    try {
+      await _channel.invokeMethod<bool>('iceFinal', {
+        'token': _token,
+        'sdp': sdp,
+      });
+    } catch (_) {
+      // The initial description is self-contained.
+    }
+  }
 
   /// Use the same WebRTC transport as calls. A host candidate alone is
   /// inconclusive, e.g. when the network already has a global IPv6 address.
@@ -219,6 +232,8 @@ class AndroidRtcLink implements RtcLink {
     _events[_token] = (method, value) {
       if (_closed) return;
       switch (method) {
+        case 'iceFinal':
+          if (value is String && validRtcSdp(value)) onFinalIce?.call(value);
         case 'description':
           if (!_description.isCompleted) _description.complete(value as String);
         case 'open':
@@ -247,6 +262,7 @@ class AndroidRtcLink implements RtcLink {
       ...config.values,
       if (file != null) 'file': file,
       if (_probe) 'probe': true,
+      if (onFinalIce != null) 'incremental': true,
       if (_group) 'group': true,
     });
     return _description.future.timeout(const Duration(seconds: 11));

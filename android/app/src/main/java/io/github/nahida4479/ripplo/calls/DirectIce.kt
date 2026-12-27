@@ -224,3 +224,29 @@ internal class LocalIce {
 }
 
 internal class NoIceAddress : IllegalArgumentException()
+
+// A negotiated initial call may send usable addresses before ICE completes.
+// Never sacrifice the configured TURN/STUN path to publish a host address.
+internal object StagedIce {
+    private fun candidates(sdp: String) = sdp.lineSequence()
+        .filter { it.startsWith("a=candidate:") }.toSet()
+
+    fun usable(sdp: String, policy: IcePolicy): Boolean {
+        val lines = candidates(sdp)
+        return when {
+            policy.server != null -> lines.any { it.split(' ').getOrNull(7) == "relay" }
+            policy.stun -> lines.any { it.split(' ').getOrNull(7) == "srflx" }
+            else -> lines.isNotEmpty()
+        }
+    }
+
+    // Both descriptions have already passed DirectIce.description. Bind
+    // supplements to the same fingerprint, ICE credentials and media id.
+    fun additions(first: String, latest: String): List<String> {
+        for (attr in listOf("a=ice-ufrag:", "a=ice-pwd:", "a=mid:", "a=fingerprint:")) {
+            val a = first.lines().filter { it.startsWith(attr) }
+            if (a.size != 1 || a != latest.lines().filter { it.startsWith(attr) }) return emptyList()
+        }
+        return (candidates(latest) - candidates(first)).take(32)
+    }
+}

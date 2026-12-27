@@ -289,7 +289,9 @@ abstract class _Base {
   bool quicReady(String id) => _quic[id]?.link?.connected == true;
   bool canQuic(String id) {
     final peer = contactOf(id);
-    return peer != null && peer.ik != null && !peer.conflict &&
+    final chat = chatOf(id);
+    return chat != null && chat.type == 'direct' && !chat.vaultHidden &&
+        peer != null && peer.ik != null && !peer.conflict &&
         peer.identityVerified && consented(peer) &&
         !_delivery.closed && !_suspendTraffic && state.ready &&
         !state.devCrypto && !state.insecureStorage && !state.settings.maximum &&
