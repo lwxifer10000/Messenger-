@@ -2,7 +2,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('retired vault and recording controls are absent from production', () {
+  test('retired generic vault controls are absent from production', () {
     final sources = Directory('lib')
         .listSync(recursive: true)
         .whereType<File>()
@@ -11,13 +11,9 @@ void main() {
       final code = file.readAsStringSync();
       for (final word in [
         'Secure Vault',
-        'Înregistrări private',
-        'Private recordings',
         'Importă în seif',
         'Import to vault',
         'showPrivateVault',
-        'requestRecording(',
-        'class CallArchive',
         'class PrivateVault',
         'VaultPreview(',
       ]) {

@@ -9,6 +9,8 @@ import '../simplex/tor.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart' show ChangeNotifier, listEquals;
 import 'group_media.dart';
+import 'call_archive.dart';
+import 'package:path_provider/path_provider.dart';
 import 'subscription_sampler.dart';
 import 'group_frames.dart';
 import 'dart:convert';
@@ -621,6 +623,7 @@ abstract class _Base {
           ms,
           call?.dir,
           call?['videoRequested'] == true || call?['usedVideo'] == true,
+          route: call?['mediaRoute'] as String?,
         );
       },
     );
@@ -633,6 +636,9 @@ abstract class _Base {
     String? direction,
     bool video, {
     bool group = false,
+    String? route,
+    List<String>? participants,
+    List<String>? clips,
   }) {
     final text = callSummary(
       group: group,
@@ -646,6 +652,10 @@ abstract class _Base {
       'chatId': id,
       'from': 'system',
       'callRecord': {
+        if (group) 'group': true,
+        if (participants != null) 'participants': participants,
+        if (clips != null && clips.isNotEmpty) 'clips': clips,
+        if (route != null) 'route': route,
         'dir': direction,
         'reason': reason,
         'ms': ms,
@@ -892,7 +902,7 @@ abstract class _Base {
         chat == null ||
         chat.vaultHidden ||
         chat.excluded ||
-        const {'off', 'mentions'}.contains(chat['alerts'])) {
+        const {'off', 'mentions'}.contains(chat.alertMode)) {
       return;
     }
     notifier((title: contactOf(id)?.name ?? '', body: t(label), chatId: id));
@@ -1814,6 +1824,7 @@ abstract class _Base {
     own = await mesh.signalInit();
     _lastPreKeyCheck = now();
     dbOrNull = await openDb(dbName, vault, mesh, raw: raw);
+    await groupCalls.prepare(vault);
     if (!vault.insecure) bluetoothReferences = BluetoothReferences(db);
     final settings = await db.get('kv', 'settings');
     if (settings is Map) {
@@ -3347,6 +3358,9 @@ abstract class _Base {
       'nearbyOff',
       'directMesh',
       'relayOnly',
+      'updateWifiOnly',
+      'hidePreviews',
+      'hideActivity',
       'askVideo',
       'fullGallery',
       'autoUpdate',

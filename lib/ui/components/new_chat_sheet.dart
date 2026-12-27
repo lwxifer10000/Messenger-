@@ -121,6 +121,11 @@ class _NewChatSheetState extends State<NewChatSheet> {
               onChanged: (v) => ui.newChat = v,
             ),
           ),
+          if (!group)
+            REntry(LucideIcons.qrCode, t('addContact'), onTap: () {
+              _close();
+              ui.add = const AddRequest();
+            }),
           if (group)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -188,6 +193,11 @@ class _NewChatSheetState extends State<NewChatSheet> {
                   ),
               ],
             ),
+          if (!group)
+            REntry(LucideIcons.qrCode, t('addContact'), onTap: () {
+              _close();
+              ui.add = const AddRequest();
+            }),
           if (group)
             Padding(
               padding: const EdgeInsets.only(top: 12),

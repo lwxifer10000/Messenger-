@@ -59,7 +59,7 @@ Future<void> _launch({required bool service}) async {
       return chat != null &&
           !chat.vaultHidden &&
           !chat.excluded &&
-          chat['alerts'] != 'off';
+          chat.alertMode != 'off';
     },
     mesh: mesh,
     visible: () =>

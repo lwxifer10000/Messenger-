@@ -984,6 +984,9 @@ class MeshBridge
     await _call('requestBatteryExemption');
   }
 
+  Future<void> setUpdatePolicy(bool enabled, bool wifi) =>
+      _unlessMissing('setAutoUpdate', {'enabled': enabled, 'wifiOnly': wifi});
+
   @override
   Future<void> setAutoUpdate(bool enabled) =>
       _unlessMissing('setAutoUpdate', {'enabled': enabled});

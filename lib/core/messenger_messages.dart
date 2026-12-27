@@ -1040,6 +1040,7 @@ mixin _Msgs on _Base {
   void clearTyping(String chatId, String from) {
     final k = '$chatId/$from';
     typingTimers.remove(k)?.cancel();
+    state.data.remove('activity/$k');
     final l = state.typing[chatId];
     if (l is List && l.contains(from)) {
       state.typing = {
@@ -1058,7 +1059,11 @@ mixin _Msgs on _Base {
     if (isFiniteNum(ts) && now() - (ts as num) > tm('typingTtl')) return;
     final chatId = routeChat(c.id, msg);
     if (chatId == null) return;
+    if (state.settings['hideActivity'] == true || state.hidesChat(chatId)) return;
     final k = '$chatId/${c.id}';
+    state.data['activity/$k'] = switch (msg['activity']) {
+      'file' => 'file', 'voice' => 'voice', _ => 'typing',
+    };
     typingTimers[k]?.cancel();
     final l = state.typing[chatId];
     final list = l is List ? l : const [];
@@ -1075,9 +1080,13 @@ mixin _Msgs on _Base {
   }
 
   @override
-  Future<void> sendTyping(String chatId) async {
+  Future<void> sendTyping(String chatId) => sendActivity(chatId, 'typing');
+
+  Future<void> sendActivity(String chatId, String activity) async {
+    if (state.settings['hideActivity'] == true || state.settings.maximum ||
+        state.hidesChat(chatId)) return;
     final ts = now();
-    if (ts - (lastTyping[chatId] ?? 0) < tm('typing')) return;
+    if (activity == 'typing' && ts - (lastTyping[chatId] ?? 0) < tm('typing')) return;
     List<String> recips;
     try {
       recips = recipientsOf(chatId);
@@ -1086,7 +1095,7 @@ mixin _Msgs on _Base {
     }
     lastTyping[chatId] = ts;
     final g = groupOf(chatId);
-    final body = utf8(jsonEncode({'t': 'typing', 'ts': ts, 'g': ?g}));
+    final body = utf8(jsonEncode({'t': 'typing', 'ts': ts, 'g': ?g, if (activity != 'typing') 'activity': activity}));
     for (final rid in recips) {
       final c = contactOf(rid);
       final nb = c != null && c.cardAck && !truthy(c.request)
@@ -1299,7 +1308,7 @@ mixin _Msgs on _Base {
       }
     }
     final chat = chatOf(chatId);
-    final mode = chat?['alerts'];
+    final mode = chat?.alertMode;
     final body = (msg.text ?? '').toLowerCase();
     final mentioned =
         mode == 'mentions' &&

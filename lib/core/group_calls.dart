@@ -136,7 +136,13 @@ class _Room {
   final clock = Stopwatch()..start();
   final pending = <(String, int, String?, int)>{};
   Timer? invitationTimer;
-  Timer? timer, cameraTimer;
+  Timer? timer, cameraTimer, deadline;
+  bool announced = false, starting = false;
+  final votes = <String>{}, finished = <String>{};
+  final clips = <String>[];
+  String? request;
+  RecordingWriter? writer;
+  int keep = 7;
   CallAudio? audio;
   String? candidate, proposal, extensionId;
   final approvals = <String>{};
@@ -174,9 +180,19 @@ class GroupCalls extends ChangeNotifier {
       host &&
       live &&
       !recovering &&
+      !requested &&
       _room!.members.length == 3 &&
       _room!.peers.length == 2;
-  bool get busy => _room != null;
+  bool get canRequest =>
+      candidate == null &&
+      host &&
+      live &&
+      !recovering &&
+      !requested &&
+      archive != null &&
+      _room!.peers.length == _room!.members.length - 1;
+  bool get busy => _room != null || playing;
+  bool playing = false;
   String? problem;
   bool get live => _room?.live == true;
   bool get incoming => _room != null && !_room!.host && !_room!.joined;
@@ -184,12 +200,44 @@ class GroupCalls extends ChangeNotifier {
   bool get video => _room?.video == true;
   bool get cameraOn => _room?.cameraTimer != null;
   bool get muted => _room?.muted == true;
+  bool get requested => _room?.request != null;
+  bool get recording => _room?.announced == true;
+  bool get approved => _room?.votes.contains(_room?.self) == true;
   String? get group => _room?.group;
   List<String> get participants =>
       _room == null ? [] : [_room!.self, ..._room!.peers];
   bool connected(String peer) =>
       peer == _room?.self ? _room!.joined : _room?.ready(peer) == true;
   Uint8List? image(String id) => _room?.frames[id];
+  CallArchive? archive;
+  Timer? _expiry;
+  Future<void> prepare(Vault vault) async {
+    if (vault.insecure || !Platform.isAndroid || !_core.mesh.isNative) return;
+    try {
+      final root = await getApplicationSupportDirectory();
+      final store = CallArchive(
+        Directory('${root.path}/group-recordings'),
+        vault,
+      );
+      archive = store;
+      void unreadable(Object e) =>
+          diagLog('recording unreadable ${e.runtimeType}');
+      await store.list(startup: true, onUnreadable: unreadable);
+      if (archive == store) {
+        _expiry = Timer.periodic(const Duration(hours: 1), (_) {
+          fire(
+            store.list(onUnreadable: unreadable).catchError((Object e) {
+              diagLog('recording expiry failed ${e.runtimeType}');
+              return <RecordingInfo>[];
+            }),
+          );
+        });
+      }
+    } catch (e) {
+      diagLog('recording storage failed ${e.runtimeType}');
+    }
+  }
+
   bool eligible(
     String group,
     String peer, {
@@ -350,7 +398,7 @@ class GroupCalls extends ChangeNotifier {
     final chat = _core.chatOf(r.group);
     if (chat == null ||
         chat.vaultHidden ||
-        const {'off', 'mentions'}.contains(chat['alerts'])) {
+        const {'off', 'mentions'}.contains(chat.alertMode)) {
       return;
     }
     final left = r.invitationBudget - r.clock.elapsedMilliseconds;
@@ -447,6 +495,7 @@ class GroupCalls extends ChangeNotifier {
             )
             .toList();
         if (expired.isNotEmpty) {
+          stopRecording();
           _clearProposal(r);
           for (final p in expired) {
             if (r.host) _all(r, 'remove', {'peer': p});
@@ -739,6 +788,7 @@ class GroupCalls extends ChangeNotifier {
       action = 'leave';
     }
     if (action == 'leave') {
+      stopRecording();
       _clearProposal(r);
       r.drop(from);
       // A fellow invitee declining is not a cancellation by the host.
@@ -782,14 +832,155 @@ class GroupCalls extends ChangeNotifier {
       _changed(r);
       return;
     }
-    // Old clients require an explicit refusal. Never agree to capture.
-    final vote = m['vote'];
-    if (action == 'ask' &&
+    final token = m['vote'];
+    if (!r.live ||
+        token is! String ||
+        !RegExp(r'^[a-f0-9]{32}$').hasMatch(token) ||
+        r.finished.contains(token)) {
+      return;
+    }
+    if (action == 'stop' && from == r.members.first || action == 'no') {
+      r.finished.add(token);
+      if (r.request == token) stopRecording();
+    } else if (action == 'ask' &&
+        candidate == null &&
+        r.complete &&
         from == r.members.first &&
-        r.live &&
-        vote is String &&
-        RegExp(r'^[a-f0-9]{32}$').hasMatch(vote)) {
-      fire(_send(r, from, 'no', {'vote': vote}));
+        r.request == null &&
+        r.peers.length == r.members.length - 1 &&
+        CallArchive.days.contains(m['days'])) {
+      r.keep = m['days'] as int;
+      _ask(r, token);
+    } else if (action == 'go' &&
+        from == r.members.first &&
+        approved &&
+        r.request == token) {
+      r.announced = true;
+      notifyListeners();
+    } else if (action == 'yes' && r.host && r.request == token) {
+      // Receiving consent must never start capture.
+      if (r.votes.add(from)) notifyListeners();
+    }
+  }
+
+  void _ask(_Room r, String token) {
+    r.request = token;
+    r.deadline = Timer(const Duration(seconds: 30), () {
+      // Even a local yes must expire if the host's decision never arrives.
+      if (_room == r && r.request == token && !r.announced) stopRecording();
+    });
+    notifyListeners();
+  }
+
+  int get retention => _room?.keep ?? 7;
+  void requestRecording(int days) {
+    final r = _room;
+    if (r == null ||
+        !r.live ||
+        !r.host ||
+        !r.complete ||
+        requested ||
+        archive == null ||
+        !CallArchive.days.contains(days) ||
+        r.peers.length != r.members.length - 1 ||
+        !_valid(r)) {
+      return;
+    }
+    final token = hex(random(16));
+    r.keep = days;
+    r.votes.add(r.self);
+    _ask(r, token);
+    _all(r, 'ask', {'vote': token, 'days': days});
+  }
+
+  void agree() {
+    final r = _room;
+    if (r == null || r.host || !requested || !_valid(r) || !r.live) return;
+    r.votes.add(r.self);
+    fire(_send(r, r.members.first, 'yes', {'vote': r.request}));
+    notifyListeners();
+  }
+
+  bool _readyToRecord(_Room r, String token) =>
+      r.host &&
+      r.live &&
+      r.complete &&
+      r.request == token &&
+      r.deadline?.isActive == true &&
+      r.candidate == null &&
+      r.peers.isNotEmpty &&
+      r.peers.length == r.members.length - 1 &&
+      r.members.every(r.votes.contains) &&
+      r.writer == null &&
+      !r.announced &&
+      archive != null &&
+      _valid(r);
+
+  // Bind the button to this exact request, including its retention and roster.
+  String? get manualRecordingRequest {
+    final r = _room, token = r?.request;
+    if (r == null || token == null || r.starting || !_readyToRecord(r, token)) {
+      return null;
+    }
+    return token;
+  }
+
+  Future<void> startRecording(String token) async {
+    final r = _room;
+    if (r == null || manualRecordingRequest != token) return;
+    r.starting = true;
+    notifyListeners();
+    try {
+      final w = await archive!.begin(r.group, r.keep);
+      if (!_readyToRecord(r, token)) {
+        await w.finish();
+        return;
+      }
+      r.clips.add(w.id);
+      r.writer = w;
+      r.announced = true;
+      _all(r, 'go', {'vote': token});
+      r.deadline?.cancel();
+      notifyListeners();
+    } catch (e) {
+      if (_room == r && r.request == token) {
+        stopRecording();
+        _report('gcArchiveError');
+      }
+    } finally {
+      r.starting = false;
+      if (_room == r) notifyListeners();
+    }
+  }
+
+  void stopRecording() {
+    final r = _room, token = r?.request;
+    if (r == null || token == null) return;
+    r.finished.add(token);
+    r.request = null;
+    r.announced = false;
+    r.deadline?.cancel();
+    r.votes.clear();
+    final w = r.writer;
+    r.writer = null;
+    if (w != null) {
+      fire(
+        w.finish().catchError((Object e) {
+          _report('gcArchiveError');
+        }),
+      );
+    }
+    _all(r, r.host ? 'stop' : 'no', {'vote': token});
+    notifyListeners();
+  }
+
+  void _save(_Room r, String source, int kind, Uint8List bytes) {
+    if (r.writer == null || kind > 1 || !_valid(r)) return;
+    try {
+      r.writer!.add(r.members.indexOf(source), kind == 1, bytes);
+    } catch (e) {
+      stopRecording();
+      _report('gcArchiveError');
     }
   }
 
@@ -797,7 +988,7 @@ class GroupCalls extends ChangeNotifier {
     if (!_valid(r) || !r.live) return;
     final id = unhex(r.id);
     final seq = r.serial++;
-    // Keep the 16 reserved bytes for older media decoders.
+    _save(r, r.self, kind, data);
     // Authenticated monotonic media time. Legacy decoders skip this area.
     final token = Uint8List(16);
     ByteData.sublistView(token)
@@ -941,6 +1132,7 @@ class GroupCalls extends ChangeNotifier {
     Uint8List data, {
     bool? viaNet,
   }) async {
+    final epoch = approved && r.announced ? r.request : null;
     try {
       // Keep local camera quality unchanged for the other participants.
       // Pace thumbnail-sized JPEGs only on slow Bluetooth paths.
@@ -983,6 +1175,13 @@ class GroupCalls extends ChangeNotifier {
         );
         data[15] = dual ? transit.clamp(0, 245) : 0;
         data[16] = dual ? min(255, move.retryMs) : 0;
+      }
+      // Preserve timing and ACK fields. Only tag media produced in the
+      // active, unanimously approved recording epoch.
+      if (epoch != null && epoch == r.request && approved && r.announced && data.first <= 3 &&
+          ByteData.sublistView(data).getUint32(1) == 0x4d534701) {
+        data = concat([data, unhex(epoch)]);
+        data[4] = 2;
       }
       final bytes = await sealFrame(
         importCallKey(r.sent[peer]!),
@@ -1124,15 +1323,23 @@ class GroupCalls extends ChangeNotifier {
         return;
       }
       if (online != r.online && !_adaptive(r, peer)) return;
-      final kind = frame.plain[0];
+      String? vote;
+      var plain = frame.plain;
+      if (ByteData.sublistView(plain).getUint32(1) == 0x4d534702) {
+        if (plain.length < 33 || plain.first > 3) return;
+        vote = hex(Uint8List.sublistView(plain, plain.length - 16));
+        plain = Uint8List.sublistView(plain, 0, plain.length - 16);
+        plain[4] = 1;
+      }
+      final kind = plain[0];
       if (!online && _adaptive(r, peer)) {
         final routes = r.routes[peer]!;
         final at = r.clock.elapsedMilliseconds;
         // Acknowledge local receipt even when the internet copy arrived
         // first. The normal replay guard still protects playback.
-        if (kind == 9 && frame.plain.length == 18 && frame.plain[1] == 0) {
+        if (kind == 9 && plain.length == 18 && plain[1] == 0) {
           routes.acknowledgeAudio(
-            ByteData.sublistView(frame.plain).getUint64(2),
+            ByteData.sublistView(plain).getUint64(2),
             at,
           );
           return;
@@ -1140,7 +1347,7 @@ class GroupCalls extends ChangeNotifier {
         if (kind == 0 &&
             frame.seq > routes.receivedAudio &&
             at - routes.lastAudioReply >= 35) {
-          unpackFrames(Uint8List.sublistView(frame.plain, 17));
+          unpackFrames(Uint8List.sublistView(plain, 17));
           routes.receivedAudio = frame.seq;
           routes.lastAudioReply = at;
           final reply = Uint8List(16);
@@ -1148,9 +1355,9 @@ class GroupCalls extends ChangeNotifier {
           _routePacket(r, peer, false, 9, reply);
         }
         if (!r.video && (kind == 1 || kind == 8)) return;
-        if (kind == 8 && frame.plain.length == 18 && frame.plain[1] == 0) {
+        if (kind == 8 && plain.length == 18 && plain[1] == 0) {
           routes.acknowledge(
-            ByteData.sublistView(frame.plain).getUint64(2),
+            ByteData.sublistView(plain).getUint64(2),
             at,
           );
           return;
@@ -1160,7 +1367,7 @@ class GroupCalls extends ChangeNotifier {
         if (kind == 1 &&
             frame.seq > routes.receivedVideo &&
             at - routes.lastVideoReply >= 1400 &&
-            isVideoImage(Uint8List.sublistView(frame.plain, 17))) {
+            isVideoImage(Uint8List.sublistView(plain, 17))) {
           routes.receivedVideo = frame.seq;
           routes.lastVideoReply = at;
           final reply = Uint8List(16);
@@ -1169,8 +1376,8 @@ class GroupCalls extends ChangeNotifier {
         }
       }
       if (kind == 6 || kind == 7) {
-        if (frame.plain.length == 18 &&
-            frame.plain[1] == (online ? 1 : 0) &&
+        if (plain.length == 18 &&
+            plain[1] == (online ? 1 : 0) &&
             _adaptive(r, peer)) {
           _routeProof(
             r,
@@ -1178,7 +1385,7 @@ class GroupCalls extends ChangeNotifier {
             online,
             kind,
             frame.seq,
-            Uint8List.sublistView(frame.plain, 2),
+            Uint8List.sublistView(plain, 2),
           );
         }
         return;
@@ -1187,10 +1394,10 @@ class GroupCalls extends ChangeNotifier {
       // image must never overwrite a newer off signal (or vice versa).
       final key = '$peer/${kind == 3 ? 1 : kind}';
       if (kind > 5 || frame.seq <= (r.seq[key] ?? -1)) return;
-      final stamp = ByteData.sublistView(frame.plain);
+      final stamp = ByteData.sublistView(plain);
       final ms = r.clock.elapsedMilliseconds;
       final stamped = stamp.getUint32(1) == 0x4d534701;
-      if (kind >= 4 && (!stamped || frame.plain.length != 33)) return;
+      if (kind >= 4 && (!stamped || plain.length != 33)) return;
       var transitDelay = 0;
       if (stamped) {
         final sent = stamp.getUint64(5);
@@ -1200,14 +1407,14 @@ class GroupCalls extends ChangeNotifier {
           if (ms - (r.answered[peer] ?? -2000) < 1000) return;
           r.answered[peer] = ms;
           r.seq[key] = frame.seq;
-          _clockProof(r, peer, 5, Uint8List.sublistView(frame.plain, 17));
+          _clockProof(r, peer, 5, Uint8List.sublistView(plain, 17));
           return;
         }
         if (kind == 5) {
           final pending = r.challenges[peer];
           if (pending == null ||
               ms - pending.at > 12000 ||
-              !equal(pending.nonce, Uint8List.sublistView(frame.plain, 17))) {
+              !equal(pending.nonce, Uint8List.sublistView(plain, 17))) {
             return;
           }
           r.challenges.remove(peer);
@@ -1254,7 +1461,7 @@ class GroupCalls extends ChangeNotifier {
         final queue = routes.pendingAudio;
         final seq = frame.seq;
         if (queue.containsKey(seq) || queue.length >= 12) return;
-        final payload = Uint8List.sublistView(frame.plain, 17);
+        final payload = Uint8List.sublistView(plain, 17);
         final batches = unpackFrames(payload);
         queue[seq] = () async {
           if (!_valid(r) ||
@@ -1265,6 +1472,7 @@ class GroupCalls extends ChangeNotifier {
           }
           r.seq[key] = seq;
           r.last[peer] = r.clock.elapsedMilliseconds;
+          if (vote != null && vote == r.request) _save(r, peer, kind, payload);
           if (_core.mesh.isNative) {
             await r.player.play(r.members.indexOf(peer), payload);
           } else {
@@ -1274,7 +1482,7 @@ class GroupCalls extends ChangeNotifier {
         // Keep the normal delay on fast links, allowing a late repair
         // before the next batch advances the replay watermark.
         final hold = stamped
-            ? (frame.plain[16] + frame.plain[15] + 10).clamp(95, 465)
+            ? (plain[16] + plain[15] + 10).clamp(95, 465)
             : 95;
         // The backup already spent part of this budget in transit.
         // Do not wait a second full window after it arrives.
@@ -1288,8 +1496,12 @@ class GroupCalls extends ChangeNotifier {
       }
       r.seq[key] = frame.seq;
       r.last[peer] = r.clock.elapsedMilliseconds;
+      if ((kind == 2 || kind == 3) && r.announced &&
+          vote != r.request && (r.host || peer == r.members.first)) {
+        stopRecording();
+      }
       if (kind == 2) return;
-      final data = Uint8List.sublistView(frame.plain, 17);
+      final data = Uint8List.sublistView(plain, 17);
       if (kind == 3) {
         r.videoAt.remove(peer);
         if (r.frames.remove(peer) != null) notifyListeners();
@@ -1308,6 +1520,7 @@ class GroupCalls extends ChangeNotifier {
           r.audio!.play(frames);
         }
       }
+      if (vote != null && vote == r.request) _save(r, peer, kind, data);
     } catch (e) {
       diagLog('group frame rejected ${e.runtimeType}');
     }
@@ -1343,6 +1556,7 @@ class GroupCalls extends ChangeNotifier {
   void removeParticipant(String id) {
     final r = _room;
     if (r == null || !r.host || !r.peers.contains(id)) return;
+    stopRecording();
     _all(r, 'remove', {'peer': id});
     _clearProposal(r);
     r.drop(id);
@@ -1445,12 +1659,14 @@ class GroupCalls extends ChangeNotifier {
     final r = _room;
     if (r == null) return;
     if (!r.host) _notice(0);
+    stopRecording();
     _old.add(r.id);
     if (_old.length > 128) _old.remove(_old.first);
     _clearProposal(r);
     r.invitationTimer?.cancel();
     r.timer?.cancel();
     r.cameraTimer?.cancel();
+    r.deadline?.cancel();
     _all(r, 'leave');
     _room = null;
     if (_core.mesh.isNative) {
@@ -1488,6 +1704,8 @@ class GroupCalls extends ChangeNotifier {
         r.host ? 'out' : 'in',
         r.video,
         group: true,
+        participants: [...r.members],
+        clips: [...r.clips],
       );
     }
     notifyListeners();
@@ -1495,5 +1713,7 @@ class GroupCalls extends ChangeNotifier {
 
   void close() {
     _leave(record: false);
+    _expiry?.cancel();
+    archive = null;
   }
 }

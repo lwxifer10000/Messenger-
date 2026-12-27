@@ -355,7 +355,7 @@ class _PeopleViewState extends State<PeopleView> {
   Future<void> _options(Contact peer) async {
     final starred = peer['favorite'] == true;
     final chat = _state.chats.where((c) => c.id == peer.id).firstOrNull;
-    final muted = chat?['alerts'] == 'off';
+    final muted = chat?.alertMode == 'off';
     final choice = await _menu([
       (
         LucideIcons.pushPin,
@@ -386,7 +386,8 @@ class _PeopleViewState extends State<PeopleView> {
       case 'mute':
         if (chat == null || !_state.chats.contains(chat)) return;
         final before = chat['alerts'], prior = chat['beforeMute'];
-        if (!muted) chat.put('beforeMute', before);
+        if (!muted) chat.put('beforeMute', chat.alertMode);
+        chat.remove('alertsUntil');
         chat.put('alerts', muted ? chat.remove('beforeMute') : 'off');
         try {
           if (widget.live) await api.core.persistChat(chat);

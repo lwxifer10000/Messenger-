@@ -174,6 +174,9 @@ void main() {
         expect(find.text('Dan'), findsOneWidget);
         expect(find.textContaining(t('call_missed')), findsOneWidget);
         await tester.tap(find.text('Dan'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(t('chats')));
+        await tester.pumpAndSettle();
         expect(opened, b.id);
         await tester.tap(find.byKey(const ValueKey('calls.filters')));
         await tester.pumpAndSettle();

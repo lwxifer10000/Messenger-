@@ -1901,6 +1901,17 @@ class _SettingsViewState extends State<SettingsView> {
               _val((u.latest ?? '').isEmpty ? '–' : u.latest!),
             ],
           ),
+        if (!fromPlay && _android && s.settings['dev'] != true)
+          _hintRow(_tr('Canal stabil · GitHub', 'Stable channel · GitHub')),
+        if (!fromPlay && u.available && direct) ...[
+          if (u['downloadSize'] is int && (u['downloadSize'] as int) > 0)
+            _hintRow('APK · ${((u['downloadSize'] as int)/1048576).toStringAsFixed(1)} MiB'),
+          if (u['notes'] is String && (u['notes'] as String).isNotEmpty)
+            _hintRow(u['notes'] as String),
+          _hintRow(u['verified'] == true
+              ? _tr('SHA-256 și semnătură verificate', 'SHA-256 and signature verified')
+              : _tr('Integritatea și semnătura vor fi verificate înainte de instalare.', 'Integrity and signature will be checked before installation.')),
+        ],
         if (!fromPlay && js.truthy(u.error)) _hintRow(u.error!),
         if (!fromPlay && u.installing && progress != null)
           if (progress >= 1)
@@ -1941,6 +1952,12 @@ class _SettingsViewState extends State<SettingsView> {
                   _sm(t('openRelease'), () => _open(u.url ?? '')),
               ], start: true),
             ],
+          ),
+        if (_android && !fromPlay)
+          _toggle2(
+            _tr('Descarcă doar prin Wi-Fi', 'Download on Wi-Fi only'),
+            s.settings['updateWifiOnly'] == true,
+            (on) => _saveOption('updateWifiOnly', on),
           ),
         if (_android && !fromPlay)
           _toggle2(
@@ -2590,6 +2607,12 @@ class _SettingsViewState extends State<SettingsView> {
       ]),
     ],
     _Panel.chats => [
+      RCard(children: [
+        _toggle2(_tr('Ascunde previzualizările', 'Hide message previews'),
+          s.settings['hidePreviews'] == true, (on) => _saveOption('hidePreviews', on)),
+        _toggle2(_tr('Ascunde activitatea', 'Hide chat activity'),
+          s.settings['hideActivity'] == true, (on) => _saveOption('hideActivity', on)),
+      ]),
       RCard(children: [
         _privacyOption(s, 'askVideo', LucideIcons.play, s.settings.askVideo),
         if (!s.settings.askVideo)

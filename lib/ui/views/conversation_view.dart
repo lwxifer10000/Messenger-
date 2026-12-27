@@ -866,7 +866,9 @@ class ChatViewState extends State<ChatView> {
           _interruptVoice();
         },
       );
-      fire(_open());
+      final target = ui.searchTarget;
+      ui.searchTarget = null;
+      fire(_open(around: target?.chat == id ? target?.message : null));
     }
   }
 
@@ -1623,6 +1625,7 @@ class ChatViewState extends State<ChatView> {
         await api.sendText(id, v, to);
         return;
       }
+      if (widget.live) fire(api.core.sendActivity(recipient, 'file'));
       for (var i = 0; i < items.length; i++) {
         final last = i == items.length - 1;
         final bytes = await items[i].read();
@@ -2364,6 +2367,7 @@ class ChatViewState extends State<ChatView> {
         });
       });
       recorder = r;
+      if (widget.live) fire(api.core.sendActivity(id, 'voice'));
       recPath = path;
       tick = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) setState(() => recSec++);

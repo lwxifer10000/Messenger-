@@ -1,4 +1,7 @@
 import 'dart:math' as math;
+import 'dart:async';
+import '../components/message_receipt.dart';
+import '../components/chat_history_search.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,6 +12,10 @@ import '../ui_request_state.dart';
 import '../shared_widgets.dart';
 import '../components/outbox_sheet.dart';
 import '../../util/js_compat.dart' as js;
+
+const _star = LucideData('Star', [0,12,2,1,15,9,1,22,10,1,17,15,1,18,22,1,12,18,1,6,22,1,7,15,1,2,10,1,9,9,1,12,2]);
+const _down = LucideData('Down', [0,6,9,1,12,15,1,18,9]);
+const _up = LucideData('Up', [0,6,15,1,12,9,1,18,15]);
 
 String formatChatTime(int ts) {
   if (ts == 0) return '';
@@ -59,6 +66,7 @@ class ChatsView extends StatefulWidget {
     this.radioShortcut,
     this.onOpenSettings,
     this.onOpenChat,
+    this.onOpenProfile,
     this.onAddContact,
     this.onNewChat,
   });
@@ -66,7 +74,7 @@ class ChatsView extends StatefulWidget {
   final RipploState? state;
   final Widget? radioShortcut;
   final VoidCallback? onOpenSettings;
-  final ValueChanged<String>? onOpenChat;
+  final ValueChanged<String>? onOpenChat, onOpenProfile;
   final VoidCallback? onAddContact;
   final VoidCallback? onNewChat;
 
@@ -77,8 +85,47 @@ class ChatsView extends StatefulWidget {
 class _ChatsViewState extends State<ChatsView> {
   final _search = TextEditingController();
   bool _archive = false;
-  bool _searching = false;
+  bool _searching = false, expandedRequests = false;
+  String filter = 'all';
+  Timer? undoTimer;
+  List<Chat> undo = [];
+  String tr(String ro, String en) => locale.value == 'ro' ? ro : en;
+  bool matches(Chat c) => switch (filter) {
+    'unread' => c.unread > 0 || c['manualUnread'] == true,
+    'groups' => c.type == 'group',
+    'favorites' => c['favorite'] == true,
+    _ => true,
+  };
+  Future<void> archive(List<Chat> chats) async {
+    undoTimer?.cancel();
+    final restore = _archive;
+    await _apply(chats, 'archived', restore ? null : true);
+    if (!mounted) return;
+    setState(() => undo = restore ? [] : chats);
+    if (!restore) undoTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted) setState(() => undo = []);
+    });
+  }
+  Future<void> mute(Chat chat) async {
+    final hours = await showGeneralDialog<int>(
+      context: context, transitionDuration: Duration.zero,
+      pageBuilder: (ctx, _, _) => RSheet(label: t('chatMute'),
+        onDismiss: () => Navigator.pop(ctx), children: [
+          RSheetTitle(t('chatMute')),
+          for (final n in [1,8,24,0])
+            RBtn(text: n == 0 ? tr('Permanent','Forever') : '$n h',
+              block: true, kind: RBtnKind.ghost, onTap: () => Navigator.pop(ctx, n)),
+          RBtn(text: t('cancel'), onTap: () => Navigator.pop(ctx)),
+        ]),
+    );
+    if (!mounted || hours == null || chat.vaultHidden || !_state.chats.contains(chat)) return;
+    chat.put('beforeMute', chat.alertMode);
+    chat.put('alertsUntil', hours == 0 ? null : js.now() + Duration(hours: hours).inMilliseconds);
+    await _apply([chat], 'alerts', 'off');
+  }
+
   void _closeSearch() {
+    filter = 'all';
     _search.clear();
     _searching = false;
   }
@@ -89,6 +136,7 @@ class _ChatsViewState extends State<ChatsView> {
 
   @override
   void dispose() {
+    undoTimer?.cancel();
     _search.dispose();
     super.dispose();
   }
@@ -109,7 +157,7 @@ class _ChatsViewState extends State<ChatsView> {
         if (key == 'manualUnread' && value == null && _live && c.unread > 0) {
           api.core.markRead(c.id);
         }
-        if (key == 'alerts' && value == 'off') c.put('beforeMute', c['alerts']);
+        if (key == 'alerts' && value == null) c.remove('alertsUntil');
         c.put(
           key,
           key == 'alerts' && value == null ? c.remove('beforeMute') : value,
@@ -160,13 +208,14 @@ class _ChatsViewState extends State<ChatsView> {
     FocusScope.of(context).unfocus();
     HapticFeedback.mediumImpact();
     final pinned = c['pinned'] == true,
-        muted = c['alerts'] == 'off',
+        muted = c.alertMode == 'off',
         unread = c.unread > 0 || c['manualUnread'] == true,
         archived = c['archived'] == true;
     final options = [
       (LucideIcons.messageCircle, unread ? 'chatRead' : 'chatUnread', 'read'),
       (LucideIcons.pushPin, pinned ? 'msgUnpin' : 'msgPin', 'pin'),
       (LucideIcons.quietMoon, muted ? 'chatUnmute' : 'chatMute', 'mute'),
+      (_star, 'favorite', 'favorite'),
       (LucideIcons.selected, 'msgSelect', 'select'),
       (
         LucideIcons.archiveBox,
@@ -217,7 +266,9 @@ class _ChatsViewState extends State<ChatsView> {
                             for (final (icon, label, key) in options)
                               RMenuAction(
                                 icon: icon,
-                                label: t(label),
+                                label: key == 'favorite'
+                                    ? (c['favorite'] == true ? tr('Scoate din favorite','Remove favorite') : tr('Adaugă la favorite','Add favorite'))
+                                    : t(label),
                                 danger: key == 'delete',
                                 onTap: () => Navigator.pop(ctx, key),
                               ),
@@ -242,11 +293,17 @@ class _ChatsViewState extends State<ChatsView> {
       case 'pin':
         await _apply([c], 'pinned', pinned ? null : true);
       case 'mute':
-        await _apply([c], 'alerts', muted ? null : 'off');
+        if (muted) {
+          await _apply([c], 'alerts', null);
+        } else {
+          await mute(c);
+        }
+      case 'favorite':
+        await _apply([c], 'favorite', c['favorite'] == true ? null : true);
       case 'select':
         _select(c);
       case 'archive':
-        await _apply([c], 'archived', archived ? null : true);
+        await archive([c]);
       case 'delete':
         _delete([c]);
     }
@@ -267,7 +324,7 @@ class _ChatsViewState extends State<ChatsView> {
         RIconBtn(
           icon: LucideIcons.archiveBox,
           label: t(_archive ? 'restoreChat' : 'chatArchive'),
-          onTap: () => _apply(chosen, 'archived', _archive ? null : true),
+          onTap: () => archive(chosen),
         ),
         RIconBtn(
           icon: LucideIcons.bin,
@@ -287,14 +344,21 @@ class _ChatsViewState extends State<ChatsView> {
     listenable: Listenable.merge([_state, locale]),
     builder: (context, _) {
       final s = _state;
-      final q = _search.text.toLowerCase();
+      final q = _search.text.trim().toLowerCase();
+      final filters = {
+        'all': t('callsAll'), 'unread': tr('Necitite','Unread'),
+        'groups': tr('Grupuri','Groups'), 'favorites': tr('Favorite','Favorites'),
+        'photo': tr('Fotografii','Photos'), 'video': t('galleryVideo'),
+        'file': tr('Documente','Documents'), 'voice': tr('Mesaje vocale','Voice messages'),
+        'links': tr('Linkuri','Links'),
+      };
       final list = [
         for (final pinned in [true, false])
           for (final c in s.chats)
             if (!c.vaultHidden &&
                 (c['pinned'] == true) == pinned &&
                 (c['archived'] == true) == _archive &&
-                c.name.toLowerCase().contains(q))
+                const {'all','groups','unread','favorites'}.contains(filter) && matches(c) && c.name.toLowerCase().contains(q))
               c,
       ];
       final requests = [
@@ -302,7 +366,7 @@ class _ChatsViewState extends State<ChatsView> {
           if (s.contact(id) case final c?
               when !s.hidesChat(id) &&
                   c.request == 'in' &&
-                  c.name.toLowerCase().contains(q))
+                  const {'all','groups','unread','favorites'}.contains(filter) && matches(c) && c.name.toLowerCase().contains(q))
             c,
       ];
       final profile = s.profile;
@@ -389,13 +453,32 @@ class _ChatsViewState extends State<ChatsView> {
                           onTap: () => setState(() => _searching = true),
                         ),
                       ),
-                      RIconBtn(
-                        icon: LucideIcons.qrCode,
-                        label: t('addContact'),
-                        onTap: _add,
-                      ),
+
                     ],
                   ),
+                if (_searching) ...[
+                  PopupMenuButton<String>(
+                    onSelected: (v) => setState(() => filter = v),
+                    itemBuilder: (_) => [
+                      for (final entry in filters.entries)
+                        CheckedPopupMenuItem(value: entry.key, checked: filter == entry.key, child: Text(entry.value)),
+                    ],
+                    child: RListRow(children: [
+                      Expanded(child: RListName(filters[filter]!)),
+                      Lucide(_down, size: 18, color: context.rc.text2),
+                    ]),
+                  ),
+                  if (_live && api.core.dbOrNull != null)
+                    ChatHistorySearch(query: q, state: s, filter: filter, open: widget.onOpenChat),
+                ],
+                if (undo.isNotEmpty && !_archive && !_searching && _selection.isEmpty)
+                  RBtn(text: tr('Anulează arhivarea','Undo archive'), kind: RBtnKind.ghost,
+                    onTap: () {
+                      undoTimer?.cancel();
+                      final chats = undo.where((c) => !c.vaultHidden && c['archived'] == true).toList();
+                      setState(() => undo = []);
+                      js.fire(_apply(chats, 'archived', null));
+                    }),
                 if (!_archive && _selection.isEmpty && q.isEmpty && queued > 0)
                   RListRow(
                     onTap: () => showGeneralDialog<void>(
@@ -435,9 +518,10 @@ class _ChatsViewState extends State<ChatsView> {
                     padding: const EdgeInsets.only(top: 14),
                     child: RBlock(
                       children: [
-                        RSection('${t('requests')} · ${requests.length}'),
-                        const SizedBox(height: 1),
-                        for (final c in requests)
+                        RListRow(onTap: () => setState(() => expandedRequests = !expandedRequests),
+                          children: [Expanded(child: RListName(t('requests'))), RBadge('${requests.length}'),
+                            Lucide(expandedRequests ? _up : _down, size: 18, color: context.rc.text2)]),
+                        if (expandedRequests) for (final c in requests)
                           RListRow(
                             children: [
                               Avatar(name: c.name, photo: c.avatar),
@@ -547,17 +631,7 @@ class _ChatsViewState extends State<ChatsView> {
     RipploState s,
     Iterable<Chat> chats,
   ) sync* {
-    var first = true;
     for (final chat in chats) {
-      if (!first) {
-        yield Divider(
-          indent: 48 + kListRowGap,
-          color: context.rc.divider,
-          height: .5,
-          thickness: .5,
-        );
-      }
-      first = false;
       yield _row(context, s, chat);
     }
   }
@@ -565,8 +639,23 @@ class _ChatsViewState extends State<ChatsView> {
   Widget _row(BuildContext context, RipploState s, Chat c) {
     final contact = s.contact(c.id);
     final kind = c.lastKind;
-    final prev = c['draft'] is String
-        ? [Text('${t("draftLabel")} · ${c["draft"]}')]
+    final last = s.msgs(c.id)?.reversed.where((m) =>
+        m.ts == c.lastTs && !m.unsent && m['reaction'] == null).firstOrNull;
+    final privacy = s.settings['hidePreviews'] == true;
+    final typing = s.typing[c.id];
+    final active = typing is List && typing.isNotEmpty ? typing.first : null;
+    final activity = s.settings['hideActivity'] == true ? null
+        : s.call?.peer == c.id || (_live && api.core.groupCalls.group == c.id)
+        ? tr('Apel în desfășurare', 'Call in progress')
+        : active == null ? null : switch(s.data['activity/${c.id}/$active']) {
+          'voice' => tr('Înregistrează audio…','Recording audio…'),
+          'file' => tr('Trimite un fișier…','Sending a file…'),
+          _ => t('typing'),
+        };
+    final preview = privacy ? null : activity != null
+        ? [Text(activity, style: TextStyle(color: context.rc.actionText))]
+        : c['draft'] is String
+        ? [Text('${t("draftLabel")} · ${c["draft"]}', style: TextStyle(color: context.rc.warn))]
         : kind == 'file'
         ? [Text(t('documentLabel'))]
         : kind == 'voice'
@@ -576,6 +665,21 @@ class _ChatsViewState extends State<ChatsView> {
         : c.lastText.isEmpty
         ? null
         : [Text(c.lastText)];
+    final prev = preview == null ? null : <Widget>[
+      if (activity == null && c['draft'] == null && last != null) ...[
+        if (last.from == 'me' && !last.externalCopy)
+          GestureDetector(
+            onTap: last.waiting && _live && !last.attachmentMissing
+              ? () => js.fire(api.core.retry(last.id)) : null,
+            child: MessageReceipt(state: ReceiptState.forMessage(last),
+              color: last.status == 'failed' ? context.rc.danger :
+                last['readByPeer'] == true ? context.rc.actionText : context.rc.text2),
+          )
+        else if (c.type == 'group' && last.from != 'system')
+          Text('${s.contact(last.from)?.name ?? t("unknownPerson")} · '),
+      ],
+      ...preview,
+    ];
     final selected = _selection.contains(c.id);
     return GestureDetector(
       key: ValueKey(c.id),
@@ -604,16 +708,22 @@ class _ChatsViewState extends State<ChatsView> {
             if (selected)
               Lucide(LucideIcons.selected, color: context.rc.actionText)
             else
-              Avatar(
-                name: c.name,
-                photo: c.type == 'group' ? c.groupPhoto : contact?.avatar,
-                group: c.type == 'group',
+              GestureDetector(
+                onTap: _selection.isEmpty && c.type != 'group' && widget.onOpenProfile != null
+                  ? () => widget.onOpenProfile!(c.id) : null,
+                child: Avatar(name: c.name, size: 50,
+                  photo: c.type == 'group' ? c.groupPhoto : contact?.avatar,
+                  group: c.type == 'group'),
               ),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  RListName(c.name),
+                  Row(children: [
+                    Expanded(child: RListName(c.name)),
+                    if (c['pinned'] == true) Lucide(LucideIcons.pushPin, size: 14, color: context.rc.text2),
+                    if (c['favorite'] == true) Lucide(_star, size: 14, color: context.rc.actionText),
+                  ]),
                   const SizedBox(height: 2),
                   if (prev != null) RListPrev(children: prev),
                 ],
@@ -633,7 +743,7 @@ class _ChatsViewState extends State<ChatsView> {
                       color: context.rc.action,
                     ),
                   )
-                else if (c['alerts'] == 'off')
+                else if (c.alertMode == 'off')
                   Lucide(
                     LucideIcons.quietMoon,
                     size: 16,

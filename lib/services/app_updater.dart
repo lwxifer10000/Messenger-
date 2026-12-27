@@ -290,6 +290,16 @@ class Updater {
         download = apk;
         hash = sha;
       }
+      final release = releases.where((r) => r['tag_name'] == tag).firstOrNull;
+      final assets = release?['assets'];
+      final size = assets is List ? assets.whereType<Map>()
+          .where((a) => a['browser_download_url'] == download).firstOrNull?['size'] : null;
+      final notes = '${release?['body'] ?? ''}'
+          .replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '')
+          .split('APK SHA-256').first.trim();
+      u['downloadSize'] = size is int && size > 0 ? size : 0;
+      u['notes'] = notes.length > 700 ? '${notes.substring(0, 700)}…' : notes;
+      u['verified'] = false;
       u.latest = tag?.replaceFirst(RegExp(r'^v'), '');
       u.url = tag == null ? null : '$projectUrl/releases/tag/$tag';
       u.apkUrl = download;
@@ -346,16 +356,21 @@ class Updater {
     }
     u.installing = true;
     u.error = null;
+    u['verified'] = false;
     u.progress = 0;
     final off = mesh.on(
       'updateProgress',
-      (d) => u.progress = d['progress'] as num?,
+      (d) {
+        u.progress = d['progress'] as num?;
+        if (u.progress == 1) u['verified'] = true;
+      },
     );
     try {
       await mesh.installUpdate(url!, sha!, prompt);
     } catch (e) {
       final m = e is MeshError ? e.message : '$e';
       u.error = switch (m) {
+        'wifi_required' => locale.value == 'ro' ? 'Conectează-te la Wi-Fi pentru descărcare.' : 'Connect to Wi-Fi to download.',
         'install_permission' => t('err_install_permission'),
         'invalid_update' ||
         'hash mismatch' ||
@@ -449,12 +464,17 @@ class Updater {
       },
     );
     if (native) {
-      bool? last;
+      bool? last, previousWifi;
       void watch() {
         final on = state.settings.autoUpdate;
-        if (on == last) return;
+        final wifi = state.settings['updateWifiOnly'] == true;
+        if (on == last && wifi == previousWifi) return;
         last = on;
-        js.fire(mesh.setAutoUpdate(on));
+        previousWifi = wifi;
+        final bridge = mesh;
+        js.fire(bridge is MeshBridge
+            ? bridge.setUpdatePolicy(on, wifi)
+            : bridge.setAutoUpdate(on));
       }
 
       _settingsWatch = watch;

@@ -307,6 +307,7 @@ class MainActivity : FlutterFragmentActivity() {
         current = WeakReference(this)
         showOverLock(intent)
         super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

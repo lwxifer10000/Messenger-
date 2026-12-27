@@ -185,8 +185,10 @@ internal object UpdateEngine {
         try {
             ReleaseSource.validate(url)
             if (sha == null || !sha.matches(SHA256)) throw IllegalArgumentException("invalid_update")
-            download(url, apk, sha, progress)
+            requireNetwork(ctx)
+            download(ctx, url, apk, sha, progress)
             verifyCerts(ctx, apk, url!!)
+            progress?.on(1.0)
             if (call == null && RipploMeshPlugin.foreground) throw Exception("foreground")
             install(ctx, apk, call)
         } finally {
@@ -222,7 +224,16 @@ internal object UpdateEngine {
         throw Exception("download failed")
     }
 
-    private fun download(url: String?, out: File, sha: String?, progress: Progress?) {
+    private fun requireNetwork(ctx: Context) {
+        if (!ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("wifiOnly", false)) return
+        val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
+        if (cm?.getNetworkCapabilities(cm.activeNetwork)
+                ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) != true) {
+            throw Exception("wifi_required")
+        }
+    }
+
+    private fun download(ctx: Context, url: String?, out: File, sha: String?, progress: Progress?) {
         val c = openApk(requireNotNull(url))
         try {
             val total = c.contentLengthLong
@@ -235,12 +246,13 @@ internal object UpdateEngine {
                     val buf = ByteArray(65536)
                     var n: Int
                     while (input.read(buf).also { n = it } > 0) {
+                        requireNetwork(ctx)
                         md.update(buf, 0, n)
                         os.write(buf, 0, n)
                         got += n
                         if (got > MAX_APK) throw Exception("too large")
                         if (total > 0 && progress != null) {
-                            val pct = (got * 100 / total).toInt()
+                            val pct = (got * 100 / total).toInt().coerceAtMost(99)
                             if (pct != lastPct) {
                                 lastPct = pct
                                 progress.on(pct / 100.0)

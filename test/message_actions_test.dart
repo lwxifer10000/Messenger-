@@ -548,6 +548,7 @@ void main() {
       await menu('msgPin');
       expect(chat['pinned'], true);
       await menu('chatMute');
+      await tap('8 h');
       expect(chat['alerts'], 'off');
       await menu('chatUnmute');
       expect(chat['alerts'], 'mentions');

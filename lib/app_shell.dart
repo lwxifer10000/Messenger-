@@ -322,6 +322,7 @@ Widget _view(RipploApp a, String location, Key key) {
             : null,
         onOpenSettings: () => router.push('/settings'),
         onOpenChat: router.chat,
+        onOpenProfile: router.contact,
       );
   }
 }

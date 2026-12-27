@@ -42,6 +42,7 @@ class UiState extends ChangeNotifier {
   static const Duration toastDuration = Duration(milliseconds: 3000);
 
   AddRequest? _add;
+  ({String chat, String message})? searchTarget;
   String? _newChat;
   ConfirmRequest? _confirm;
   ShareRequest? _share;
@@ -87,6 +88,7 @@ class UiState extends ChangeNotifier {
   void reset() {
     _timer?.cancel();
     _add = null;
+    searchTarget = null;
     _newChat = null;
     _confirm = null;
     _share = null;

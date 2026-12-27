@@ -127,6 +127,12 @@ extension type Chat(ObsMap m) implements ObsMap {
   String get type => m['type'] as String? ?? 'direct';
   String get name => m['name'] as String? ?? '';
   set name(String v) => m['name'] = v;
+  Object? get alertMode {
+    final until = m['alertsUntil'];
+    if (m['alerts'] == 'off' && until is int &&
+        until <= DateTime.now().millisecondsSinceEpoch) return m['beforeMute'];
+    return m['alerts'];
+  }
   String get lastText => m['lastText'] as String? ?? '';
   set lastText(String v) => m['lastText'] = v;
   String? get lastKind => m['lastKind'] as String?;

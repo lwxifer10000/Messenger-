@@ -377,8 +377,8 @@ void main() {
     // The title Moderator has the same spelling in both languages.
     expect(en['role_moderator'], 'Moderator');
     expect(ro['role_moderator'], 'Moderator');
-    expect(en.length, 967 + 1 + newKeys.length);
-    expect(ro.length, 969 + 1 + newKeys.length);
+    expect(en.length, 985 + 1 + newKeys.length);
+    expect(ro.length, 987 + 1 + newKeys.length);
     for (final k in newKeys) {
       expect(en[k], isNotEmpty, reason: k);
       expect(ro[k], isNotEmpty, reason: k);

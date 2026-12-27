@@ -2265,7 +2265,10 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
 
     private fun setAutoUpdate(call: Call) {
         val on = call.getBoolean("enabled", true)
-        context.getSharedPreferences(UpdateEngine.PREFS, Context.MODE_PRIVATE).edit { putBoolean("auto", on) }
+        context.getSharedPreferences(UpdateEngine.PREFS, Context.MODE_PRIVATE).edit {
+            putBoolean("auto", on)
+            putBoolean("wifiOnly", call.getBoolean("wifiOnly", false))
+        }
         if (on) UpdateJobService.schedule(context) else UpdateJobService.cancel(context)
         call.resolve()
     }
