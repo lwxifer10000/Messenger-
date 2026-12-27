@@ -1,0 +1,87 @@
+name: Publish signed Messenger Stable 0.66.187
+on:
+  push:
+    branches: ['distribution/stable-187']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'lwxifer10000/Messenger-' && github.event.created && github.event.head_commit.message == 'Publish verified Messenger Stable v0.66.187 ARM64'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_REPO: lwxifer10000/Messenger-
+      SOURCE: c9c7c9d85e250c8e56a578723006fcacbce33732
+      APK: Messenger-v0.66.187-arm64-v8a.apk
+      DIGEST: 09ad2b8b1920030f2f35d1c0da583663053a891b1b63d7be7313cf8f8d407195
+      CERT: f6d714cb0b52c2a824499845d665474109b6acb271736b3e58ee4e62e6d82cf5
+    steps:
+      - name: Require exact green source revision and download verified build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for run in 52189041732 52189041768; do
+            test "$(gh api "repos/$GH_REPO/actions/runs/$run" --jq '.head_sha + ":" + .conclusion')" = "$SOURCE:success"
+          done
+          gh api "repos/$GH_REPO/actions/artifacts/18008815721/zip" > build.zip
+          echo "8473e372b669e27bdb797affc63eabd37e3e1e7618979e4fc4122a91cd698de2  build.zip" | sha256sum -c -
+          unzip -p build.zip app-full-release.apk > unsigned.apk
+          echo "0a1f06a15808346022868054f977cc74dd5d9f4239a9eb89db99c4b1883d531e  unsigned.apk" | sha256sum -c -
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/distribution/stable-187.b64?ref=$GITHUB_SHA" > signed-data
+      - name: Restore offline-signed APK and verify its digest and Android signing certificate
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64,json,os,zlib
+          from pathlib import Path
+          parts=json.loads(zlib.decompress(base64.b64decode(Path('signed-data').read_bytes(),validate=True)))
+          with open('unsigned.apk','rb') as src, open(os.environ['APK'],'xb') as out:
+              for header,offset,length in parts:
+                  out.write(base64.b64decode(header,validate=True))
+                  src.seek(offset)
+                  out.write(src.read(length))
+          PY
+          echo "$DIGEST  $APK" > SHA256SUMS-0.66.187.txt
+          sha256sum -c SHA256SUMS-0.66.187.txt
+          export PATH="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1):$PATH"
+          apksigner verify --verbose --print-certs "$APK" > signer.txt
+          grep -Fx 'Number of signers: 1' signer.txt
+          grep -F "certificate SHA-256 digest: $CERT" signer.txt
+          zipalign -c -P 16 4 "$APK"
+          aapt2 dump badging "$APK" > info
+          grep -F "package: name='org.meshchat.messenger.stable' versionCode='6787' versionName='0.66.187'" info
+          grep -Fx "native-code: 'arm64-v8a'" info
+          if grep -q 'application-debuggable' info; then exit 1; fi
+          cat > notes.md <<'END'
+          <!-- messenger-abi -->
+          **Android 12 sau mai nou · ARM64 · 0.66.187 (6787)**
+
+          Actualizare peste Messenger Stable 0.66.185 și 0.66.186 cu aceeași semnătură. Păstrează aplicația instalată. Versiunea 0.66.181 are alt pachet.
+
+          - Conversații cu favorite, căutare după text, dată și atașamente, arhivare cu anulare și opțiuni pentru previzualizări.
+          - Apeluri grupate, detalii, selecție multiplă, apeluri de grup cu pauză de până la 2 minute și înregistrări locale criptate cu acord unanim.
+          - Actualizări din Setări cu noutăți, dimensiunea APK-ului și opțiunea de descărcare numai prin Wi-Fi.
+          - Fără Iroh sau STUN public. Apelurile online folosesc TURN.
+
+          Verificările automate nu includ un test pe două telefoane fizice.
+
+          END
+          printf 'APK SHA-256: `%s`\n\nCertificat SHA-256: `%s`\n\nSursă: %s\n' "$DIGEST" "$CERT" "$SOURCE" >> notes.md
+      - name: Publish stable release and compare public download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v0.66.187
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = v0.66.185
+          gh release create "$tag" "$APK" SHA256SUMS-0.66.187.txt --target "$SOURCE" --title "Messenger Stable 0.66.187 · Android ARM64" --notes-file notes.md --latest
+          mkdir public-check
+          gh release download "$tag" --dir public-check --pattern "$APK"
+          cmp "$APK" "public-check/$APK"
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = "$tag"
