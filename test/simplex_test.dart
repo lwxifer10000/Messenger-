@@ -1871,7 +1871,24 @@ void main() {
         await waitFor(
           () => a.state.neighbors.isEmpty && b.state.neighbors.isEmpty,
         );
-        final remote = (await two.contacts()).first;
+        // Background peer refresh can already own the native contact query.
+        // Wait just for that read, before timing any handover or delivery.
+        Future<SxContact> remoteContact() async {
+          final elapsed = Stopwatch()..start();
+          while (true) {
+            try {
+              return (await two.contacts()).first;
+            } on StateError catch (error) {
+              if (error.message != 'SimpleX maintenance pending' ||
+                  elapsed.elapsedMilliseconds >= 3000) {
+                rethrow;
+              }
+              await Future<void>.delayed(const Duration(milliseconds: 50));
+            }
+          }
+        }
+
+        final remote = await remoteContact();
         expect(await two.subscription(remote.id, remote.connection), isTrue);
         final delays = <int>[];
         for (var i = 0; i < 20; i++) {
