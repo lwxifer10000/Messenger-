@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 60
     env:
       TZ: Europe/Warsaw
+      MESSENGER_SMP: ${{ startsWith(github.ref_name, 'build/messenger-smp-') }}
       GRADLE_OPTS: -Dorg.gradle.parallel=true
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -77,10 +78,13 @@ jobs:
           GROOVY
           bash tool/verify_android.sh --check-tools
           flutter pub get --enforce-lockfile
+      - name: Prepare pinned SimpleX library for opt-in integration builds
+        if: steps.previous.outputs.reused != 'true' && env.MESSENGER_SMP == 'true'
+        run: bash tool/simplex/smp.sh
       - name: Compile full Release for ARM64 without signing credentials
         if: steps.previous.outputs.reused != 'true'
         run: |
-          time flutter build apk --release --flavor full --target-platform android-arm64 --no-pub
+          time flutter build apk --release --flavor full --target-platform android-arm64 --no-pub --dart-define=MESSENGER_SMP="$MESSENGER_SMP"
           apk=build/app/outputs/flutter-apk/app-full-release.apk
           test -s "$apk"
           manifest=build/app/intermediates/packaged_manifests/fullRelease/processFullReleaseManifestForPackage/AndroidManifest.xml
@@ -94,6 +98,13 @@ jobs:
         run: |
           apk=build/app/outputs/flutter-apk/app-full-release.apk
           unzip -tq "$apk"
+          python3 - "$apk" <<'PYCODE'
+          import os, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              bundled = 'lib/arm64-v8a/libsimplex.so' in apk.namelist()
+              if bundled != (os.environ['MESSENGER_SMP'] == 'true'):
+                  sys.exit('Unexpected SimpleX packaging')
+          PYCODE
           sha256sum "$apk" >> "$GITHUB_STEP_SUMMARY"
       - name: Retain unsigned ARM64 candidate for separate signing
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

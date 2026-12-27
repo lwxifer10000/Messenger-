@@ -50,7 +50,10 @@ android {
         jniLibs {
             // Load aligned libraries from the APK without a second extracted copy.
             useLegacyPackaging = false
-            excludes += ["**/libsimplex.so", "**/libtor.so", "**/libgojni.so", "**/libnostr_sdk_ffi.so", "**/libjnidispatch.so"]
+            if (System.getenv("MESSENGER_SMP") != "true") {
+                excludes += ["**/libsimplex.so"]
+            }
+            excludes += ["**/libtor.so", "**/libgojni.so", "**/libnostr_sdk_ffi.so", "**/libjnidispatch.so"]
             // Exclude other ABIs from transitive AARs before merging and
             // stripping. The selected 64-bit ABIs are filtered by ndk above.
             excludes += ['**/mips/*.so', '**/mips64/*.so', '**/armeabi/*.so', '**/armeabi-v7a/*.so', '**/x86/*.so']
