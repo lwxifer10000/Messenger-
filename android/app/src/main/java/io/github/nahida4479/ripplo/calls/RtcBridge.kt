@@ -98,7 +98,8 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }
                 val engine = factory()
                 val config = DirectIce.configuration(policy)
-                val next = Session(token, policy, pipe, probe, group)
+                val incremental = !probe && !group && pipe == null && call.argument<Boolean>("incremental") == true
+                val next = Session(token, policy, pipe, probe, group, incremental)
                 sessions[token] = next
                 next.start(engine, config, call.argument("offer"))
                 reply.success(true)
@@ -110,6 +111,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
                     current.remote(SessionDescription.Type.ANSWER, requireNotNull(call.argument("sdp")))
                     reply.success(true)
                 }
+                "iceFinal" -> reply.success(current.supplement(call.argument<String>("sdp")))
                 "send" -> current.submit(requireNotNull(call.argument("data")), reply)
                 "close" -> { current.close(); reply.success(true) }
                 else -> reply.notImplemented()
@@ -128,13 +130,18 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     // WebRTC callbacks can arrive on the signaling thread. Serialize lifecycle
     // and channel access on the UI looper and ignore obsolete callbacks.
-    private inner class Session(val token: String, val policy: IcePolicy, val pipe: FilePipe?, val probe: Boolean, val group: Boolean) :
+    private inner class Session(val token: String, val policy: IcePolicy, val pipe: FilePipe?, val probe: Boolean, val group: Boolean, val incremental: Boolean) :
         PeerConnection.Observer, DataChannel.Observer {
         private var pc: PeerConnection? = null
         private var dc: DataChannel? = null
         private val video = RtcVideoSlot()
         // The group envelope includes a per-request recording token.
         private val frameLimit = if (group) 61000 else 60030
+        private var firstLocal: String? = null
+        private var firstRemote: String? = null
+        private var pendingRemote: String? = null
+        private var remoteReady = false
+        private var supplemented = false
         private var described = false
         private val localIce = LocalIce()
         private var localSet = false
@@ -186,7 +193,27 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
 
         fun remote(type: SessionDescription.Type, sdp: String) {
             require(sdp.length in 1..8192)
-            pc!!.setRemoteDescription(Description(remote = type), SessionDescription(type, DirectIce.description(sdp, policy, false, true)))
+            val filtered = DirectIce.description(sdp, policy, false, true)
+            firstRemote = filtered
+            pc!!.setRemoteDescription(Description(remote = type), SessionDescription(type, filtered))
+        }
+
+        fun supplement(sdp: String?): Boolean {
+            if (!incremental || supplemented || opened || sdp == null || sdp.length !in 1..8192) return false
+            val safe = runCatching { DirectIce.description(sdp, policy, false, true) }.getOrNull() ?: return false
+            if (!remoteReady) {
+                pendingRemote = safe
+                return true
+            }
+            val base = firstRemote ?: return false
+            val mid = base.lineSequence().firstOrNull { it.startsWith("a=mid:") }?.substringAfter(':') ?: return false
+            val additions = StagedIce.additions(base, safe)
+            if (additions.isEmpty()) return false
+            supplemented = true
+            for (line in additions) {
+                runCatching { pc?.addIceCandidate(IceCandidate(mid, 0, line.removePrefix("a="))) }
+            }
+            return true
         }
 
         private inner class Description(val remote: SessionDescription.Type? = null) : SdpObserver {
@@ -194,10 +221,16 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
                 pc!!.setLocalDescription(Description(), sdp)
             }
             override fun onSetSuccess() = post {
+                if (remote != null) {
+                    remoteReady = true
+                    pendingRemote?.let { supplement(it) }
+                    pendingRemote = null
+                }
                 if (remote == SessionDescription.Type.OFFER) {
                     pc!!.createAnswer(Description(), MediaConstraints())
                 } else if (remote == null) {
                     localSet = true
+                    if (incremental) schedulePublication()
                     if (pc!!.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE) gathered()
                     later(policy.gatheringBudgetMs()) { publish(deadline = true) }
                 }
@@ -223,7 +256,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         // Only one pending callback per gathering round. Keep the deadline
         // as a separate fallback if the last usable candidate arrives late.
         private fun schedulePublication() {
-            if (described || publishPending) return
+            if (publishPending || (described && (!incremental || firstLocal == null))) return
             publishPending = true
             later(120) {
                 publishPending = false
@@ -232,24 +265,34 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
 
         private fun publish(deadline: Boolean = false) {
-            if (described || !localSet) return
+            if (!localSet || opened || (described && (firstLocal == null || (!complete && !deadline)))) return
             val raw = pc?.localDescription?.description
             if (raw == null) {
-                if (deadline) abort("sdp")
+                if (deadline && !described) abort("sdp")
                 return
             }
             val direct = try {
                 localIce.description(raw, policy, false)
             } catch (_: NoIceAddress) {
-                if (deadline) abort(when {
+                if (deadline && !described) abort(when {
                     policy.relayOnly -> "turn"
                     policy.stun && stunError -> "stun"
                     else -> "gather"
                 })
                 return
             } catch (_: IllegalArgumentException) {
-                abort("sdp")
+                if (!described) abort("sdp")
                 return
+            }
+            if (described) {
+                val first = firstLocal ?: return
+                firstLocal = null
+                if (StagedIce.additions(first, direct).isNotEmpty()) emit("iceFinal", direct)
+                return
+            }
+            if (!complete && !deadline) {
+                if (!incremental || !StagedIce.usable(direct, policy)) return
+                firstLocal = direct
             }
             described = true
             emit("description", direct)
@@ -324,13 +367,13 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         override fun onSignalingChange(state: PeerConnection.SignalingState) {}
         override fun onIceConnectionReceivingChange(receiving: Boolean) {}
         override fun onIceCandidate(candidate: IceCandidate) = post {
-            if (!described) {
+            if (!described || firstLocal != null) {
                 localIce.add(candidate.sdpMLineIndex, candidate.sdpMid, candidate.sdp)
-                if (complete) schedulePublication()
+                if (complete || incremental) schedulePublication()
             }
         }
         override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) = post {
-            if (!described) candidates.forEach { localIce.remove(it.sdpMLineIndex, it.sdpMid, it.sdp) }
+            if (!described || firstLocal != null) candidates.forEach { localIce.remove(it.sdpMLineIndex, it.sdpMid, it.sdp) }
         }
         override fun onIceCandidateError(event: IceCandidateErrorEvent) = post {
             if (!described && event.url?.startsWith("stun:", true) == true) stunError = true

@@ -7,6 +7,7 @@ plugins {
 def ripploKeystore = System.getenv('RIPPLO_KEYSTORE_FILE')
 def ripploDev = System.getenv('RIPPLO_DEV_BUILD') == 'true'
 
+def irohTest = System.getenv('MESSENGER_IROH_TEST') == 'true'
 def withTor = System.getenv('MESSENGER_SMP') == 'true'
 android {
     if (withTor) {
@@ -34,7 +35,10 @@ android {
     defaultConfig {
         applicationId "org.meshchat.messenger"
         manifestPlaceholders += [appLabel: "Messenger"]
-        if (ripploDev) {
+        if (irohTest) {
+            applicationIdSuffix ".iroh3.dev"
+            manifestPlaceholders.appLabel = "Messenger Test 3"
+        } else if (ripploDev) {
             applicationIdSuffix ".dev"
             manifestPlaceholders += [appLabel: "Messenger Dev"]
         }
@@ -58,7 +62,8 @@ android {
         }
         jniLibs {
             // Load aligned libraries from the APK without a second extracted copy.
-            useLegacyPackaging = false
+            // Test APK trades a smaller download for native extraction on install.
+            useLegacyPackaging = irohTest
             if (System.getenv("MESSENGER_SMP") != "true") {
                 excludes += ["**/libsimplex.so", "**/libtor.so"]
             }

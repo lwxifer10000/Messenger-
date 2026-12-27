@@ -259,7 +259,7 @@ void main() {
         scene: sc,
         theme: Brightness.dark,
       );
-      await tester.tap(find.text('Radar'));
+      await tester.tap(find.byKey(const ValueKey('people.radar')));
       await tester.pumpAndSettle();
       expect(find.text(t('btCalibrate')), findsNothing);
       await tester.tap(find.text(t('friendDistance', {'distance': '10 m'})));
@@ -481,7 +481,7 @@ void main() {
         scene: sc,
         theme: Brightness.dark,
       );
-      await tester.tap(find.text('Radar'));
+      await tester.tap(find.byKey(const ValueKey('people.radar')));
       await tester.pumpAndSettle();
       expect(find.textContaining('-59 dBm'), findsOneWidget);
       expect(tester.widget<FriendDial>(find.byType(FriendDial)).pins, isEmpty);
@@ -491,7 +491,7 @@ void main() {
       expect(dial.radar, isTrue);
       expect(dial.magnetic, isTrue);
       expect(dial.proximity, 10);
-      await tester.tap(find.text(t('friendList')));
+      await tester.tap(find.byKey(const ValueKey('people.back')));
       await tester.pumpAndSettle();
       final count = calls.length;
       await tester.pump(const Duration(seconds: 10));
@@ -546,7 +546,7 @@ void main() {
           scene: sc,
           theme: Brightness.dark,
         );
-        await tester.tap(find.text('Radar'));
+        await tester.tap(find.byKey(const ValueKey('people.radar')));
         await tester.pumpAndSettle();
         await tester.tap(
           find.text(t('friendDistance', {'distance': '10 m'})).last,
@@ -593,7 +593,7 @@ void main() {
         scene: sc,
         theme: Brightness.dark,
       );
-      await tester.tap(find.text('Radar'));
+      await tester.tap(find.byKey(const ValueKey('people.radar')));
       await tester.pumpAndSettle();
       await tester.tap(find.text(t('friendDistance', {'distance': '10 m'})));
       await tester.pumpAndSettle();
@@ -661,7 +661,7 @@ void main() {
         scene: sc,
         theme: Brightness.dark,
       );
-      await tester.tap(find.text('Radar'));
+      await tester.tap(find.byKey(const ValueKey('people.radar')));
       await tester.pumpAndSettle();
       await tester.tap(find.text(t('friendDistance', {'distance': '10 m'})));
       await tester.pumpAndSettle();

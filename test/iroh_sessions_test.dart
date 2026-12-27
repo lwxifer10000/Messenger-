@@ -1,9 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ripplo/core/messenger_core.dart' show MobileFallback;
 
 import 'core_msgs_test.dart' show waitFor;
 import 'simplex_test.dart' show Mailbox, pair, path;
 
 void main() {
+  test('only quiet event-driven background sessions extend their sweep', () {
+    expect(MobileFallback.idleSweep(2000, 7, busy: false), 8000);
+    expect(MobileFallback.idleSweep(2000, 8, busy: false), 16000);
+    expect(MobileFallback.idleSweep(2000, 8, busy: true), 8000);
+    expect(MobileFallback.idleSweep(3000, 8, busy: false), 16000);
+  });
   test('Iroh needs both verified peers and closes on handover', () async {
     final x = Mailbox(), y = Mailbox();
     x.other = y;

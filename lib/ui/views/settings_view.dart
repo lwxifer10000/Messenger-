@@ -107,7 +107,10 @@ Color _stageColor(RipploColors c, String? s) => switch (s) {
 };
 
 enum _Panel {
-  calls('setCalls', LucideIcons.phone),
+  monitor('monitorTitle', LucideIcons.pulse),
+  advanced('setConnection', LucideIcons.channelSliders),
+  files('privatePhotos', LucideIcons.folder),
+  location('atlasDetails', LucideIcons.foldedMap),
   alerts('setAlerts', LucideIcons.bell),
   profile('profile', LucideIcons.pencil),
   privacy('security', LucideIcons.shieldCheck),
@@ -118,7 +121,7 @@ enum _Panel {
   power('power_title', LucideIcons.batteryCharging),
   backup('setBackup', LucideIcons.historyClock),
   atlas('atlasDetails', LucideIcons.foldedMap),
-  about('setAbout', LucideIcons.download),
+  about('setAbout', LucideIcons.info),
   developer('developer', LucideIcons.channelSliders);
 
   const _Panel(this.title, this.icon);
@@ -168,6 +171,55 @@ class SettingsView extends StatefulWidget {
 }
 
 class _SettingsViewState extends State<SettingsView> {
+  String _tr(String ro, String en) => locale.value == 'ro' ? ro : en;
+
+  String _title(_Panel panel) => switch (panel) {
+    _Panel.privacy => _tr('Securitate și confidențialitate', 'Security and privacy'),
+    _Panel.chats => _tr('Conversații', 'Chats'),
+    _Panel.network => _tr('Conectivitate', 'Connectivity'),
+    _Panel.advanced => _tr('Avansat', 'Advanced'),
+    _Panel.backup => _tr('Backup și restaurare', 'Backup and restore'),
+    _Panel.location => _tr('Locație', 'Location'),
+    _Panel.files => _tr('Protecția fișierelor', 'File protection'),
+    _Panel.about => _tr('Despre aplicație', 'About the app'),
+    _ => t(panel.title),
+  };
+
+  String _mode(SecurityProfile profile) => switch (profile) {
+    SecurityProfile.performance => _tr('Performanță', 'Performance'),
+    SecurityProfile.balanced => _tr('Echilibrat', 'Balanced'),
+    SecurityProfile.maximum => _tr('Confidențialitate maximă', 'Maximum privacy'),
+  };
+
+  final _trail = <_Panel>[];
+  bool _shield = false;
+  bool _shieldBusy = false;
+  bool _changingProfile = false;
+
+  Future<void> _screen([bool? value]) async {
+    final platform = _mesh;
+    if (platform is! bridge.MeshBridge || !_android || _shieldBusy) return;
+    _shieldBusy = true;
+    try {
+      final result = await platform.screenShield(value);
+      if (mounted) setState(() => _shield = result);
+    } catch (_) {
+      if (mounted && value != null) toast(t('saveFailed'));
+    } finally {
+      _shieldBusy = false;
+    }
+  }
+
+  Future<void> _channel(String id) async {
+    final platform = _mesh;
+    if (platform is! bridge.MeshBridge) return;
+    try {
+      await platform.notificationOptions(id);
+    } catch (_) {
+      if (mounted) toast(t('diagUnavailable'));
+    }
+  }
+
   String? _draft;
   final _draftCtl = TextEditingController();
   Timer? _logTimer;
@@ -195,6 +247,7 @@ class _SettingsViewState extends State<SettingsView> {
   @override
   void initState() {
     super.initState();
+    unawaited(_screen());
     _offStage = _mesh.on('devStage', (e) {
       if (!mounted) return;
       final at = e['at'];
@@ -775,6 +828,17 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         ]),
         const SizedBox(height: 12),
+        RCard(pad: true, children: [
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(_tr('Dimensiunea minimă a textului', 'Minimum text size'), style: rs(context, RipploText.titleMedium)),
+            const SizedBox(height: 12),
+            _choices<int>(
+              const [(100, '100%'), (110, '110%'), (120, '120%'), (140, '140%')],
+              th.textPercent, th.setTextPercent, 66,
+            ),
+          ]),
+        ]),
+        const SizedBox(height: 12),
         section('accent', LucideIcons.pencil, [
           RSwatches(
             children: [
@@ -1255,11 +1319,15 @@ class _SettingsViewState extends State<SettingsView> {
                           ? relay.reconnect
                           : null,
                     ),
+              meshPeers: [
+                for (final peer in _state.people)
+                  if (!_state.hidesChat(peer.id)) (peer.name, peer.hops),
+              ],
               links: [
                 for (final n in _state.neighbors)
                   (
                     name: _nodeName(n),
-                    medium: n.lora ? 'LoRa' : _linkLabel(n),
+                    medium: n.lora ? 'LoRa' : _diagnosticLinks(n),
                     speed: n.kbps > 0 ? _kbps(n) : '',
                     latency: n.rttMs,
                     radio: n.lora,
@@ -1534,35 +1602,66 @@ class _SettingsViewState extends State<SettingsView> {
     );
   }
 
-  Widget _network(RipploState s) => RCard(
-    children: [
-      REntry(LucideIcons.wifi, t('peerTitle'), subtitle: RHint(t('peerOrder'))),
-      if (s.ready &&
-          identical(s, api.state) &&
-          api.core.torGateway != null &&
-          api.core.mobile.supported)
-        _toggle(
-          'Tor · SimpleX',
-          t('torHint'),
-          s.settings.maximum,
-          (on) async {
-            if (api.core.profileBusy) {
-              toast(t('privacyBusy'));
-              return;
-            }
-            try {
-              await api.core.changeSecurityProfile(
-                on ? SecurityProfile.maximum : SecurityProfile.balanced,
-              );
-            } catch (_) {
-              if (mounted) toast(t('privacyBusy'));
-            }
-          },
-          leading: RIconFrame(LucideIcons.shieldCheck),
+  Future<void> _chooseProfile(SecurityProfile next) async {
+    if (_changingProfile || !identical(_state, api.state) ||
+        (_state.settings.profile == next && !api.core.profileIncomplete)) {
+      return;
+    }
+    if (api.core.profileBusy) {
+      toast(t('privacyBusy'));
+      return;
+    }
+    setState(() => _changingProfile = true);
+    try {
+      await api.core.changeSecurityProfile(next);
+    } catch (_) {
+      if (mounted) toast(t('saveFailed'));
+    } finally {
+      if (mounted) setState(() => _changingProfile = false);
+    }
+  }
+
+  List<Widget> _monitor(RipploState s) {
+    final live = s.ready && identical(s, api.state) && api.core.mobile.supported;
+    return [
+      if (live) ...[
+        SectionHead(_tr('Profil de securitate', 'Security profile')),
+        RCard(
+          children: [
+            for (final m in SecurityProfile.values)
+              REntry(
+                switch (m) {
+                  SecurityProfile.performance => LucideIcons.pulse,
+                  SecurityProfile.balanced => LucideIcons.shieldCheck,
+                  SecurityProfile.maximum => LucideIcons.torLayers,
+                },
+                _mode(m),
+                subtitle: RHint(switch (m) {
+                  SecurityProfile.performance => _tr('Prioritate pentru rapiditate', 'Prioritize responsiveness'),
+                  SecurityProfile.balanced => _tr('Conexiuni directe și SimpleX', 'Direct connections and SimpleX'),
+                  SecurityProfile.maximum => _tr('SimpleX prin Tor. Fără Iroh. Apeluri doar prin TURN securizat.', 'SimpleX over Tor. Iroh off. Calls require secure TURN.'),
+                }),
+                trailing: m == s.settings.profile && !api.core.profileIncomplete
+                    ? Lucide(LucideIcons.check, size: 21, color: context.rc.ok)
+                    : null,
+                onTap: _changingProfile ? null : () => _chooseProfile(m),
+              ),
+          ],
         ),
-      _settingsLink(LucideIcons.pulse, 'diagnose', _diagnostics),
-    ],
-  );
+        if (api.core.profileIncomplete)
+          RCard(children: [_hintRow(_tr('Profil incomplet. Selectează din nou profilul.', 'Incomplete profile. Select a profile again.'))]),
+      ],
+      SectionHead(t('setDetails')),
+      _security(s),
+      RCard(children: [
+        if (live && s.settings.maximum)
+          REntry(LucideIcons.torLayers, 'Tor · SimpleX',
+            subtitle: RHint(t(api.core.mobile.torReady ? 'mobileReady' : 'monitorPaused'))),
+        _settingsLink(LucideIcons.pulse, 'diagnose', _diagnostics),
+      ]),
+    ];
+  }
+
   Widget _powerCard() {
     final c = context.rc;
     return RCard(
@@ -1628,6 +1727,7 @@ class _SettingsViewState extends State<SettingsView> {
     if (_state.settings.maximum &&
         const {
           'privateAlerts',
+          'buzzAlerts',
           'readReceipts',
           'autoAttachments',
           'expandedChat',
@@ -1711,48 +1811,14 @@ class _SettingsViewState extends State<SettingsView> {
     );
   }
 
-  List<Widget> _chats(RipploState s) => [
+  List<Widget> _files(RipploState s) => [
     RCard(
       children: [
-        _toggle(
-          t('readReceipts'),
-          t('readReceiptsHint'),
-          s.settings.readReceipts,
-          (on) => _saveOption('readReceipts', on),
-          leading: const RIconFrame(LucideIcons.checkCheck),
-        ),
-      ],
-    ),
-    RCard(
-      children: [
-        RRow(
-          children: [
-            const RIconFrame(LucideIcons.lock),
-            _twoLine(context, t('privatePhotos'), t('privatePhotosHint')),
-          ],
-        ),
-        _privacyOption(
-          s,
-          'fullGallery',
-          LucideIcons.picture,
-          s.settings.fullGallery,
-        ),
-        _toggle(
-          t('autoAttachments'),
-          t('autoAttachmentsHint'),
-          s.settings.autoAttachments,
+        REntry(LucideIcons.lock, t('privatePhotos'), subtitle: RHint(t('privatePhotosHint'))),
+        _privacyOption(s, 'fullGallery', LucideIcons.picture, s.settings.fullGallery),
+        _toggle(t('autoAttachments'), t('autoAttachmentsHint'), s.settings.autoAttachments,
           (on) => _saveOption('autoAttachments', on),
-          leading: const RIconFrame(LucideIcons.download),
-        ),
-        _privacyOption(s, 'askVideo', LucideIcons.play, s.settings.askVideo),
-        if (!s.settings.askVideo)
-          _toggle(
-            t('autoVideoPreview'),
-            t('autoVideoHint'),
-            s.settings.autoVideoPreview,
-            (on) => _saveOption('autoVideoPreview', on),
-            leading: const RIconFrame(LucideIcons.play),
-          ),
+          leading: const RIconFrame(LucideIcons.download)),
       ],
     ),
   ];
@@ -1860,6 +1926,10 @@ class _SettingsViewState extends State<SettingsView> {
   Widget _about() {
     return RCard(
       children: [
+        REntry(LucideIcons.shieldCheck, t('integrity'),
+          subtitle: RHint(t(switch (_state.integrity.status) {
+            'ok' => 'integrityOk', 'mismatch' => 'integrityBad', _ => 'integrityUnknown',
+          })), onTap: () => _visit(_Panel.monitor)),
         RRow(
           onTap: _aboutTap,
           children: [
@@ -2151,12 +2221,15 @@ class _SettingsViewState extends State<SettingsView> {
   bool _autoSaving = false;
   int _radioRevision = 0;
 
-  void _visit(_Panel? panel) {
+  void _back() => _visit(_trail.isEmpty ? null : _trail.removeLast(), returning: true);
+
+  void _visit(_Panel? panel, {bool returning = false}) {
     if (_panel == panel) return;
     FocusScope.of(context).unfocus();
     _devTimer?.cancel();
     _devTaps = 0;
     setState(() {
+      if (!returning && _panel != null) _trail.add(_panel!);
       _panel = panel;
       _draft = null;
       _draftCtl.clear();
@@ -2208,87 +2281,6 @@ class _SettingsViewState extends State<SettingsView> {
     }
   }
 
-  Widget _shortcut(_Panel panel, String hint) {
-    final c = context.rc;
-    final ink = SettingsStyle.tint(context, panel.icon);
-    return Pressable(
-      key: ValueKey('settings.${panel.name}'),
-      radius: 18,
-      onTap: () => _visit(panel),
-      builder: (context, pressed) => AnimatedScale(
-        duration: motion(context, kMotion),
-        scale: pressed ? .97 : 1,
-        child: AnimatedContainer(
-          duration: motion(context, kMotion),
-          curve: kMotionCurve,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Color.alphaBlend(
-                  ink.withValues(alpha: pressed ? .2 : .1),
-                  c.surface,
-                ),
-                c.surface,
-              ],
-            ),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: ink.withValues(alpha: pressed ? .55 : .18),
-            ),
-          ),
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  RIconFrame(panel.icon, color: ink),
-                  const Spacer(),
-                  Lucide(LucideIcons.chevronRight, size: 17, color: c.text2),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                t(panel.title),
-                style: rs(
-                  context,
-                  RipploText.rowLabel,
-                ).copyWith(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 3),
-              Text(hint, style: rs(context, RipploText.rowHint, c.text2)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _personal() => LayoutBuilder(
-    builder: (context, bounds) {
-      if (bounds.maxWidth < MediaQuery.textScalerOf(context).scale(308)) {
-        return RCard(
-          children: [
-            _menuItem(_Panel.privacy, t('setPrivacyHint'), first: true),
-            _menuItem(_Panel.appearance, t('setLookHint')),
-          ],
-        );
-      }
-      return IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(child: _shortcut(_Panel.privacy, t('setPrivacyHint'))),
-            const SizedBox(width: 10),
-            Expanded(child: _shortcut(_Panel.appearance, t('setLookHint'))),
-          ],
-        ),
-      );
-    },
-  );
-
   Widget _account(RipploState s) {
     final c = context.rc;
     final p = s.profile;
@@ -2322,7 +2314,7 @@ class _SettingsViewState extends State<SettingsView> {
                       Stack(
                         clipBehavior: Clip.none,
                         children: [
-                          Avatar(name: p?.name, photo: p?.avatar, size: 56),
+                          Avatar(name: p?.name, photo: p?.avatar, size: 50),
                           Positioned(
                             bottom: -2,
                             right: -2,
@@ -2360,7 +2352,7 @@ class _SettingsViewState extends State<SettingsView> {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              t('setEditHint'),
+                              _tr('Profil și identitate', 'Profile and identity'),
                               style: rs(context, RipploText.rowHint, c.text2),
                             ),
                           ],
@@ -2409,7 +2401,7 @@ class _SettingsViewState extends State<SettingsView> {
             const SizedBox(width: kRowGap),
             Expanded(
               child: Container(
-                constraints: const BoxConstraints(minHeight: 62),
+                constraints: const BoxConstraints(minHeight: 56),
                 decoration: first
                     ? null
                     : BoxDecoration(
@@ -2417,7 +2409,7 @@ class _SettingsViewState extends State<SettingsView> {
                           top: BorderSide(color: c.divider, width: .6),
                         ),
                       ),
-                padding: const EdgeInsets.symmetric(vertical: 10),
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Row(
                   children: [
                     Expanded(
@@ -2426,7 +2418,7 @@ class _SettingsViewState extends State<SettingsView> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            t(panel.title),
+                            _title(panel),
                             style: rs(context, RipploText.rowLabel),
                           ),
                           const SizedBox(height: 2),
@@ -2484,140 +2476,134 @@ class _SettingsViewState extends State<SettingsView> {
         ],
       ),
       _account(s),
-      const SizedBox(height: 8),
-      _personal(),
-      SectionHead(t('setCommunication')),
-      RCard(
-        children: [
-          _menuItem(_Panel.chats, t('setChatsHint'), first: true),
-          _menuItem(_Panel.calls, t('relayOnly')),
-          _menuItem(_Panel.alerts, t('alertMenuHint')),
-        ],
-      ),
-      SectionHead(t('setConnection')),
-      RCard(
-        children: [
-          _menuItem(_Panel.network, t('setNetworkHint'), first: true),
-          if (_loraShown) _menuItem(_Panel.radio, t('setRadioHint')),
-        ],
-      ),
-      SectionHead(t('setSystem')),
-      RCard(
-        children: [
-          _menuItem(_Panel.backup, t('setBackupHint'), first: true),
-          _menuItem(_Panel.atlas, t('atlasAreaHint')),
-          if (_android && _mesh.isNative)
-            _menuItem(_Panel.power, t(_power.titleKey)),
-          _menuItem(
-            _Panel.about,
-            update ? t('setNew') : 'Messenger ${s.update.current}'.trim(),
-            highlight: update,
-          ),
-          if (s.settings.dev) _menuItem(_Panel.developer, t('setDevHint')),
-        ],
-      ),
+      const SizedBox(height: 12),
+      RCard(children: [
+        _menuItem(_Panel.privacy, _mode(s.settings.profile), first: true,
+          highlight: s.insecureStorage || s.devCrypto || s.integrity.status == 'mismatch'),
+        _menuItem(_Panel.chats, _tr('Media, fișiere și locație', 'Media, files and location')),
+        _menuItem(_Panel.alerts, _tr('Mesaje, apeluri și Buzz', 'Messages, calls and Buzz')),
+        _menuItem(_Panel.appearance, _tr('Temă, text și limbă', 'Theme, text and language')),
+      ]),
+      RCard(children: [
+        _menuItem(_Panel.network, _tr('Rețele, radio și baterie', 'Networks, radio and battery'), first: true),
+        _menuItem(_Panel.backup, t('setBackupHint')),
+        _menuItem(_Panel.about, update ? t('setNew') : 'Messenger ${s.update.current}'.trim(), highlight: update),
+      ]),
     ];
   }
 
+  Widget _monitorLink(RipploState s) => _menuItem(
+      _Panel.monitor, _tr('Profil, criptare și diagnostic', 'Profile, encryption and diagnostics'),
+      first: true, highlight: s.insecureStorage || s.devCrypto || s.integrity.status == 'mismatch');
+
   List<Widget> _detail(_Panel panel, RipploState s) => switch (panel) {
-    _Panel.profile => [_profile(s)],
+    _Panel.profile => [
+      _profile(s),
+      RCard(children: [
+        REntry(LucideIcons.qrCode, t('myCode'), opens: true,
+          onTap: widget.onMyCode ?? () => ui.add = const AddRequest()),
+        if (s.profile != null)
+          REntry(LucideIcons.keyRound, _tr('Identitate digitală', 'Digital identity'),
+            subtitle: RHint(s.profile!.ripploId)),
+      ]),
+    ],
     _Panel.appearance => [_appearance()],
+    _Panel.monitor => _monitor(s),
     _Panel.privacy => [
+      RCard(children: [_monitorLink(s)]),
       if (_mesh.isNative) ...[
         SectionHead(t('setDevice')),
-        RCard(
-          children: [
-            _toggle(
-              t('appLock'),
-              t('appLockHint'),
-              s.settings.appLock,
-              (v) => widget.onSetAppLock?.call(v),
-              leading: const AppIcon(size: kIconFrameSize),
-            ),
-            if (s.settings.appLock)
-              _privacyOption(
-                s,
-                'lockNow',
-                LucideIcons.lock,
-                s.settings.lockNow,
-              ),
-          ],
-        ),
+        RCard(children: [
+          _toggle(t('appLock'), t('appLockHint'), s.settings.appLock,
+            (v) => widget.onSetAppLock?.call(v), leading: const AppIcon(size: kIconFrameSize)),
+          if (s.settings.appLock)
+            _privacyOption(s, 'lockNow', LucideIcons.lock, s.settings.lockNow),
+          if (_android && _mesh is bridge.MeshBridge)
+            _toggle(_tr('Blochează capturile de ecran', 'Block screenshots'),
+              _tr('Protejează fereastra Messenger. Blocarea aplicației și recuperarea rămân protejate.', 'Protect the Messenger window. App lock and recovery stay protected.'),
+              _shield || s.settings.appLock, (on) {
+                if (s.settings.appLock) {
+                  toast(t('appLockHint'));
+                } else {
+                  unawaited(_screen(on));
+                }
+              }, leading: const RIconFrame(LucideIcons.shieldCheck)),
+        ]),
       ],
-      SectionHead(t('setDetails')),
-      _security(s),
+      SectionHead(t('setCommunication')),
+      RCard(children: [
+        _toggle(t('readReceipts'), t('readReceiptsHint'), s.settings.readReceipts,
+          (on) => _saveOption('readReceipts', on), leading: const RIconFrame(LucideIcons.checkCheck)),
+        _privacyOption(s, 'relayOnly', LucideIcons.phone, s.settings.relayOnly),
+        _menuItem(_Panel.files, _tr('Galerie și descărcări', 'Gallery and downloads')),
+      ]),
     ],
     _Panel.alerts => [
-      RCard(
-        children: [
-          _privacyOption(
-            s,
-            'privateAlerts',
-            LucideIcons.bell,
-            s.settings.privateAlerts,
-          ),
-          if (_android && _mesh.isNative) ...[
-            _toggle('Buzz', t('buzzHint'), s.settings.buzzAlerts, (on) async {
-              if (s.settings.maximum) {
-                toast(t('monitorLocked'));
-                return;
-              }
-              await _saveOption('buzzAlerts', on);
-            }, leading: const RIconFrame(LucideIcons.bell)),
-          ],
-        ],
-      ),
+      if (_android && _mesh is bridge.MeshBridge)
+        RCard(children: [
+          REntry(LucideIcons.messageCircle, _tr('Mesaje', 'Messages'), opens: true, onTap: () => _channel('messages')),
+          REntry(LucideIcons.phone, t('setCalls'), opens: true, onTap: () => _channel('calls')),
+        ]),
+      RCard(children: [
+        _privacyOption(s, 'privateAlerts', LucideIcons.bell, s.settings.privateAlerts),
+        if (_android && _mesh.isNative)
+          _toggle('Buzz', t('buzzHint'), s.settings.buzzAlerts,
+            (on) => _saveOption('buzzAlerts', on), leading: const RIconFrame(LucideIcons.bell)),
+      ]),
     ],
-    _Panel.calls => [
-      RCard(
-        children: [
-          _privacyOption(
-            s,
-            'relayOnly',
-            LucideIcons.phone,
-            s.settings.relayOnly,
-          ),
-        ],
-      ),
+    _Panel.chats => [
+      RCard(children: [
+        _privacyOption(s, 'askVideo', LucideIcons.play, s.settings.askVideo),
+        if (!s.settings.askVideo)
+          _toggle(t('autoVideoPreview'), t('autoVideoHint'), s.settings.autoVideoPreview,
+            (on) => _saveOption('autoVideoPreview', on), leading: const RIconFrame(LucideIcons.play)),
+      ]),
+      RCard(children: [
+        _menuItem(_Panel.files, _tr('Galerie și descărcări', 'Gallery and downloads'), first: true),
+        _menuItem(_Panel.location, t('atlasDetails')),
+      ]),
     ],
-    _Panel.chats => _chats(s),
+    _Panel.files => _files(s),
+    _Panel.location => [RCard(children: [_menuItem(_Panel.atlas, t('atlasAreaHint'), first: true)])],
     _Panel.network => [
-      _network(s),
-      SectionHead(t('setLocal')),
-      RCard(
-        children: [
-          _privacyOption(
-            s,
-            'nearbyOff',
-            LucideIcons.wifi,
-            s.settings.nearbyOff,
-          ),
-          if (!s.settings.nearbyOff)
-            _privacyOption(
-              s,
-              'directMesh',
-              LucideIcons.radioTower,
-              s.settings.directMesh,
-            ),
-        ],
-      ),
+      RCard(children: [
+        REntry(LucideIcons.wifi, _tr('Gestionare automată', 'Automatic routing'),
+          subtitle: RHint(_tr('Messenger alege dintre conexiunile permise pentru fiecare contact.', 'Messenger selects an allowed route for each contact.'))),
+        if (_android && _mesh.isNative) _menuItem(_Panel.power, t(_power.titleKey)),
+      ]),
+      SectionHead('Wi-Fi · Bluetooth'),
+      RCard(children: [
+        _privacyOption(s, 'nearbyOff', LucideIcons.wifi, s.settings.nearbyOff),
+        if (!s.settings.nearbyOff)
+          _privacyOption(s, 'directMesh', LucideIcons.radioTower, s.settings.directMesh),
+      ]),
+      RCard(children: [
+        _menuItem(_Panel.advanced,
+          _loraShown ? 'LoRa · Tor · P2P' : 'Tor · P2P', first: true),
+      ]),
+    ],
+    _Panel.advanced => [
+      RCard(children: [
+        _monitorLink(s),
+        if (_loraShown) _menuItem(_Panel.radio, t('setRadioHint')),
+      ]),
+      RCard(children: [
+        REntry(LucideIcons.wifi, t('peerTitle'),
+          subtitle: RHint(_tr('Pentru configurare manuală, deschide profilul unui contact verificat.', 'For manual setup, open a verified contact’s profile.'))),
+      ]),
     ],
     _Panel.radio => [_loraCard()],
     _Panel.power => [_powerCard()],
     _Panel.atlas => [const AtlasSettings()],
     _Panel.backup => [
-      BackupCard(
-        mesh: widget.mesh,
-        backupMeta: widget.backupMeta,
-        onRestored: widget.onRestored,
-        showTitle: false,
-      ),
+      BackupCard(mesh: widget.mesh, backupMeta: widget.backupMeta, onRestored: widget.onRestored, showTitle: false),
     ],
     _Panel.about => [
       SectionHead(t('updates')),
       _updates(s),
       SectionHead(t('about')),
       _about(),
+      if (s.settings.dev) RCard(children: [_menuItem(_Panel.developer, t('setDevHint'), first: true)]),
     ],
     _Panel.developer => [if (s.settings.dev) _developer(s)],
   };
@@ -2643,12 +2629,12 @@ class _SettingsViewState extends State<SettingsView> {
                     key: const ValueKey('settings.back'),
                     icon: LucideIcons.chevronLeft,
                     label: t('back'),
-                    onTap: () => _visit(null),
+                    onTap: _back,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      t(panel.title),
+                      _title(panel),
                       style: rs(
                         context,
                         RipploText.titleLarge,
@@ -2662,7 +2648,7 @@ class _SettingsViewState extends State<SettingsView> {
       return PopScope(
         canPop: home,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && !home && !covered && !ui.hasSheet) _visit(null);
+          if (!didPop && !home && !covered && !ui.hasSheet) _back();
         },
         child: SettingsStyle(
           child: GestureDetector(
@@ -2670,7 +2656,7 @@ class _SettingsViewState extends State<SettingsView> {
                 ? null
                 : (d) {
                     if (!ui.hasSheet && (d.primaryVelocity ?? 0) > 400) {
-                      _visit(null);
+                      _back();
                     }
                   },
             child: TweenAnimationBuilder<double>(
@@ -2838,4 +2824,36 @@ Future<String?> _pickHex(BuildContext context, String current) {
       ),
     ),
   );
+}
+
+const Map<String, String> _medium = {
+  'ble': 'BLE',
+  'lan': 'LAN',
+  'wifi_direct': 'Wi-Fi Direct',
+  'wifi-direct': 'Wi-Fi Direct',
+  'wifidirect': 'Wi-Fi Direct',
+  'aware': 'Wi-Fi Aware',
+  'wifi-aware': 'Wi-Fi Aware',
+  'multipeer': 'Multipeer',
+  'l2cap': 'BLE',
+  'lora': 'LoRa',
+};
+
+String _mediumName(Object? m) => _medium['$m'.toLowerCase()] ?? '$m';
+
+String _linkName(Object? l) =>
+    isCodedLink(l) ? 'BLE Coded' : _mediumName(l is Map ? l['medium'] : null);
+
+String _diagnosticLinks(Neighbor n) {
+  final links = n['links'];
+  final active = links is List && links.isNotEmpty
+      ? links.map(_linkName).toSet()
+      : {_linkLabel(n)};
+  final seen = n['seen'];
+  return [
+    ...active,
+    if (seen is List)
+      for (final name in seen.map(_mediumName).toSet().difference(active))
+        '$name (${t('nearby')})',
+  ].join(' · ');
 }

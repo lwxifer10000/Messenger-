@@ -45,9 +45,23 @@ class MobileFallback {
       !m.attachmentMissing;
   // Keep the normal sweep for new sends and pending uploads. A verified
   // upload waiting for its next proof need not poll the contact list at 2s.
+  // Only extend the safety sweep for healthy, event-driven sessions.
+  // Pending receipts and uploads keep their original deadlines.
+  static int idleSweep(int tick, int quiet, {required bool busy}) {
+    if (busy || quiet < 8) return 4 * tick;
+    return max(4 * tick, min(16000, 8 * tick));
+  }
+
+  int _idleSweeps = 0;
+  bool get _pendingTraffic =>
+      _hasWork || _receipts.isNotEmpty || _invites.isNotEmpty ||
+      _core.state.call != null || _core.groupCalls.busy ||
+      _core.documents.busy || _core.xftp._active.isNotEmpty ||
+      _core._quic.isNotEmpty || _profile == SecurityProfile.performance;
+
   int _nextBackground(int time) {
     final tick = _core.tm('smpBackground');
-    var wait = 4 * tick;
+    var wait = idleSweep(tick, _idleSweeps, busy: _pendingTraffic);
     for (final entry in _receipts.entries) {
       final receipt = entry.value;
       if (receipt.working) return tick;
@@ -2130,6 +2144,7 @@ class MobileFallback {
     final background = event['background'];
     if (background is! bool || background == _background || _closed) return;
     _background = background;
+    _idleSweeps = 0;
     if (!background) {
       _resumeInbox();
       for (final binding in _private.values) {
@@ -2548,7 +2563,7 @@ class MobileFallback {
   // The Android default may change directly from Wi-Fi to cellular without
   // an intermediate offline callback. A stored contact is not a live socket.
   void _network() {
-    _nostrDue = _quietPolls = _extraPages = 0;
+    _nostrDue = _quietPolls = _extraPages = _idleSweeps = 0;
     if ((!enabled && !_autoConsent) || _closed) return;
     _onion?.networkChanged();
     for (final window in _briarWindows.values) {
@@ -2819,6 +2834,10 @@ class MobileFallback {
       final changed =
           (_receiver == null && await _drainActivity(engine)) || _notified;
       _notified = false;
+      _idleSweeps = !_background || changed || _receiver == null ||
+              _pendingTraffic || offline || failed || !current()
+          ? 0
+          : min(8, _idleSweeps + 1);
       // Back off only the fallback timer. Native wakeups stay immediate.
       _quietPolls = changed || _receiver != null ? 0 : min(8, _quietPolls + 1);
       if (!current() || offline) return;

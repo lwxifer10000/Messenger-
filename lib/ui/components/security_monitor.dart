@@ -280,6 +280,14 @@ class _Monitor extends StatelessWidget {
               t('peerOrder'),
               ready > 0 ? c.ok : c.text2,
             ),
+            if (smp && !group && core.quicOpen(id))
+              row(
+                LucideIcons.wifi,
+                'Iroh · QUIC',
+                core.quicReady(id) ? t('peerActive') : t('peerWaiting'),
+                t('peerHelp'),
+                core.quicReady(id) ? info : c.text2,
+              ),
             if (smp || viaMqtt > 0)
               row(
                 LucideIcons.shieldCheck,

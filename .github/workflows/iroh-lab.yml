@@ -2,7 +2,7 @@ name: Iroh local transport check
 on:
   workflow_dispatch:
   push:
-    branches: ['lab/messenger-iroh-*', 'lab/messenger-quic-*']
+    branches: ['lab/messenger-iroh-*', 'lab/messenger-quic-*', 'lab/messenger-test-182']
 permissions:
   contents: read
 jobs:
@@ -17,6 +17,7 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.50.1'
+          cache: true
       - name: Test two local endpoints without relay servers
         run: |
           mkdir -p "$RUNNER_TEMP/iroh"

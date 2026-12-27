@@ -5,6 +5,8 @@ on:
     branches:
       - ultra/communications
       - 'build/messenger-*'
+      - 'lab/messenger-test-182'
+      - 'lab/messenger-iroh-verify-182'
 # This workflow cannot sign, tag or distribute a release.
 permissions:
   contents: read

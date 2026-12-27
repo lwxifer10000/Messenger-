@@ -1862,7 +1862,7 @@ void main() {
       );
       final one = await make('a'), two = await make('b');
       if (Platform.environment['TEST_HANDOVER'] == '1') {
-        final (a, b) = await pair(one, two);
+        final (a, b) = await pair(one, two, legacy: false);
         for (final (u, peer) in [(a, b), (b, a)]) {
           await u.core.saveSettings({'readReceipts': true});
           u.mesh.offline = true;
@@ -1871,7 +1871,24 @@ void main() {
         await waitFor(
           () => a.state.neighbors.isEmpty && b.state.neighbors.isEmpty,
         );
-        final remote = (await two.contacts()).first;
+        // Background peer refresh can already own the native contact query.
+        // Wait just for that read, before timing any handover or delivery.
+        Future<SxContact> remoteContact() async {
+          final elapsed = Stopwatch()..start();
+          while (true) {
+            try {
+              return (await two.contacts()).first;
+            } on StateError catch (error) {
+              if (error.message != 'SimpleX maintenance pending' ||
+                  elapsed.elapsedMilliseconds >= 3000) {
+                rethrow;
+              }
+              await Future<void>.delayed(const Duration(milliseconds: 50));
+            }
+          }
+        }
+
+        final remote = await remoteContact();
         expect(await two.subscription(remote.id, remote.connection), isTrue);
         final delays = <int>[];
         for (var i = 0; i < 20; i++) {
@@ -1930,10 +1947,10 @@ void main() {
         return;
       }
       if (Platform.environment['TEST_XFTP_FILE'] == null) {
-        await offline(one, two);
+        await offline(one, two, legacy: false);
         return;
       }
-      final (a, b) = await pair(one, two);
+      final (a, b) = await pair(one, two, legacy: false);
       // Model the Android picker and compare every byte across real XFTP.
       // A JVM bridge runs the actual Kotlin cipher when supplied.
       final cp = Platform.environment['TEST_XFTP_CLASSPATH'];

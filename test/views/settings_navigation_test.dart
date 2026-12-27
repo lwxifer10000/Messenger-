@@ -127,19 +127,21 @@ void main() {
         tester.platformDispatcher.textScaleFactorTestValue = 1.4;
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('settings.advanced')), findsNothing);
-        for (final group in [
-          'setCommunication',
-          'setConnection',
-          'setSystem',
-        ]) {
-          expect(find.text(t(group).toUpperCase()), findsOneWidget);
+        for (final hidden in ['calls','power','radio','atlas','developer','monitor']) {
+          expect(find.byKey(ValueKey('settings.$hidden')), findsNothing);
+        }
+        for (final root in ['profile','privacy','chats','alerts','appearance','network','backup','about']) {
+          expect(find.byKey(ValueKey('settings.$root')), findsOneWidget);
         }
         for (final panel in [
           'profile',
           'privacy',
           'chats',
           'alerts',
-          'calls',
+          'monitor',
+          'advanced',
+          'location',
+          'files',
           'appearance',
           'network',
           'radio',
@@ -165,9 +167,18 @@ void main() {
           if (panel == 'developer') {
             expect(find.text('broadcast'), findsOneWidget);
           }
-          await tester.binding.handlePopRoute();
-          await tester.pumpAndSettle();
-          expect(find.byKey(_back), findsNothing, reason: panel);
+          if (panel == 'privacy') expect(find.text(t('relayOnly')), findsOneWidget);
+          if (panel == 'monitor') expect(find.text(t('diagnose')), findsOneWidget);
+          final depth = switch (panel) {
+            'radio' || 'atlas' => 3,
+            'power' || 'developer' || 'files' || 'monitor' || 'advanced' || 'location' => 2,
+            _ => 1,
+          };
+          for (var level = depth; level > 0; level--) {
+            await tester.binding.handlePopRoute();
+            await tester.pumpAndSettle();
+            expect(find.byKey(_back), level == 1 ? findsNothing : findsOneWidget, reason: panel);
+          }
         }
       },
     );
@@ -178,6 +189,7 @@ void main() {
     await _show(tester, 'en', Brightness.dark);
     await openSettingsPanel(tester, 'appearance');
     await _tap(tester, find.text(t('mode_light')));
+    await _tap(tester, find.text('120%'));
     final accent = kAccents.last;
     await _tap(
       tester,
@@ -187,6 +199,7 @@ void main() {
     final prefs = await Prefs.load();
     final restored = await ThemeController.load(prefs);
     expect(restored.mode, 'light');
+    expect(restored.textPercent, 120);
     expect(restored.accent, accent.toLowerCase());
     expect(prefs.lang, 'ro');
   });
@@ -207,6 +220,7 @@ void main() {
       await _tap(tester, find.byType(RSwitch));
       expect(radio.auto, isTrue);
       expect(tester.widget<RSwitch>(find.byType(RSwitch)).value, isTrue);
+      await _tap(tester, find.byKey(_back));
       await _tap(tester, find.byKey(_back));
       await openSettingsPanel(tester, 'power');
       await _tap(tester, find.text(t('power_saver')));

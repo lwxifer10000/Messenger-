@@ -9,6 +9,8 @@ class _RtcSession {
   bool connected = false, answered = false;
   bool resumable = false, moving = false, retrySetup = false;
   bool posted = false;
+  bool incremental = false;
+  String? pendingIce;
   Timer? retry;
   int revision = 0, generation = -1, setupRequests = 0;
   Stopwatch? lastAttempt, reopened;
@@ -497,6 +499,22 @@ class SimplexCalls {
       return _negotiate(s, offer, msg, regather: regather - 1);
     }
 
+    String? pendingLocal;
+    bool sendable() => current() && !stale() && !s.connected &&
+        s.revision == 0 && _core.state.call?.id == s.id;
+    void finishIce(String extra) {
+      if (!sendable()) return;
+      if (!s.posted) {
+        pendingLocal = extra;
+        return;
+      }
+      fire(_post(s.peer, {
+        'id': s.id, 'k': 'iceFinal', 'sdp': extra,
+      }, needed: sendable));
+    }
+    if (revision == 0 && s.incremental && link is AndroidRtcLink) {
+      link.onFinalIce = finishIce;
+    }
     try {
       final sdp = await link.start(
         options(s.peer)!,
@@ -558,7 +576,15 @@ class SimplexCalls {
           'sdp': sdp,
         }, needed: () => current() && !stale());
         if (posted) {
-          if (current()) s.posted = true;
+          if (current()) {
+            s.posted = true;
+            if (pendingLocal != null) finishIce(pendingLocal!);
+            final pending = s.pendingIce;
+            s.pendingIce = null;
+            if (pending != null && link is AndroidRtcLink) {
+              fire(link.addFinalIce(pending));
+            }
+          }
           return true;
         }
         if (current() && stale() && regather > 0) return await refresh();
@@ -587,6 +613,7 @@ class SimplexCalls {
         ...msg,
         'resume': 1,
         'iceRetry': 1,
+        'incremental': 1,
       }, needed: () => identical(s, _session) && active(peer));
       if (!sent) _diagnose(s, 'signal');
       return sent;
@@ -596,6 +623,7 @@ class SimplexCalls {
         ...msg,
         if (s.resumable) 'resume': 1,
         if (s.retrySetup) 'iceRetry': 1,
+        if (s.incremental) 'incremental': 1,
       });
     }
     return _post(peer, msg);
@@ -633,6 +661,7 @@ class SimplexCalls {
           'offer',
           'accept',
           'answer',
+          'iceFinal',
           'end',
           'decline',
           'resumeRequest',
@@ -684,6 +713,7 @@ class SimplexCalls {
         return;
       }
       _session = _RtcSession(peer, id, false)
+        ..incremental = msg['incremental'] == 1
         ..resumable = msg['resume'] == 1
         ..retrySetup = msg['iceRetry'] == 1;
       await _core.calls.onSignal(peer, msg, viaRelay: true);
@@ -695,6 +725,21 @@ class SimplexCalls {
       return;
     }
     if (s == null || s.peer != peer || s.id != id) return;
+    if (kind == 'iceFinal') {
+      final extra = msg['sdp'];
+      if (s.revision != 0 || s.connected || extra is! String ||
+          !validRtcSdp(extra) || _core.state.call?.id != id) {
+        return;
+      }
+      final current = s.link;
+      if (!s.posted) {
+        // Signals from different lanes can arrive out of order.
+        s.pendingIce ??= extra;
+      } else if (s.incremental && current is AndroidRtcLink) {
+        fire(current.addFinalIce(extra));
+      }
+      return;
+    }
     if (kind == 'resumeRequest' ||
         kind == 'resumeOffer' ||
         kind == 'resumeAnswer') {
@@ -710,6 +755,7 @@ class SimplexCalls {
           !validRtcSdp(msg['sdp'])) {
         return;
       }
+      s.incremental = msg['incremental'] == 1;
       s.resumable = msg['resume'] == 1;
       s.retrySetup = msg['iceRetry'] == 1;
       fire(_negotiate(s, msg['sdp'], {'id': id, 'k': 'answer'}));

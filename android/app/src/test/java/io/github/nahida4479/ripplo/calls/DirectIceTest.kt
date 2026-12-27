@@ -12,6 +12,22 @@ class DirectIceTest {
     private val video = "m=video 9 UDP/TLS/RTP/SAVPF 96\r\n"
     private fun refuses(block: () -> String) = assertTrue(runCatching(block).isFailure)
 
+    @Test fun supplementalIceNeedsTheSameSessionAndUsefulAddresses() {
+        val base = header + file + "a=mid:data\r\na=ice-ufrag:abc\r\na=ice-pwd:secret\r\n" + wifi + "\r\n"
+        val relay = "a=candidate:4 1 udp 30 198.51.100.3 50000 typ relay"
+        val full = base + relay + "\r\n"
+        val policy = IcePolicy(false, server = "turn.test:443", user = "a", password = "b")
+        assertFalse(StagedIce.usable(base, policy))
+        assertTrue(StagedIce.usable(full, policy))
+        assertFalse(StagedIce.usable(base, IcePolicy(false, stun = true)))
+        assertTrue(StagedIce.usable(base, IcePolicy(false)))
+        assertEquals(listOf(relay), StagedIce.additions(base, full))
+        assertTrue(StagedIce.additions(base, base).isEmpty())
+        for (old in listOf("abc", "data", "01:02", "secret")) {
+            assertTrue(StagedIce.additions(base, full.replace(old, "other")).isEmpty())
+        }
+    }
+
     @Test fun numericAddressesOnly() {
         for (ip in listOf("127.0.0.1", "::", "::1", "ff01::1", "fe80::a%wlan0", "224.1.1.1",
             "host.local", "12.33.1.550", "::ffff:7f00:1", "10.0.0.1\n")) {

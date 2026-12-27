@@ -197,6 +197,8 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         "dbCount" to ::dbCount,
         "authAvailable" to ::authAvailable,
         "authenticate" to ::authenticate,
+        "screenShield" to ::screenShield,
+        "notificationOptions" to ::notificationOptions,
         "setSecure" to ::setSecure,
         "secureRecovery" to ::secureRecovery,
         "copyRecovery" to ::copyRecovery,
@@ -236,6 +238,8 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
+        privacy.shield = context.getSharedPreferences("window", Context.MODE_PRIVATE)
+            .getBoolean("shield", false)
         backupExec.execute { synchronized(backupGate) { BackupJobService.sync(context) } }
         live = this
         Shared.onSessionChanged = { tag ->
@@ -391,7 +395,8 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         val c = Call(args, result)
         // Window flags and recovery leases belong to the same UI thread.
         // Reply only after Android has applied the requested protection.
-        if (call.method == "secureRecovery" || call.method == "copyRecovery" ||
+        if (call.method == "screenShield" || call.method == "notificationOptions" ||
+            call.method == "secureRecovery" || call.method == "copyRecovery" ||
             call.method == "copySensitive") {
             Call.post {
                 try { h(c) } catch (_: Exception) {
@@ -1683,6 +1688,45 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             r.put("ok", ok)
             call.resolve(r)
         }
+    }
+
+    private fun screenShield(call: Call) {
+        if (call.getBoolean("write", false)) {
+            val host = activity ?: return call.reject("activity")
+            val enabled = call.getBoolean("enabled", privacy.shield)
+            val previous = privacy.shield
+            privacy.shield = enabled
+            try {
+                updatePrivacy(host)
+                context.getSharedPreferences("window", Context.MODE_PRIVATE).edit {
+                    putBoolean("shield", enabled)
+                }
+            } catch (e: RuntimeException) {
+                privacy.shield = previous
+                updatePrivacy(host)
+                return call.reject("window_protection")
+            }
+        }
+        call.resolve(JSONObject().put("enabled", privacy.shield))
+    }
+
+    private fun notificationOptions(call: Call) {
+        val host = activity ?: return call.reject("activity")
+        val id = when (call.getString("channel")) {
+            "messages" -> Notifier.CH_MESSAGES
+            "calls" -> Notifier.CH_CALLS
+            else -> return call.reject("channel")
+        }
+        val fallback = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        val intent = if (manager?.getNotificationChannel(id) == null) fallback else
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, id)
+        try { host.startActivity(intent) }
+        catch (_: RuntimeException) { host.startActivity(fallback) }
+        call.resolve()
     }
 
     private fun setSecure(call: Call) {

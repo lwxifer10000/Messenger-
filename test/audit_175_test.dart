@@ -143,7 +143,7 @@ void main() {
       theme: Brightness.dark,
       scene: sc,
     );
-    await tester.tap(find.text('Radar'));
+    await tester.tap(find.byKey(const ValueKey('people.radar')));
     await tester.pumpAndSettle();
     expect(calls, contains('radarStart'));
     calls.clear();
@@ -240,7 +240,7 @@ void main() {
       scene: sc,
       theme: Brightness.dark,
     );
-    await tester.tap(find.text(t('chatLive')));
+    await tester.tap(find.byKey(const ValueKey('people.map')));
     await tester.pumpAndSettle();
     await tester.tap(find.text(t('mapMe')));
     await tester.pumpAndSettle();

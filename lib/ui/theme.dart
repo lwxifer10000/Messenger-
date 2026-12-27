@@ -42,10 +42,17 @@ final RegExp _hex6 = RegExp(r'^#[0-9a-fA-F]{6}$');
 class ThemeController extends ChangeNotifier with WidgetsBindingObserver {
   ThemeController({
     this.mode = 'system',
+    this.textPercent = 100,
     this.accent = '#4f9cf9',
     this.gradient = '',
     this.art,
   });
+
+  int textPercent;
+  static const sizes = {100, 110, 120, 140};
+  void setTextPercent(int v) {
+    if (sizes.contains(v)) _set(() => textPercent = v);
+  }
 
   String mode;
   String accent;
@@ -55,9 +62,11 @@ class ThemeController extends ChangeNotifier with WidgetsBindingObserver {
   static Future<ThemeController> load([Prefs? prefs]) async {
     final p = prefs ?? await Prefs.load();
     final m = p.theme['mode'];
+    final size = p.theme['minTextPercent'];
     final a = p.theme['accent'];
     final g = p.theme['gradient'];
     return ThemeController(
+      textPercent: size is int && sizes.contains(size) ? size : 100,
       art: BackdropArt.values
           .where((item) => item.name == p.theme['art'])
           .firstOrNull,
@@ -112,6 +121,7 @@ class ThemeController extends ChangeNotifier with WidgetsBindingObserver {
     f();
     Prefs.saveTheme({
       'mode': mode,
+      if (textPercent != 100) 'minTextPercent': textPercent,
       'accent': accent,
       'gradient': gradient,
       if (art != null) 'art': art!.name,

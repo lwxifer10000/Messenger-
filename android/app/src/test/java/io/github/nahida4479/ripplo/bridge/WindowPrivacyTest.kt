@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WindowPrivacyTest {
+    @Test fun manualShieldSurvivesLockAndRecoveryChanges() {
+        val flags = WindowPrivacy()
+        flags.shield = true
+        flags.lock = true
+        flags.applyRecovery(true) { assertTrue(it) }
+        flags.lock = false
+        flags.applyRecovery(false) { assertTrue(it) }
+        assertTrue(flags.secure)
+        flags.shield = false
+        assertFalse(flags.secure)
+    }
+
     @Test fun overlappingWindowProtectionsAreIndependent() {
         val state = WindowPrivacy()
         assertFalse(state.secure)
