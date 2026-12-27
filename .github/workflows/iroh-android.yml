@@ -46,6 +46,34 @@ jobs:
             ~/.cargo/git/db
             build/iroh_flutter/jniLibs/release/arm64-v8a/libirohdart_ffi.so
           key: iroh-arm64-v1-${{ steps.rust.outputs.toolchain }}-${{ hashFiles('pubspec.lock','android/app/build.gradle','android/build.gradle','android/gradle.properties') }}
+      - name: Validate cached ARM64 output before skipping Cargo
+        if: steps.native.outputs.cache-hit == 'true'
+        run: |
+          so=build/iroh_flutter/jniLibs/release/arm64-v8a/libirohdart_ffi.so
+          if echo "3abbcd62b6dfef6b25b79edfe0002fd389e40717c98d8e38124d317007dc2f8d  $so" | sha256sum -c -; then
+            echo "Reusing verified Iroh 1.7.0 ARM64 binary"
+            mkdir -p "$HOME/.gradle/init.d"
+            cat >"$HOME/.gradle/init.d/verified-iroh.gradle" <<'GROOVY'
+          beforeProject { p ->
+              if (p.path != ':iroh_flutter' || p.gradle.parent != null) return
+              p.tasks.configureEach { t ->
+                  if (t.name == 'cargokitCargoBuildIrohdart_ffiRelease') {
+                      t.onlyIf('native input must be rebuilt') {
+                          def so = new File(p.buildDir, 'jniLibs/release/arm64-v8a/libirohdart_ffi.so')
+                          if (!so.isFile()) return true
+                          def actual = java.security.MessageDigest.getInstance('SHA-256').digest(so.bytes).encodeHex().toString()
+                          if (actual != '3abbcd62b6dfef6b25b79edfe0002fd389e40717c98d8e38124d317007dc2f8d') return true
+                          println('Verified cached native library, skipping Rust build')
+                          return false
+                      }
+                  }
+              }
+          }
+          GROOVY
+          else
+            rm -f "$so"
+            echo 'Cache miss. Rebuilding with Cargo.'
+          fi
       - name: Resolve Android adapter in isolation
         run: |
           # Use the Central mirror before the default endpoint on shared runners.
@@ -77,7 +105,7 @@ jobs:
           flutter analyze --no-pub
       - name: Build ARM64 and verify native integration
         run: |
-          time flutter build apk --release --flavor full --target-platform android-arm64 --no-pub --dart-define=MESSENGER_SMP=true
+          time flutter build apk --release --build-name=0.66.182 --build-number=6782 --flavor full --target-platform android-arm64 --no-pub --dart-define=MESSENGER_SMP=true
           apk=build/app/outputs/flutter-apk/app-full-release.apk
           unzip -tq "$apk"
           unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libirohdart_ffi.so
@@ -88,3 +116,73 @@ jobs:
       - name: Android release unit tests
         working-directory: android
         run: ./gradlew -Ptarget-platform=android-arm64 :app:testFullReleaseUnitTest
+      - name: Sign and verify isolated ARM64 test package
+        if: github.ref_name == 'lab/messenger-test-182'
+        run: bash tool/sign_iroh_test.sh
+      - name: Save signed test candidate
+        if: github.ref_name == 'lab/messenger-test-182'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: messenger-iroh-signed-test
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    runs-on: ubuntu-24.04
+    if: github.ref_name == 'lab/messenger-test-182'
+    timeout-minutes: 33
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Wait for all three suites on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tool/wait_iroh_checks.py
+
+  prerelease:
+    needs: [integration, verify]
+    if: github.repository == 'lwxifer10000/Messenger-' && github.ref == 'refs/heads/lab/messenger-test-182' && github.event.head_commit.message == 'Publish Messenger Iroh 0.66.182 test 1 for ARM64'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: messenger-iroh-signed-test
+          path: dist
+      - name: Publish one experimental prerelease without changing latest
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=iroh-0.66.182-test1
+          apk=Messenger-Iroh-0.66.182-test1-arm64-v8a.apk
+          sha256sum --check SHA256SUMS.txt
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
+          cat > notes.md <<'END'
+          Versiune de test pentru Android 12 sau mai nou, ARM64. Se instalează separat sub numele **Messenger Iroh Test**. Folosiți profiluri și mesaje de test. Semnătura este temporară și nu actualizează versiunea stabilă.
+
+          Asociați două dispozitive, verificați contactele și activați SimpleX pe ambele. Pentru Iroh, porniți sesiunea din profilul contactului pe ambele telefoane în 60 de secunde. Conexiunea directă dezvăluie adresele IP contactului. În profilul maxim Iroh este oprit. În acest APK, SimpleX înlocuiește MQTT. Mesajele pot fi recuperate cât timp sunt păstrate de releu, după ce acesta a acceptat mesajul.
+
+          Include XFTP, Tor fără punți și negociere WebRTC experimentală. Nu a fost verificat pe telefoane fizice. Nu utilizați pentru conversații sensibile. O viitoare versiune de test cu alt certificat poate necesita dezinstalarea acesteia și pierderea datelor de test.
+
+          END
+          printf 'Commit %s\n\n' "$GITHUB_SHA" >> notes.md
+          cat SHA256SUMS.txt CERTIFICATE.txt >> notes.md
+          gh release create "$tag" "$apk" SHA256SUMS.txt CERTIFICATE.txt \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Messenger Iroh 0.66.182 · Test 1 · ARM64" --notes-file notes.md
+          mkdir check
+          gh release download "$tag" --pattern "$apk" --dir check
+          cmp "$apk" "check/$apk"
+          gh release view "$tag" --json isPrerelease,isDraft --jq '.isPrerelease and (.isDraft | not)' | grep -Fx true

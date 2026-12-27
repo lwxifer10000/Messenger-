@@ -24,3 +24,13 @@ Ramurile `build/messenger-smp-*` produc candidați experimentali nesemnați. Com
 5. Nu publica APK-ul de laborator. Verifică inițializarea JNI pentru Signal și Iroh pe Android ARM64. Ambele depind de clasele rustls-platform-verifier-android 0.2.0 incluse în libsignal-android 0.108.5. La schimbarea versiunilor verifică din nou compatibilitatea.
 
 Testul Linux utilizează biblioteca QUIC nativă, două instanțe locale, o cutie poștală simulată și un substitut pentru Signal. Nu probează comportamentul Android în fundal.
+
+## APK experimental 0.66.182 test 1
+
+Identificatorul Android este `org.meshchat.messenger.iroh.dev`. Instalarea este separată de versiunea stabilă și de alte distribuții de dezvoltare. Cheia temporară este creată în runner și distrusă după semnare. O viitoare semnătură diferită impune o instalare separată sau dezinstalarea versiunii de test. Folosește date de test.
+
+- Compresia bibliotecilor native reduce descărcarea, iar Android extrage aceste biblioteci la instalare. Spațiul total ocupat după instalare poate crește.
+- Numai rezultatul ARM64 care corespunde digestului înregistrat și cheii de cache poate evita recompilarea Rust. O schimbare a bibliotecii impune verificarea noului digest. Nu reutiliza automat o sumă primită din cache.
+- Pentru apeluri între clienți compatibili, prima descriere WebRTC este transmisă după obținerea unei adrese utile, urmată la nevoie de completări pentru aceeași sesiune. Testează și o versiune fără această opțiune.
+- Verificările de siguranță ale căsuței pot trece la 16 secunde după opt cicluri liniștite în fundal. Activitatea nativă declanșează sincronizarea. Confirmările, apelurile și transferurile active păstrează programarea normală.
+- Verificările automate includ SimpleX nativ Linux, servere SMP și XFTP exclusiv pe loopback, recuperarea confirmărilor și o sesiune QUIC între două instanțe. Dispozitivele, schimbarea rețelei și integrarea Signal din aceste teste sunt simulate. Nu reprezintă un audit al securității sau al funcționării pe telefon.
