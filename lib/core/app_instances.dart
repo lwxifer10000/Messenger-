@@ -13,6 +13,7 @@ Notifier? notifySink;
 
 final core = Core(
   mesh: mesh,
+  legacyRouteAdapters: false,
   state: state,
   notifier: (n) {
     final sink = notifySink;

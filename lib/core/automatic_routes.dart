@@ -58,8 +58,8 @@ extension AutomaticRoutes on MobileFallback {
     if (nostr != _nostrConsent || bramble != _brambleConsent) {
       _autoSessions.clear();
     }
-    _nostrConsent = nostr;
-    _brambleConsent = bramble;
+    _nostrConsent = _core.legacyRouteAdapters && nostr;
+    _brambleConsent = _core.legacyRouteAdapters && bramble;
     _excludedSlots = exclude;
     _autoSessions.removeWhere((id, _) => !_autoConsent || autoExcluded(id));
     _core.state.touch();
@@ -69,7 +69,8 @@ extension AutomaticRoutes on MobileFallback {
       setTransports(nostr: enable, bramble: enable);
 
   Future<void> setTransports({bool? nostr, bool? bramble}) async {
-    if (_closed ||
+    if (!_core.legacyRouteAdapters ||
+        _closed ||
         _core._suspendTraffic ||
         _autoChanging ||
         _disabling != null) {

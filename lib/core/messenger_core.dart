@@ -414,6 +414,7 @@ abstract class _Base {
     CallCamera? camera,
     this.raw,
     this.mobileFactory,
+    this.legacyRouteAdapters = true,
     this.torGateway,
     this.rtcFactory,
   }) : state = state ?? RipploState(),
@@ -656,6 +657,8 @@ abstract class _Base {
     touchChat(id, text, m.ts);
   }
 
+  // Legacy transport adapters remain injectable for compatibility tests.
+  final bool legacyRouteAdapters;
   final TorGateway? torGateway;
   final Future<SimplexChat> Function()? mobileFactory;
   late MobileFallback mobile;
@@ -3538,6 +3541,7 @@ class Core extends _Base with _Msgs, _Contacts {
     super.camera,
     super.raw,
     super.mobileFactory,
+    super.legacyRouteAdapters,
     super.torGateway,
     super.rtcFactory,
   });
