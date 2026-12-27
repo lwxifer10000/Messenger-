@@ -40,3 +40,5 @@ echo 'Handover'
 TEST_HANDOVER=1 run_case
 echo 'Inbox recovery'
 flutter test --no-pub -j 1 --reporter expanded tool/simplex/inbox_wakeup_test.dart
+echo 'Receipt recovery after restart'
+flutter test --no-pub -j 1 --reporter expanded tool/simplex/receipt_restart_test.dart

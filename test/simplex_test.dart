@@ -1862,7 +1862,7 @@ void main() {
       );
       final one = await make('a'), two = await make('b');
       if (Platform.environment['TEST_HANDOVER'] == '1') {
-        final (a, b) = await pair(one, two);
+        final (a, b) = await pair(one, two, legacy: false);
         for (final (u, peer) in [(a, b), (b, a)]) {
           await u.core.saveSettings({'readReceipts': true});
           u.mesh.offline = true;
@@ -1930,10 +1930,10 @@ void main() {
         return;
       }
       if (Platform.environment['TEST_XFTP_FILE'] == null) {
-        await offline(one, two);
+        await offline(one, two, legacy: false);
         return;
       }
-      final (a, b) = await pair(one, two);
+      final (a, b) = await pair(one, two, legacy: false);
       // Model the Android picker and compare every byte across real XFTP.
       // A JVM bridge runs the actual Kotlin cipher when supplied.
       final cp = Platform.environment['TEST_XFTP_CLASSPATH'];
