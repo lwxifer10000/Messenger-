@@ -36,11 +36,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle*
+            android/gradle.properties
+            android/gradle/wrapper/gradle-wrapper.properties
+            pubspec.lock
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
         if: steps.previous.outputs.reused != 'true'
         with:
           channel: stable
           flutter-version: '3.50.1'
+          cache: true
+          pub-cache-key: "pub-android-3.50.1-${{ hashFiles('pubspec.lock') }}"
       - name: Check toolchain and prepare dependencies
         if: steps.previous.outputs.reused != 'true'
         run: |
@@ -72,7 +80,7 @@ jobs:
       - name: Compile full Release for ARM64 without signing credentials
         if: steps.previous.outputs.reused != 'true'
         run: |
-          flutter build apk --release --flavor full --target-platform android-arm64 --no-pub
+          time flutter build apk --release --flavor full --target-platform android-arm64 --no-pub
           apk=build/app/outputs/flutter-apk/app-full-release.apk
           test -s "$apk"
           manifest=build/app/intermediates/packaged_manifests/fullRelease/processFullReleaseManifestForPackage/AndroidManifest.xml

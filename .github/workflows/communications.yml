@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [0, 1, stress]
+        suite: [0, 1, 2, 3, stress]
     runs-on: ubuntu-24.04
     # Match the Debian 13 userspace that renders the checked-in goldens.
     # This digest identifies the official debian:13-slim image index.
@@ -38,7 +38,7 @@ jobs:
           apt-get install -y --no-install-recommends \
             ca-certificates curl git unzip xz-utils zip libglu1-mesa libgtk-3-0t64 \
             clang llvm lld cmake ninja-build pkg-config build-essential libopus0 fonts-noto-mono \
-            python3-pil file procps util-linux tzdata jq wget debianutils
+            python3-pil zstd file procps util-linux tzdata jq wget debianutils
           clang --version
           llvm-ar --version
           ld.lld --version
@@ -51,6 +51,8 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.50.1'
+          cache: true
+          pub-cache-key: "pub-debian-3.50.1-${{ hashFiles('pubspec.lock') }}"
       - name: Register only the pinned Flutter checkout in the container
         run: |
           test -d "$FLUTTER_ROOT/.git"
@@ -63,7 +65,7 @@ jobs:
         run: flutter analyze --no-pub
       - name: Flutter suite including receipt loss and link warnings
         if: matrix.suite != 'stress'
-        run: flutter test --no-pub -j 2 --reporter expanded --total-shards=2 --shard-index=${{ matrix.suite }}
+        run: time flutter test --no-pub -j 2 --reporter expanded --total-shards=4 --shard-index=${{ matrix.suite }}
       - name: Report pixel differences without replacing references
         if: failure()
         run: |

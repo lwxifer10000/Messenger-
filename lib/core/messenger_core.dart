@@ -1833,7 +1833,8 @@ abstract class _Base {
         }
       }
     }
-    if (!mobile.supported &&
+    if (mesh.isNative &&
+        !mobile.supported &&
         settings is Map &&
         settings.containsKey('securityProfile')) {
       final prefs = state.settings;
