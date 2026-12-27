@@ -203,7 +203,7 @@ void main() {
         theme: Brightness.dark,
       );
       if (radar) {
-        await tester.tap(find.text('Radar'));
+        await tester.tap(find.byKey(const ValueKey('people.radar')));
         await tester.pump();
       }
       await tester.runAsync(() async {

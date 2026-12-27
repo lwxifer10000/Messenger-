@@ -22,6 +22,10 @@ void main() {
       PeopleView(state: RipploState()),
       theme: Brightness.light,
     );
+    await tester.pump(const Duration(seconds: 3));
+    expect(reads(), 0);
+    await tester.tap(find.byKey(const ValueKey('people.radar')));
+    await tester.pump();
     expect(reads(), 1);
     await tester.pump(const Duration(seconds: 3));
     expect(reads(), 2);
@@ -38,6 +42,10 @@ void main() {
     expect(reads(), 3);
     nav.pop();
     await tester.pumpAndSettle();
+    expect(reads(), 4);
+    await tester.tap(find.byKey(const ValueKey('people.back')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 6));
     expect(reads(), 4);
     await tester.pumpWidget(const SizedBox.shrink());
   });

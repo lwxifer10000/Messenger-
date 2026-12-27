@@ -216,7 +216,7 @@ void main() {
           scene: sc,
           theme: Brightness.dark,
         );
-        await tester.tap(find.text('Radar'));
+        await tester.tap(find.byKey(const ValueKey('people.radar')));
         await tester.pumpAndSettle();
         final distance = find.text(t('friendDistance', {'distance': '111 m'}));
         expect(distance, findsOneWidget);
