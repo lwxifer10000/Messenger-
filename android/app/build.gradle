@@ -36,8 +36,8 @@ android {
         applicationId "org.meshchat.messenger"
         manifestPlaceholders += [appLabel: "Messenger"]
         if (irohTest) {
-            applicationIdSuffix ".iroh3.dev"
-            manifestPlaceholders.appLabel = "Messenger Test 3"
+            applicationIdSuffix ".iroh4.dev"
+            manifestPlaceholders.appLabel = "Messenger Test 4"
         } else if (ripploDev) {
             applicationIdSuffix ".dev"
             manifestPlaceholders += [appLabel: "Messenger Dev"]

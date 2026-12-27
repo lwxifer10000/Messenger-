@@ -56,7 +56,7 @@ class _TestLink extends StableMesh {
 
 void main() {
   test(
-    'migration retires profiles without silently loosening alert or receipt settings',
+    'native restart retains maximum, Tor policy and private alerts without SMP',
     () async {
       final raw = MemoryRawStore();
       final mesh = _TestLink(random(32));
@@ -76,8 +76,9 @@ void main() {
       addTearDown(current.close);
       await current.init();
       final settings = await current.db.get('kv', 'settings') as Map;
-      expect(settings.containsKey('securityProfile'), false);
-      expect(settings.containsKey('torOnion'), false);
+      expect(settings['securityProfile'], 'maximum');
+      expect(current.state.settings.maximum, isTrue);
+      expect(settings['torOnion'], isTrue);
       expect(settings['language'], 'ro');
       expect(current.state.settings.readReceipts, false);
       expect(current.state.settings.privateAlerts, true);

@@ -1894,27 +1894,9 @@ abstract class _Base {
     if (mesh.isNative &&
         !mobile.supported &&
         settings is Map &&
-        settings.containsKey('securityProfile')) {
+        settings.containsKey('securityProfile') &&
+        !state.settings.maximum) {
       final prefs = state.settings;
-      if (prefs.maximum) {
-        for (final k in [
-          'privateAlerts',
-          'hidden',
-          'relayOnly',
-          'directMesh',
-        ]) {
-          prefs[k] = true;
-        }
-        for (final k in [
-          'readReceipts',
-          'autoAttachments',
-          'autoVideoPreview',
-          'autoUpdate',
-          'buzzAlerts',
-        ]) {
-          prefs[k] = false;
-        }
-      }
       for (final k in [
         'securityProfile',
         'torSmp',
@@ -2269,7 +2251,7 @@ abstract class _Base {
     );
     unsubs.add(mesh.on('loraReach', (e) => onLoraReach('${e['dest']}')));
     unsubs.add(mesh.on('opened', (rec) => enqueue(() => handleOpened(rec))));
-    if (!mobile.supported && (Platform.isAndroid || relayDial != null)) {
+    if (Platform.isAndroid || relayDial != null) {
       state.removeListener(_scheduleRelays);
       state.addListener(_scheduleRelays);
       _scheduleRelays();
@@ -2290,7 +2272,7 @@ abstract class _Base {
     fire(flushUnsends());
     logTimer?.cancel();
     logTimer = Timer.periodic(const Duration(seconds: 60), (_) {
-      if (!mobile.supported && (Platform.isAndroid || relayDial != null)) {
+      if (Platform.isAndroid || relayDial != null) {
         if (_relayMembers.length !=
             (_buses.firstOrNull?.contacts.length ?? 0)) {
           _stopRelays();
@@ -3257,7 +3239,8 @@ abstract class _Base {
     bool onion = false,
     String webTunnel = '',
   }) async {
-    if (mesh.isNative && !mobile.supported) {
+    if (mesh.isNative && !mobile.supported &&
+        !(state.settings.maximum && profile == SecurityProfile.balanced)) {
       throw UnsupportedError('Security profiles retired');
     }
     final tor = profile == SecurityProfile.maximum;
@@ -3356,6 +3339,23 @@ abstract class _Base {
       }
       state.touch();
     }
+  }
+
+  Future<void> setPublicRelays(bool allow) async {
+    if (profileBusy || _delivery.closed || (allow && state.settings.maximum)) {
+      throw RipploError('privacyBusy');
+    }
+    final prefs = state.settings;
+    if (!allow) {
+      prefs['publicRelays'] = false;
+      _stopRelays();
+      state.touch();
+    }
+    await db.put('kv', 'settings', {...prefs, 'publicRelays': allow});
+    if (_delivery.closed || !identical(prefs, state.settings)) return;
+    prefs['publicRelays'] = allow;
+    state.touch();
+    _scheduleRelays();
   }
 
   Future<void> saveSettings(Map<String, Object?> patch) async {

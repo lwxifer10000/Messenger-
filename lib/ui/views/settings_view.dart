@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../components/backup_card.dart';
+import '../components/privacy_prompt.dart';
 import '../components/app_icon.dart' show AppIcon;
 import '../components/connection_diagnostics.dart';
 import '../components/portraits.dart';
@@ -1651,6 +1652,19 @@ class _SettingsViewState extends State<SettingsView> {
         if (api.core.profileIncomplete)
           RCard(children: [_hintRow(_tr('Profil incomplet. Selectează din nou profilul.', 'Incomplete profile. Select a profile again.'))]),
       ],
+      if (s.ready && identical(s, api.state)) ...[
+        if (!live && s.settings.maximum)
+          RCard(children: [
+            _hintRow(_tr('Profilul maxim este păstrat. Tor indisponibil. Releele publice rămân oprite.', 'Maximum retained. Tor unavailable. Public relays remain off.')),
+            RBtn(text: _tr('Alege profilul echilibrat', 'Choose Balanced'), onTap: () async {
+              if (await confirmPrivacy(context, 'directNotice') && mounted) {
+                await _chooseProfile(SecurityProfile.balanced);
+              }
+            }),
+          ]),
+        if (!s.settings.maximum)
+          _publicRelayCard(s, live),
+      ],
       SectionHead(t('setDetails')),
       _security(s),
       RCard(children: [
@@ -1660,6 +1674,30 @@ class _SettingsViewState extends State<SettingsView> {
         _settingsLink(LucideIcons.pulse, 'diagnose', _diagnostics),
       ]),
     ];
+  }
+
+  bool _savingRelay = false;
+  Widget _publicRelayCard(RipploState s, bool hasSmp) {
+    final enabled = s.settings['publicRelays'] == true ||
+        (!hasSmp && s.settings['publicRelays'] == null);
+    final detail = _tr(
+      'EMQX și HiveMQ pot vedea IP-ul, orele, volumul și identificatorii canalelor. Ambele telefoane trebuie să fie online. MQTT este suspendat când SimpleX este activ.',
+      'EMQX and HiveMQ can see IP, times, traffic volume and channel identifiers. Both devices must be online. MQTT pauses while SimpleX is enabled.');
+    return RCard(children: [
+      REntry(LucideIcons.wifi, 'MQTT · EMQX / HiveMQ', subtitle: RHint(detail)),
+      RBtn(text: enabled ? _tr('Dezactivează MQTT', 'Disable MQTT') : _tr('Permite MQTT', 'Allow MQTT'),
+        onTap: _savingRelay ? null : () async {
+          setState(() => _savingRelay = true);
+          try {
+            if (!enabled && !await confirmPrivacy(context, 'security', details: [detail])) return;
+            if (mounted && identical(s, api.state)) await api.core.setPublicRelays(!enabled);
+          } catch (_) {
+            if (mounted) toast(t('saveFailed'));
+          } finally {
+            if (mounted) setState(() => _savingRelay = false);
+          }
+        }),
+    ]);
   }
 
   Widget _powerCard() {

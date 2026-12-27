@@ -23,7 +23,7 @@ def main():
     repo = os.environ['GITHUB_REPOSITORY']
     branch = os.environ['GITHUB_REF_NAME']
     sha = os.environ['GITHUB_SHA']
-    if repo != 'lwxifer10000/Messenger-' or branch != 'lab/messenger-test-182':
+    if repo != 'lwxifer10000/Messenger-' or branch != 'lab/messenger-test-185':
         raise SystemExit('Not a test push')
     deadline = time.monotonic() + 1800
     while time.monotonic() < deadline:

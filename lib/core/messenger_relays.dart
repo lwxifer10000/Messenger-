@@ -8,7 +8,11 @@ extension _AutoRelays on _Base {
       !state.devCrypto &&
       !state.insecureStorage &&
       mesh.isNative &&
-      !mobile.supported &&
+      !profileBusy &&
+      !profileIncomplete &&
+      (state.settings['publicRelays'] == true ||
+          (!mobile.supported && state.settings['publicRelays'] == null)) &&
+      !mobile._enabled &&
       !state.settings.maximum &&
       !internet.radioOnly &&
       internet.validated &&
@@ -20,7 +24,7 @@ extension _AutoRelays on _Base {
       }.contains(internet.path);
 
   void _scheduleRelays() {
-    if (_relayTimer != null || _delivery.closed || mobile.supported) return;
+    if (_relayTimer != null || _delivery.closed) return;
     if (_relayMembers.isEmpty && !_relayNetwork) return;
     _relayTimer = Timer(const Duration(milliseconds: 300), () {
       _relayTimer = null;
@@ -116,6 +120,7 @@ extension _AutoRelays on _Base {
   }
 
   RelayPeer? _relayFor(String id, [Set<Object>? used]) {
+    if (!_relayNetwork) return null;
     RelayPeer? fallback;
     for (final bus in _buses) {
       final link = bus.peers[id];

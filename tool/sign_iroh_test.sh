@@ -4,11 +4,11 @@ set -euo pipefail
 umask 077
 export PATH="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1):$PATH"
 source_apk=build/app/outputs/flutter-apk/app-full-release.apk
-file=Messenger-Iroh-0.66.184-test3-arm64-v8a.apk
+file=Messenger-Iroh-0.66.185-test4-arm64-v8a.apk
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 aapt2 dump badging "$source_apk" > "$work/info"
-grep -Fq "package: name='org.meshchat.messenger.iroh3.dev' versionCode='6784' versionName='0.66.184'" "$work/info"
+grep -Fq "package: name='org.meshchat.messenger.iroh4.dev' versionCode='6785' versionName='0.66.185'" "$work/info"
 grep -Fxq "native-code: 'arm64-v8a'" "$work/info"
 if grep -q 'application-debuggable' "$work/info"; then exit 1; fi
 if apksigner verify "$source_apk" >/dev/null 2>&1; then exit 1; fi

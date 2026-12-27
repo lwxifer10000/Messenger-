@@ -1,8 +1,11 @@
 name: Messenger Android ARM64
 on:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
   push:
     branches:
+      - main
       - 'build/messenger-*'
 
 # Read-only verification. Distribution and signing stay separate.

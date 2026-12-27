@@ -2,7 +2,7 @@ name: Iroh local transport check
 on:
   workflow_dispatch:
   push:
-    branches: ['lab/messenger-iroh-*', 'lab/messenger-quic-*', 'lab/messenger-test-182']
+    branches: ['lab/messenger-iroh-*', 'lab/messenger-quic-*', 'lab/messenger-test-185']
 permissions:
   contents: read
 jobs:
