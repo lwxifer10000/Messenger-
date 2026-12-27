@@ -2,15 +2,16 @@ package io.github.nahida4479.ripplo.bridge
 
 /** Main-thread state. Leaving recovery must never turn off App Lock protection. */
 internal class WindowPrivacy {
+    var shield = false
     var lock = false
     var recovery = false
-    val secure get() = lock || recovery
+    val secure get() = shield || lock || recovery
 
     // A failed enable must not authorize recovery. Revoke even if the
     // previous activity has disappeared before its flags could be cleared.
     fun applyRecovery(on: Boolean, applyFlags: (Boolean) -> Unit) {
         recovery = false
-        applyFlags(lock || on)
+        applyFlags(shield || lock || on)
         recovery = on
     }
 

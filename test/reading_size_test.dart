@@ -58,9 +58,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('140%'), findsNothing);
       await openSettingsPanel(tester, 'network');
-      double top(String key) => tester.getTopLeft(find.text(t(key)).first).dy;
-      expect(top('peerTitle'), lessThan(top('diagnose')));
-      expect(find.text(t('peerOrder')), findsOneWidget);
+      expect(find.text(t('nearbyOff')), findsOneWidget);
+      await openSettingsPanel(tester, 'advanced');
+      expect(find.text(t('peerTitle')), findsOneWidget);
+      await openSettingsPanel(tester, 'monitor');
+      expect(find.text(t('diagnose')), findsOneWidget);
+      expect(find.text(t('signal')), findsOneWidget);
       for (final key in [
         'mobileFallback',
         'nostrTransport',

@@ -116,7 +116,10 @@ class _RipploAppState extends State<RipploApp> {
           ),
           child: Material(
             color: theme.colors.bg,
-            child: _Shell(app: widget, navigator: navigator),
+            child: MediaQuery.withClampedTextScaling(
+              minScaleFactor: theme.textPercent / 100,
+              child: _Shell(app: widget, navigator: navigator),
+            ),
           ),
         ),
       ),

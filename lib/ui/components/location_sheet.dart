@@ -793,6 +793,26 @@ class _AttachmentSheetState extends State<AttachmentSheet>
                   });
                 },
               ),
+              REntry(
+                LucideIcons.download,
+                t('atlasDetails'),
+                opens: true,
+                onTap: () => showGeneralDialog<void>(
+                  context: context,
+                  barrierDismissible: false,
+                  pageBuilder: (ctx, _, _) => Material(
+                    color: ctx.rc.bg,
+                    child: RPage(
+                      fixedHeader: Row(children: [
+                        RIconBtn(icon: LucideIcons.chevronLeft, label: t('back'),
+                          onTap: () => Navigator.of(ctx).pop()),
+                        Expanded(child: Text(t('atlasDetails'), style: rs(ctx, RipploText.titleMedium))),
+                      ]),
+                      children: const [AtlasSettings()],
+                    ),
+                  ),
+                ),
+              ),
               if (widget.startLive != null)
                 REntry(
                   LucideIcons.pulse,

@@ -88,7 +88,15 @@ Widget settingsScreen(
 );
 
 Future<void> openSettingsPanel(WidgetTester tester, String panel) async {
+  const parents = {
+    'monitor': 'privacy', 'advanced': 'network', 'radio': 'advanced',
+    'power': 'network', 'atlas': 'location', 'location': 'chats',
+    'developer': 'about', 'files': 'chats',
+  };
   final entry = find.byKey(ValueKey('settings.$panel'));
+  if (entry.evaluate().isEmpty && parents.containsKey(panel)) {
+    await openSettingsPanel(tester, parents[panel]!);
+  }
   expect(entry, findsOneWidget);
   await tester.ensureVisible(entry);
   await tester.pumpAndSettle();

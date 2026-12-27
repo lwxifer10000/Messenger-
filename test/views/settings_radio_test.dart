@@ -86,8 +86,10 @@ Future<_Station> _show(
   );
   tester.view.physicalSize = Size(width * 2, 1830);
   await tester.pumpAndSettle();
-  await openSettingsPanel(tester, 'network');
+  await openSettingsPanel(tester, 'monitor');
   _link(tester, 'diagnose');
+  await tester.tap(find.byKey(const ValueKey('settings.back')));
+  await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('settings.back')));
   await tester.pumpAndSettle();
   await openSettingsPanel(tester, 'radio');
