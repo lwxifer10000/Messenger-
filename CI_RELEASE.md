@@ -38,3 +38,5 @@ python3 tool/prepare_attachment.py "$PREVIOUS" "$APK" "$SUMS" render \
 Verifică fișierul generat și adaugă-l ca `.github/workflows/attach.yml` numai pe ramura separată `distribution/attach-<VERSIUNE>` pornită din commitul versiunii. Un push pe această ramură inițiază descărcarea paralelă și atașarea. Jobul nu extrage codul proiectului și nu semnează. Dreptul de scriere este rezervat acelui job, iar tokenul este transmis doar pasului de încărcare. Dacă există deja un atașament sau suma diferă, investighează înainte de reluare.
 
 Descarcă din nou metadatele și rulează `python3 tool/check_update_assets.py "$STAGE/draft.json" "$APK" "$SUMS" --draft`. După publicarea autorizată, repetă verificarea pentru releases/latest fără --draft. Compară APK-ul descărcat și verifică actualizarea peste versiunea anterioară cu `python3 tool/verify_signed_update.py "$PREVIOUS" "$DOWNLOADED_APK"`. Verificarea pe un telefon rămâne separată.
+
+Pentru verificarea rapidă a rutării în dezvoltare folosește `bash tool/check_delivery_fast.sh`. Înainte de lansare rulează ambele fluxuri complete.
