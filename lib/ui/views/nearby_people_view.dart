@@ -25,7 +25,7 @@ import '../shared_widgets.dart';
 import '../../util/js_compat.dart';
 import '../components/call_controls.dart';
 import '../components/privacy_prompt.dart';
-import 'package:flutter/material.dart' show RefreshIndicator, AlwaysScrollableScrollPhysics;
+
 
 part 'live_contacts_map.dart';
 
@@ -109,6 +109,7 @@ class _PeopleViewState extends State<PeopleView> {
   @override
   void initState() {
     super.initState();
+    widget.lock?.addListener(_syncPolling);
     _lifecycle = AppLifecycleListener(onStateChange: (_) => _syncPolling());
   }
 
@@ -122,6 +123,7 @@ class _PeopleViewState extends State<PeopleView> {
   @override
   void didUpdateWidget(PeopleView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if(oldWidget.lock!=widget.lock){oldWidget.lock?.removeListener(_syncPolling);widget.lock?.addListener(_syncPolling);}
     _syncPolling();
   }
 
@@ -143,6 +145,7 @@ class _PeopleViewState extends State<PeopleView> {
   @override
   void dispose() {
     _timer?.cancel();
+    widget.lock?.removeListener(_syncPolling);
     _lifecycle.dispose();
     super.dispose();
   }
@@ -423,7 +426,7 @@ class _PeopleViewState extends State<PeopleView> {
       Stack(children:[
         DecoratedBox(decoration:BoxDecoration(color:context.rc.action,shape:BoxShape.circle),
           child:RIconBtn(key:const ValueKey('people.add'),icon:LucideIcons.plus,label:t('addContact'),
-            color:const Color(0xffffffff),onTap:()=>_add(count))),
+            color:context.rc.onAction,onTap:()=>_add(count))),
         if(count>0) Positioned(right:1,top:1,child:IgnorePointer(child:Container(width:11,height:11,
           decoration:BoxDecoration(shape:BoxShape.circle,color:context.rc.ok,border:Border.all(width:2,color:context.rc.bg))))),
       ]),
@@ -455,7 +458,7 @@ class _PeopleViewState extends State<PeopleView> {
             ])))),
         Row(mainAxisSize:MainAxisSize.min,children:[
           RIconBtn(label:t('audioCall'),icon:LucideIcons.phone,size:20,color:ink,onTap:enabled?()=>_call(p,false):null),
-          RIconBtn(label:t('videoCall'),child:CallGlyph(CallSymbol.video,ink,size:21),onTap:enabled?()=>_call(p,true):null),
+          RIconBtn(label:t('videoCall'),onTap:enabled?()=>_call(p,true):null,child:CallGlyph(CallSymbol.video,ink,size:21)),
         ]),
       ]),
     );
@@ -512,7 +515,7 @@ class _PeopleViewState extends State<PeopleView> {
       final hidden={for(final chat in s.chats) if(chat.vaultHidden) chat.id};
       final all=[for(final id in s.contacts.keys)
         if(!hidden.contains(id) && id!=s.profile?.ripploId)
-          if(s.contact(id) case final peer?) peer];
+          ?s.contact(id)];
       final pending=all.where((p)=>p.request!=null).toList();
       final neighbors=s.neighbors.where((n){
         final card=n['card'];
@@ -535,7 +538,7 @@ class _PeopleViewState extends State<PeopleView> {
               RCard(children:[for(final p in people)_personRow(context,s,p)]),
             ],
           ],
-          2=>[ListenableBuilder(listenable:ChatLiveSession.of(s),
+          2=>[ListenableBuilder(listenable:Listenable.merge([s,ChatLiveSession.of(s)]),
             builder:(context,_)=>LiveContactsMap(local:ChatLiveSession.of(s),state:s,
               visible:_current && widget.lock?.locked!=true && !s.lockedCall && s.call==null))],
           3=>[

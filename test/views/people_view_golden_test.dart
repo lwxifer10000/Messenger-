@@ -57,6 +57,22 @@ void main() {
     expect(find.text('Bob'),findsOneWidget);
     expect(find.text('Carol'),findsNothing);
   });
+  testWidgets('hidden contacts stay out of favorites, requests and search',(tester)async{
+    final sc=scene('people-nearby');
+    sc.state.contact(kBobId)!['favorite']=true;
+    sc.state.chats.firstWhere((c)=>c.id==kBobId)['vaultHidden']=true;
+    await pumpScreen(tester,peopleScreen(sc),theme:Brightness.dark,scene:sc);
+    expect(find.text('Bob'),findsNothing);
+    expect(find.byKey(const ValueKey('people.add')),findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('people.add')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining(t('requests')));
+    await tester.pumpAndSettle();
+    expect(find.text('Bob'),findsNothing);
+    await tester.tap(find.byKey(const ValueKey('people.back')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('people.search')),findsOneWidget);
+  });
   for (final name in const [
     'people-empty',
     'people-nearby',
@@ -66,7 +82,7 @@ void main() {
     for (final theme in Brightness.values) {
       testWidgets('$name ${theme.name}', (tester) async {
         final s = scene(name);
-        if (name=='people-nearby') s.state.contact(kBobId)!['favorite']=true;
+        if (name=='people-nearby') {s.state.contact(kBobId)!['favorite']=true;}
         await pumpScreen(tester, peopleScreen(s), theme: theme, scene: s);
         if(name=='people-mesh'){
           await tester.tap(find.byKey(const ValueKey('people.radar')));

@@ -23,6 +23,7 @@ class ConnectionDiagnostics extends StatefulWidget {
   const ConnectionDiagnostics({
     super.key,
     required this.links,
+    this.meshPeers = const [],
     required this.pending,
     required this.relay,
     required this.status,
@@ -33,6 +34,7 @@ class ConnectionDiagnostics extends StatefulWidget {
   final String? deliveryInfo;
   final VoidCallback? copyDelivery;
   final List<ConnectionRow> links;
+  final List<(String, int)> meshPeers;
   final int pending;
   final RelayHealth? relay;
   final LoraStatus status;
@@ -341,6 +343,15 @@ class _ConnectionDiagnosticsState extends State<ConnectionDiagnostics> {
                 ),
             ],
           ),
+          if (widget.meshPeers.isNotEmpty) ...[
+            RSection(t('inMesh')),
+            RCard(
+              children: [
+                for (final (name, hops) in widget.meshPeers)
+                  _row(LucideIcons.radioTower, name, t('hops', {'n': hops}), c.text2),
+              ],
+            ),
+          ],
           RHint(t('diagnoseHint')),
         ],
       ),

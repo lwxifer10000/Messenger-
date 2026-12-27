@@ -1319,11 +1319,15 @@ class _SettingsViewState extends State<SettingsView> {
                           ? relay.reconnect
                           : null,
                     ),
+              meshPeers: [
+                for (final peer in _state.people)
+                  if (!_state.hidesChat(peer.id)) (peer.name, peer.hops),
+              ],
               links: [
                 for (final n in _state.neighbors)
                   (
                     name: _nodeName(n),
-                    medium: n.lora ? 'LoRa' : _linkLabel(n),
+                    medium: n.lora ? 'LoRa' : _diagnosticLinks(n),
                     speed: n.kbps > 0 ? _kbps(n) : '',
                     latency: n.rttMs,
                     radio: n.lora,
@@ -1654,12 +1658,6 @@ class _SettingsViewState extends State<SettingsView> {
           REntry(LucideIcons.torLayers, 'Tor · SimpleX',
             subtitle: RHint(t(api.core.mobile.torReady ? 'mobileReady' : 'monitorPaused'))),
         _settingsLink(LucideIcons.pulse, 'diagnose', _diagnostics),
-        for (final (i, n) in s.neighbors.indexed)
-          REntry(LucideIcons.waves, '${t('nearby')} · ${i+1}',
-            subtitle: RHint([for (final link in _chips(n)) link.name + (link.active ? ' ✓' : link.dim ? ' ·' : ''), '${n.kbps} kbps'].join('  '))),
-        for (final person in s.people)
-          if (!s.hidesChat(person.id))
-            REntry(LucideIcons.radioTower, person.name, subtitle: RHint(t('hops', {'n':person.hops}))),
       ]),
     ];
   }
@@ -2846,34 +2844,16 @@ String _mediumName(Object? m) => _medium['$m'.toLowerCase()] ?? '$m';
 String _linkName(Object? l) =>
     isCodedLink(l) ? 'BLE Coded' : _mediumName(l is Map ? l['medium'] : null);
 
-class _Chip {
-  const _Chip(this.name, this.active, this.dim);
-  final String name;
-  final bool active;
-  final bool dim;
-}
-
-List<_Chip> _chips(Neighbor n) {
+String _diagnosticLinks(Neighbor n) {
   final links = n['links'];
-  final src = links is List && links.isNotEmpty
-      ? links.cast<Object?>()
-      : <Object?>[n];
-  final linked = <String>[];
-  for (final l in src) {
-    final s = _linkName(l);
-    if (!linked.contains(s)) linked.add(s);
-  }
-  final seenRaw = n['seen'];
-  final seen = <String>[];
-  if (seenRaw is List) {
-    for (final m in seenRaw) {
-      final s = _mediumName(m);
-      if (!seen.contains(s) && !linked.contains(s)) seen.add(s);
-    }
-  }
+  final active = links is List && links.isNotEmpty
+      ? links.map(_linkName).toSet()
+      : {_linkLabel(n)};
+  final seen = n['seen'];
   return [
-    for (var i = 0; i < linked.length; i++) _Chip(linked[i], i == 0, false),
-    for (final s in seen) _Chip(s, false, true),
-  ];
+    ...active,
+    if (seen is List)
+      for (final name in seen.map(_mediumName).toSet().difference(active))
+        '$name (${t('nearby')})',
+  ].join(' · ');
 }
-
