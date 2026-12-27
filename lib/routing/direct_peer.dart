@@ -8,10 +8,10 @@ import 'package:crypto/crypto.dart' show Hmac, sha256;
 import '../crypto/database_vault.dart';
 import '../util/byte_encoding.dart';
 
-abstract interface class SealedLink {
-  bool get connected;
-  Future<bool> send(Uint8List sealed);
-}
+import 'sealed_link.dart';
+
+export 'delivery_plan.dart';
+export 'sealed_link.dart';
 
 /// One invitation, one contact, one connection. No hostname resolution,
 /// discovery, forwarding, STUN, TURN or third-party signalling.
@@ -325,23 +325,4 @@ class DirectPeer implements SealedLink {
     }
     changed();
   }
-}
-
-Iterable<String> messagePaths({
-  bool relay = false,
-  required bool wifiPeer,
-  required bool mobilePeer,
-  required bool localWifi,
-  required bool bluetooth,
-  required bool radio,
-  required bool radioOnly,
-}) sync* {
-  if (!radioOnly) {
-    if (wifiPeer) yield 'p2pWifi';
-    if (localWifi) yield 'localWifi';
-    if (mobilePeer) yield 'p2pMobile';
-    if (relay) yield 'mqttRelay';
-    if (bluetooth) yield 'bluetooth';
-  }
-  if (radio) yield 'meshtastic';
 }

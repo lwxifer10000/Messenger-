@@ -122,6 +122,12 @@ class _Monitor extends StatelessWidget {
     final known = flags.where((v) => v & 32 != 0).length;
     final online = core.dbOrNull != null && state.ready;
     final ready = online ? ids.where(core.p2pConnected).length : 0;
+    final smp = online && !incomplete && core.mobile.supported;
+    final viaSmp = smp ? ids.where(core.mobile.available).length : 0;
+    final viaMqtt = online && !incomplete && !smp
+        ? ids.where(core.relayConnected).length
+        : 0;
+    final tor = smp && prefs.maximum;
     final queued = state.outbox.values
         .where((m) => m.chatId == id && m.waiting)
         .length;
@@ -274,6 +280,22 @@ class _Monitor extends StatelessWidget {
               t('peerOrder'),
               ready > 0 ? c.ok : c.text2,
             ),
+            if (smp || viaMqtt > 0)
+              row(
+                LucideIcons.shieldCheck,
+                smp ? 'SimpleX SMP' : 'MQTT',
+                count(smp ? viaSmp : viaMqtt),
+                t(smp ? 'smpGuide' : 'encryptedRelay'),
+                viaSmp + viaMqtt > 0 ? info : c.text2,
+              ),
+            if (tor)
+              row(
+                LucideIcons.shieldCheck,
+                'Tor',
+                core.mobile.torReady ? t('mobileReady') : t('monitorPaused'),
+                t('torHint'),
+                core.mobile.torReady ? c.ok : c.warn,
+              ),
             row(
               LucideIcons.messageCircle,
               t('peerWaiting'),
@@ -326,7 +348,7 @@ class _Monitor extends StatelessWidget {
             onTap: () async {
               try {
                 await copySensitive(
-                  'P2P $ready / ${ids.length} · Wi-Fi $wifi · Bluetooth $bluetooth · LoRa $radio · ${t("peerWaiting")} $queued',
+                  'P2P $ready / ${ids.length} · SMP $viaSmp · MQTT $viaMqtt · Wi-Fi $wifi · Bluetooth $bluetooth · LoRa $radio · ${t("peerWaiting")} $queued',
                 );
                 if (context.mounted) toast(t('diagCopied'));
               } catch (_) {

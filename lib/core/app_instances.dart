@@ -1,3 +1,5 @@
+import '../simplex/tor.dart';
+import '../simplex/account.dart';
 import '../mesh/native_mesh_bridge.dart';
 import '../util/js_compat.dart' as js;
 import 'messenger_core.dart';
@@ -13,6 +15,9 @@ Notifier? notifySink;
 
 final core = Core(
   mesh: mesh,
+  legacyRouteAdapters: false,
+  torGateway: simplexSupported && mesh.isNative ? const AndroidTor() : null,
+  mobileFactory: simplexSupported && mesh.isNative ? openMobileRelay : null,
   state: state,
   notifier: (n) {
     final sink = notifySink;

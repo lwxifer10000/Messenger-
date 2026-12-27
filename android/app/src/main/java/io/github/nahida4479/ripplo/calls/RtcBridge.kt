@@ -139,6 +139,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         private val localIce = LocalIce()
         private var localSet = false
         private var complete = false
+        private var publishPending = false
         private var stunError = false
         private var opened = false
         private fun emit(event: String, value: Any? = null) {
@@ -216,7 +217,18 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
             complete = true
             // COMPLETE can race the last candidate callback on Android.
             // A temporarily empty candidate list is not a terminal failure.
-            later(120) { publish() }
+            schedulePublication()
+        }
+
+        // Only one pending callback per gathering round. Keep the deadline
+        // as a separate fallback if the last usable candidate arrives late.
+        private fun schedulePublication() {
+            if (described || publishPending) return
+            publishPending = true
+            later(120) {
+                publishPending = false
+                publish()
+            }
         }
 
         private fun publish(deadline: Boolean = false) {
@@ -314,7 +326,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         override fun onIceCandidate(candidate: IceCandidate) = post {
             if (!described) {
                 localIce.add(candidate.sdpMLineIndex, candidate.sdpMid, candidate.sdp)
-                if (complete) later(120) { publish() }
+                if (complete) schedulePublication()
             }
         }
         override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) = post {

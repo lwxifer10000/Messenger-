@@ -163,6 +163,7 @@ class MainActivity : FlutterFragmentActivity() {
         private var retained: EngineHost? = null
         private fun installPlugins(flutterEngine: FlutterEngine, mesh: RipploMeshPlugin) {
             flutterEngine.plugins.add(mesh)
+            io.github.nahida4479.ripplo.bridge.TorInstaller.register(flutterEngine)
             flutterEngine.plugins.add(io.github.nahida4479.ripplo.calls.RtcBridge())
             flutterEngine.plugins.add(ChatLocationPlugin { locationEnded() })
             flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.ChatDocuments())

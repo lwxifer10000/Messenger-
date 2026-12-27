@@ -313,6 +313,7 @@ abstract class _Base {
         state.ready &&
         !state.devCrypto &&
         !state.insecureStorage &&
+        !state.settings.maximum &&
         !internet.radioOnly &&
         identical(c, contactOf(id)) &&
         c.ik == ik &&
@@ -414,6 +415,7 @@ abstract class _Base {
     CallCamera? camera,
     this.raw,
     this.mobileFactory,
+    this.legacyRouteAdapters = true,
     this.torGateway,
     this.rtcFactory,
   }) : state = state ?? RipploState(),
@@ -656,6 +658,8 @@ abstract class _Base {
     touchChat(id, text, m.ts);
   }
 
+  // Legacy transport adapters remain injectable for compatibility tests.
+  final bool legacyRouteAdapters;
   final TorGateway? torGateway;
   final Future<SimplexChat> Function()? mobileFactory;
   late MobileFallback mobile;
@@ -2211,7 +2215,7 @@ abstract class _Base {
     );
     unsubs.add(mesh.on('loraReach', (e) => onLoraReach('${e['dest']}')));
     unsubs.add(mesh.on('opened', (rec) => enqueue(() => handleOpened(rec))));
-    if (Platform.isAndroid || relayDial != null) {
+    if (!mobile.supported && (Platform.isAndroid || relayDial != null)) {
       state.removeListener(_scheduleRelays);
       state.addListener(_scheduleRelays);
       _scheduleRelays();
@@ -2232,7 +2236,7 @@ abstract class _Base {
     fire(flushUnsends());
     logTimer?.cancel();
     logTimer = Timer.periodic(const Duration(seconds: 60), (_) {
-      if (Platform.isAndroid || relayDial != null) {
+      if (!mobile.supported && (Platform.isAndroid || relayDial != null)) {
         if (_relayMembers.length !=
             (_buses.firstOrNull?.contacts.length ?? 0)) {
           _stopRelays();
@@ -3247,6 +3251,8 @@ abstract class _Base {
       prefs['torOnion'] = onion;
       mobile._webTunnel = webTunnel;
       if (prefs.maximum) {
+        _stopPeers();
+        _stopRelays();
         _visibilityTimer?.cancel();
         prefs.hidden = true;
         rtc._cancel();
@@ -3539,6 +3545,7 @@ class Core extends _Base with _Msgs, _Contacts {
     super.camera,
     super.raw,
     super.mobileFactory,
+    super.legacyRouteAdapters,
     super.torGateway,
     super.rtcFactory,
   });

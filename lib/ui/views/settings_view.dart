@@ -1537,6 +1537,29 @@ class _SettingsViewState extends State<SettingsView> {
   Widget _network(RipploState s) => RCard(
     children: [
       REntry(LucideIcons.wifi, t('peerTitle'), subtitle: RHint(t('peerOrder'))),
+      if (s.ready &&
+          identical(s, api.state) &&
+          api.core.torGateway != null &&
+          api.core.mobile.supported)
+        _toggle(
+          'Tor · SimpleX',
+          t('torHint'),
+          s.settings.maximum,
+          (on) async {
+            if (api.core.profileBusy) {
+              toast(t('privacyBusy'));
+              return;
+            }
+            try {
+              await api.core.changeSecurityProfile(
+                on ? SecurityProfile.maximum : SecurityProfile.balanced,
+              );
+            } catch (_) {
+              if (mounted) toast(t('privacyBusy'));
+            }
+          },
+          leading: RIconFrame(LucideIcons.shieldCheck),
+        ),
       _settingsLink(LucideIcons.pulse, 'diagnose', _diagnostics),
     ],
   );

@@ -9,6 +9,8 @@ import '../../core/app_state.dart';
 import '../../translations.dart';
 import '../qr_code_encoder.dart';
 import '../components/contact_internet.dart';
+import '../components/relay_consent.dart';
+import '../components/rtc_settings.dart';
 import '../components/chat_media_viewer.dart';
 import '../components/chat_video.dart';
 import '../ui_request_state.dart';
@@ -506,7 +508,27 @@ class _ContactViewState extends State<ContactView> {
             !_state.devCrypto &&
             !_state.insecureStorage &&
             api.core.chatOf(c.id)?.vaultHidden != true)
-          DirectPeerCard(c.id, key: ValueKey(c.id)),
+          ...[
+            if (!_state.settings.maximum)
+              DirectPeerCard(c.id, key: ValueKey(c.id)),
+            if (api.core.mobile.supported)
+              ContactInternet(
+                key: ValueKey('smp-${c.id}'),
+                smpCount: api.core.mobile.routeCount(c.id),
+                onRtc: api.core.rtc.supported ? _rtcSettings : null,
+                rtcEnabled: api.core.rtc.options(c.id) != null,
+                relayOnly: api.core.rtc.options(c.id)?.relayOnly ?? false,
+                smpEnabled: api.core.mobile.selected(c.id),
+                smpPaired: api.core.mobile.paired(c.id),
+                smpOffline: api.core.mobile.offline,
+                smpConnecting: api.core.mobile.reconnecting,
+                smpFailed: api.core.mobile.failed,
+                onSmpChanged: _selectSimplex,
+                onReconnect: api.core.mobile.reconnect,
+                path: api.core.internet.path,
+                radioOnly: api.core.internet.radioOnly,
+              ),
+          ],
         if (media.isNotEmpty) ...[
           _Sec('${t('media')} · ${media.length}'),
           Padding(
@@ -606,6 +628,18 @@ class _ContactViewState extends State<ContactView> {
       );
     },
   );
+
+  Future<void> _rtcSettings() =>
+      showRtcSettings(context, api.core.rtc, widget.id);
+
+  Future<void> _selectSimplex(bool value) async {
+    final relay = api.core.mobile;
+    if (value && !relay.enabled) {
+      await enableSimplexRelay(context, contact: widget.id);
+    } else {
+      await relay.select(widget.id, value);
+    }
+  }
 
   Widget _statusCard(
     BuildContext context,

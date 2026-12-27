@@ -230,3 +230,24 @@ class BridgeCycle with _PollOwner {
     return null;
   }
 }
+
+class AndroidTor implements TorGateway, TorProgress, TorBinding {
+  @override
+  Future<int?> bindingId(int verifiedPort) => _channel
+      .invokeMethod<int>('binding', verifiedPort)
+      .timeout(const Duration(seconds: 2));
+
+  @override
+  Future<int?> bootstrapProgress() => _channel
+      .invokeMethod<int>('progress')
+      .timeout(const Duration(seconds: 2));
+
+  const AndroidTor();
+  static const _channel = MethodChannel('messenger/tor');
+  @override
+  Future<int?> poll() =>
+      _channel.invokeMethod<int>('poll').timeout(const Duration(seconds: 6));
+  @override
+  Future<void> stop() =>
+      _channel.invokeMethod<void>('stop').timeout(const Duration(seconds: 6));
+}

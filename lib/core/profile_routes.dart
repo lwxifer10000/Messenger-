@@ -6,7 +6,8 @@ extension ProfileRoutes on MobileFallback {
   String get _profilesKey => '$_setting/profileRoutes2';
   SecurityProfile get _profile => _core.state.settings.profile;
   bool protocolOn(SecurityProfile profile, DeliveryPath path) =>
-      _profiles[profile]?.contains(path) ?? true;
+      (path == DeliveryPath.simplex || _core.legacyRouteAdapters) &&
+      (_profiles[profile]?.contains(path) ?? true);
   bool get simplexOn => protocolOn(_profile, DeliveryPath.simplex);
   bool get enrolled => _enabled;
   bool get allOff => _profiles[_profile]?.isEmpty == true;
@@ -26,6 +27,10 @@ extension ProfileRoutes on MobileFallback {
   }
 
   void _applyProfile() {
+    if (!_core.legacyRouteAdapters) {
+      _nostrConsent = _brambleConsent = false;
+      return;
+    }
     if (_profiles.isEmpty) return;
     _nostrConsent = protocolOn(_profile, DeliveryPath.nostr);
     _brambleConsent = protocolOn(_profile, DeliveryPath.briar);
@@ -154,7 +159,10 @@ extension ProfileRoutes on MobileFallback {
 extension AdaptiveRoutes on MobileFallback {
   int get _elapsed => _retryClock.elapsedMilliseconds;
   RoutePolicy get _routingPolicy =>
-      RoutePolicy(_profile, _profiles[_profile] ?? DeliveryPath.values.toSet());
+      RoutePolicy(_profile, {
+        for (final path in DeliveryPath.values)
+          if (protocolOn(_profile, path)) path,
+      });
 
   bool _usesTor(String id, DeliveryPath path) {
     if (path == DeliveryPath.simplex) return _torPort != null;

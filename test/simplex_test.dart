@@ -341,11 +341,13 @@ Future<User> phone(
   StableMesh? device,
   TorGateway? gateway,
   MemoryRawStore? storage,
+  bool legacy = true,
 }) async {
   final mesh = device ?? StableMesh();
   final core = Core(
     mesh: mesh,
     torGateway: gateway,
+    legacyRouteAdapters: legacy,
     raw: storage ?? MemoryRawStore(),
     timing: {
       ...timing,
@@ -371,9 +373,10 @@ Future<(User, User)> pair(
   SimplexChat two, {
   TorGateway? gateway,
   TorGateway? secondGateway,
+  bool legacy = true,
 }) async {
-  final a = await phone('Ana', one, gateway: gateway);
-  final b = await phone('Ion', two, gateway: secondGateway);
+  final a = await phone('Ana', one, gateway: gateway, legacy: legacy);
+  final b = await phone('Ion', two, gateway: secondGateway, legacy: legacy);
   await a.core.addContactFromLink(b.link);
   await unlock(a, b);
   connect(a.mesh, b.mesh);
@@ -453,8 +456,12 @@ Future<void> remotePair(
   }
 }
 
-Future<void> offline(SimplexChat one, SimplexChat two) async {
-  final (a, b) = await pair(one, two);
+Future<void> offline(SimplexChat one, SimplexChat two, {bool legacy = true}) async {
+  final (a, b) = await pair(one, two, legacy: legacy);
+  if (!legacy) {
+    expect(a.core.mobile.automaticRoutes, isFalse);
+    expect(b.core.mobile.automaticRoutes, isFalse);
+  }
   final local = await a.core.sendText(b.id, 'aproape');
   await waitFor(() => local.status == 'delivered');
   expect(local['deliveryRoute'], 'smp');
@@ -920,6 +927,12 @@ void main() {
   });
 
   setUp(nodes.clear);
+  test('SMP delivers after sender leaves with retired routes disabled', () async {
+    final a = Mailbox(), b = Mailbox();
+    a.other = b;
+    b.other = a;
+    await offline(a, b, legacy: false);
+  });
   test(
     'Messenger receives offline text once and confirms only after saving',
     () async {

@@ -275,10 +275,8 @@ extension _SavedDelivery on _Base {
         relay: relay != null,
         wifiPeer: wifiPeer != null,
         mobilePeer: mobilePeer != null,
-        localWifi: media.any(
-          const {'wifi-direct', 'wifi-aware', 'lan', 'wifi', 'aware'}.contains,
-        ),
-        bluetooth: media.any(const {'ble', 'l2cap', 'bluetooth'}.contains),
+        localWifi: media.any(wifiMedia.contains),
+        bluetooth: media.any(bluetoothMedia.contains),
         radio:
             _hasRadio &&
             !state.settings.nearbyOff &&

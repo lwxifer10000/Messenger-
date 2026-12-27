@@ -65,13 +65,14 @@ class _DirectPeerCardState extends State<DirectPeerCard> {
     final pending = api.core.p2pPending(widget.id);
     return RCard(
       children: [
-        REntry(
-          LucideIcons.radioTower,
-          t('encryptedRelay'),
-          subtitle: RHint(
-            t(api.core.relayConnected(widget.id) ? 'relayPaired' : 'relayInfo'),
+        if (!api.core.mobile.supported)
+          REntry(
+            LucideIcons.radioTower,
+            t('encryptedRelay'),
+            subtitle: RHint(
+              t(api.core.relayConnected(widget.id) ? 'relayPaired' : 'relayInfo'),
+            ),
           ),
-        ),
         REntry(
           LucideIcons.wifi,
           t('peerTitle'),
