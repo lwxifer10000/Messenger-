@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'support/relay_fixture.dart';
+import 'package:ripplo/routing/mqtt_relay.dart';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -82,13 +85,18 @@ void main() {
     },
   );
 
-  Future<(User, User)> pair({int ack = 1500, int resend = 150}) async {
+  Future<(User, User)> pair({
+    RelayDial? dial,
+    int ack = 1500,
+    int resend = 150,
+  }) async {
     nodes.clear();
     final key = random(32);
     Future<User> make(String name) async {
       final mesh = _TestLink(key)..offline = true;
       final core = Core(
         mesh: mesh,
+        relayDial: dial,
         raw: MemoryRawStore(),
         timing: {...timing, 'ack': ack, 'radioGrace': 100, 'resend': resend},
         notifier: (_) {},
@@ -114,6 +122,264 @@ void main() {
     return (a, b);
   }
 
+  test(
+    'automatic relay failover, tamper rejection and authenticated storage',
+    () async {
+      final primary = RelayFixture()..tamper = true;
+      final secondary = RelayFixture()..duplicate = true;
+      await primary.start();
+      await secondary.start();
+      addTearDown(primary.close);
+      addTearDown(secondary.close);
+      final (a, b) = await pair(
+        ack: 500,
+        dial: (url) =>
+            (url == relayServers.first ? primary : secondary).connect(),
+      );
+      for (final user in [a, b]) {
+        user.core.internet.networkChanged({
+          'generation': 1,
+          'kind': 'wifi',
+          'validated': false,
+        });
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      expect(a.core.relayConnected(b.id), false);
+      for (final user in [a, b]) {
+        user.core.internet.networkChanged({'generation': 2, 'kind': 'wifi'});
+      }
+      await waitFor(
+        () => a.core.relayConnected(b.id) && b.core.relayConnected(a.id),
+        4000,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      final msg = await a.core.sendText(b.id, 'synthetic 001');
+      await waitFor(() => msg.status == 'delivered', 4000);
+      expect(msg['relayReceipt'], 'HiveMQ');
+      final saved = await a.core.db.get('messages', msg.id) as Map;
+      expect(saved['relayReceipt'], 'HiveMQ');
+      expect(primary.messages, greaterThan(0));
+      expect(secondary.messages, greaterThan(0));
+      expect(primary.leaked || secondary.leaked, isFalse);
+      expect(
+        b.state.msgs(a.id)!.where((m) => m.text == msg.text),
+        hasLength(1),
+      );
+      secondary.drop = true;
+      final stuck = await a.core.sendText(b.id, 'synthetic 002');
+      await waitFor(() => stuck.status == 'out_of_range', 4000);
+      expect(a.state.outbox.containsKey(stuck.id), true);
+      expect(b.state.msgs(a.id)!.any((m) => m.text == stuck.text), false);
+      secondary.drop = false;
+      a.core.internet.networkChanged({'generation': 3, 'kind': 'mobile'});
+      await waitFor(() => stuck.status == 'delivered', 6000);
+      expect(
+        b.state.msgs(a.id)!.where((m) => m.text == stuck.text),
+        hasLength(1),
+      );
+    },
+  );
+
+  test(
+    'late EMQX receipt cannot be attributed to the pending HiveMQ retry',
+    () async {
+      final primary = RelayFixture()..holdNumber = 2;
+      final secondary = RelayFixture()..drop = true;
+      await primary.start();
+      await secondary.start();
+      addTearDown(primary.close);
+      addTearDown(secondary.close);
+      final (a, b) = await pair(
+        ack: 600,
+        dial: (url) =>
+            (url == relayServers.first ? primary : secondary).connect(),
+      );
+      for (final user in [a, b]) {
+        user.core.internet.networkChanged({'generation': 1, 'kind': 'wifi'});
+      }
+      await waitFor(
+        () => a.core.relayConnected(b.id) && b.core.relayConnected(a.id),
+        4000,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      final msg = await a.core.sendText(b.id, 'synthetic lost receipt');
+      await waitFor(
+        () => primary.release != null && secondary.messages > 0,
+        4000,
+      );
+      expect(msg.status, isNot('delivered'));
+      primary.release!();
+      await waitFor(() => msg.status == 'delivered', 5000);
+      expect(msg['relayReceipt'], 'EMQX');
+      expect(
+        (await a.core.db.get('messages', msg.id) as Map)['relayReceipt'],
+        'EMQX',
+      );
+      expect(primary.messages, greaterThanOrEqualTo(2));
+      expect(secondary.messages, greaterThanOrEqualTo(1));
+      expect(
+        b.state.msgs(a.id)!.where((m) => m.text == msg.text),
+        hasLength(1),
+      );
+      expect(a.state.outbox.containsKey(msg.id), false);
+    },
+  );
+
+  test(
+    'lost storage receipt retries on alternate broker without a second copy',
+    () async {
+      final primary = RelayFixture()..dropNumber = 2;
+      final secondary = RelayFixture();
+      await primary.start();
+      await secondary.start();
+      addTearDown(primary.close);
+      addTearDown(secondary.close);
+      final (a, b) = await pair(
+        ack: 600,
+        dial: (url) =>
+            (url == relayServers.first ? primary : secondary).connect(),
+      );
+      for (final user in [a, b]) {
+        user.core.internet.networkChanged({'generation': 1, 'kind': 'wifi'});
+      }
+      await waitFor(
+        () => a.core.relayConnected(b.id) && b.core.relayConnected(a.id),
+        4000,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      final msg = await a.core.sendText(b.id, 'synthetic lost receipt');
+      await waitFor(() => msg.status == 'delivered', 5000);
+      expect(primary.messages, greaterThanOrEqualTo(2));
+      expect(secondary.messages, greaterThanOrEqualTo(2));
+      expect(
+        b.state.msgs(a.id)!.where((m) => m.text == msg.text),
+        hasLength(1),
+      );
+      expect(a.state.outbox.containsKey(msg.id), false);
+    },
+  );
+
+  test(
+    'offline broker and unverified contact never authorize delivery',
+    () async {
+      final secondary = RelayFixture();
+      await secondary.start();
+      addTearDown(secondary.close);
+      var attempts = 0;
+      final (a, b) = await pair(
+        dial: (url) async {
+          attempts++;
+          if (url == relayServers.first) {
+            throw const SocketException('unavailable');
+          }
+          return secondary.connect();
+        },
+      );
+      a.state.contact(b.id)!.verification = 'none';
+      a.core.internet.networkChanged({'generation': 1, 'kind': 'mobile'});
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(attempts, 0);
+      a.state.contact(b.id)!.verification = 'manual';
+      b.core.internet.networkChanged({'generation': 1, 'kind': 'wifi'});
+      await waitFor(
+        () => a.core.relayConnected(b.id) && b.core.relayConnected(a.id),
+        4000,
+      );
+      final msg = await a.core.sendText(b.id, 'synthetic secondary');
+      await waitFor(() => msg.status == 'delivered', 4000);
+      a.core.internet.restrictToRadio(true);
+      expect(a.core.relayConnected(b.id), false);
+      b.state.contact(a.id)!.verification = 'none';
+      expect(b.core.relayConnected(a.id), false);
+    },
+  );
+
+  const port = int.fromEnvironment('LOCAL_MQTT_PORT');
+  if (port > 0) {
+    for (final server in relayServers) {
+      final label = server == relayServers.first ? 'EMQX' : 'HiveMQ';
+      test(
+        'MQTT: local $label slot, delayed peer, encrypted text, receipt, handover and radio isolation',
+        () async {
+          final (a, b) = await pair(
+            dial: (url) {
+              if (url != server) {
+                throw const SocketException(
+                  'other provider disabled in local test',
+                );
+              }
+              return WebSocket.connect(
+                'ws://127.0.0.1:$port/mqtt',
+                protocols: ['mqtt'],
+              );
+            },
+          );
+          a.core.internet.networkChanged({'generation': 1, 'kind': 'wifi'});
+          final msg = await a.core.sendText(b.id, 'synthetic relay test');
+          await waitFor(() => msg.status == 'out_of_range', 3000);
+          await Future<void>.delayed(const Duration(milliseconds: 700));
+          b.core.internet.networkChanged({'generation': 1, 'kind': 'mobile'});
+          await waitFor(
+            () => a.core.relayConnected(b.id) && b.core.relayConnected(a.id),
+            5000,
+          );
+          await waitFor(() => msg.status == 'delivered', 5000);
+          expect(msg['deliveryRoute'], 'mqttRelay');
+          expect(msg['relayReceipt'], label);
+          expect(
+            b.state.msgs(a.id)!.where((m) => m.text == msg.text),
+            hasLength(1),
+          );
+          a.core.internet.networkChanged({'generation': 2, 'kind': 'mobile'});
+          expect(a.core.relayConnected(b.id), false);
+          await waitFor(
+            () => a.core.relayConnected(b.id) && b.core.relayConnected(a.id),
+            5000,
+          );
+          b.core.internet.networkChanged({'generation': 2, 'kind': 'wifi'});
+          await waitFor(
+            () => a.core.relayConnected(b.id) && b.core.relayConnected(a.id),
+            5000,
+          );
+          final reply = await b.core.sendText(a.id, 'synthetic reply');
+          await waitFor(() => reply.status == 'delivered', 5000);
+          expect(reply['relayReceipt'], label);
+          expect(
+            a.state.msgs(b.id)!.where((m) => m.text == reply.text),
+            hasLength(1),
+          );
+          final data = random(100 * 1024);
+          final attachment = await a.core.sendAttachment(
+            b.id,
+            file(data, 'image/png'),
+            'image',
+          );
+          await waitFor(() => attachment.status == 'delivered', 8000);
+          final got = b.state.msgs(a.id)!.firstWhere((m) => m.att != null);
+          expect(await b.core.db.getBin('blobs', got.att!.attId!), data);
+          final group = await a.core.createGroup('Example', [b.id]);
+          await waitFor(() => b.core.chatOf(group.id) != null, 4000);
+          final groupMessage = await a.core.sendText(
+            group.id,
+            'synthetic group',
+          );
+          await waitFor(() => groupMessage.status == 'delivered', 5000);
+          expect(
+            (groupMessage['groupRoutes'] as Map)[b.id]['relayReceipt'],
+            label,
+          );
+          expect(
+            b.state.msgs(group.id)!.where((m) => m.text == groupMessage.text),
+            hasLength(1),
+          );
+          a.core.internet.restrictToRadio(true);
+          expect(a.core.relayConnected(b.id), false);
+          b.state.contact(a.id)!.verification = 'none';
+          expect(b.core.relayConnected(a.id), false);
+        },
+      );
+    }
+  }
   test(
     'radio-only cancels invitations and never revives old sockets',
     () async {

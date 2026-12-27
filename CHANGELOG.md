@@ -1,6 +1,10 @@
 # Istoric Messenger
 
-n## 0.66.180 · Android ARM64 · 6780 · Test
+## 0.66.181 · Android ARM64 · 6781 · Test
+
+Semnalizare automată, relee criptate, corecții Wi-Fi și optimizarea spațiului instalat. [Modificări și limite](VERSIUNE-0.66.181.md)
+
+## 0.66.180 · Android ARM64 · 6780 · Test
 
 Rutare P2P prin Wi-Fi, date mobile, Bluetooth și LoRa Meshtastic. [Modificări și compatibilitate](VERSIUNE-0.66.180.md)
 

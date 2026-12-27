@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +6,26 @@ import 'package:ripplo/routing/direct_peer.dart';
 import 'package:ripplo/util/byte_encoding.dart';
 
 void main() {
+  test('private and carrier addresses are flagged for direct invitations', () {
+    for (final ip in [
+      '192.168.1.1',
+      '10.0.0.1',
+      '172.31.0.1',
+      '100.64.0.1',
+      '100.127.255.254',
+      'fd00::1',
+    ]) {
+      expect(DirectPeer.privateAddress(InternetAddress(ip)), isTrue);
+    }
+    for (final ip in [
+      '172.32.0.1',
+      '100.128.0.1',
+      '100.63.0.1',
+      '2001:db8::1',
+    ]) {
+      expect(DirectPeer.privateAddress(InternetAddress(ip)), isFalse);
+    }
+  });
   test('all path combinations respect Wi-Fi, data, Bluetooth, radio order', () {
     for (var mask = 0; mask < 64; mask++) {
       bool has(int bit) => mask & bit != 0;

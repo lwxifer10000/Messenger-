@@ -144,7 +144,7 @@ mixin _Contacts on _Base {
     Opened r,
     bool silent, {
     int? localArrival,
-    DirectPeer? reply,
+    SealedLink? reply,
   }) async {
     silentNow = silent;
     try {
@@ -158,7 +158,7 @@ mixin _Contacts on _Base {
   Future<void> processOpenedInner(
     Opened r, {
     int? localArrival,
-    DirectPeer? reply,
+    SealedLink? reply,
   }) async {
     final ids = deriveIds(r.ik);
     final f = ids.ripploId;
@@ -265,7 +265,11 @@ mixin _Contacts on _Base {
           !previous.conflict &&
           previous.request == null &&
           previous.ik == b64(r.ik)) {
-        await _resolveSaved(f, m!['key']);
+        await _resolveSaved(
+          f,
+          m!['key'],
+          receiptVia: reply is RelayPeer ? reply.provider : null,
+        );
       }
       return;
     }

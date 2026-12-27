@@ -81,9 +81,9 @@ class _DeliveryQueue {
   final sending = <String, Future<void>>{};
   final checks = <String, _TransferCheck>{};
   final saved = <(String, String), Completer<bool>>{};
-  final peerReceipts = <DirectPeer, Set<Completer<bool>>>{};
+  final peerReceipts = <SealedLink, Set<Completer<bool>>>{};
 
-  void peerLost(DirectPeer link) {
+  void peerLost(SealedLink link) {
     for (final waiter
         in peerReceipts.remove(link) ?? const <Completer<bool>>{}) {
       if (!waiter.isCompleted) waiter.complete(false);
@@ -853,7 +853,7 @@ mixin _Msgs on _Base {
           (m) =>
               !m.attachmentMissing &&
               _eligible(m, id, false) &&
-              (p2pConnected(id) ||
+              (_onlinePeer(id) ||
                   _direct(id) ||
                   (_canRelay(m) &&
                       !mobile.pending(m, id) &&
@@ -992,7 +992,7 @@ mixin _Msgs on _Base {
       }
       if (!radio &&
           !_direct(id) &&
-          !p2pConnected(id) &&
+          !_onlinePeer(id) &&
           !_canRelay(m) &&
           !mobile._mediaCandidate(id, m)) {
         continue;

@@ -1401,7 +1401,8 @@ class ChatViewState extends State<ChatView> {
       for (final id in done) {
         final info = routes[id];
         if (info is! Map) continue;
-        final name = routeName(info['route']);
+        final name =
+            _receiptLabel(info['relayReceipt']) ?? routeName(info['route']);
         if (name != null) paths.add(info['tor'] == true ? '$name · Tor' : name);
       }
     }
@@ -1409,7 +1410,14 @@ class ChatViewState extends State<ChatView> {
     return un.isEmpty ? ok : '$ok · ${t('notReached', {'names': _names(un)})}';
   }
 
+  String? _receiptLabel(Object? provider) =>
+      provider == 'EMQX' || provider == 'HiveMQ'
+      ? t('relayReceipt', {'provider': provider})
+      : null;
+
   String? _confirmedRoute(Msg m) {
+    final receipt = _receiptLabel(m['relayReceipt']);
+    if (receipt != null) return receipt;
     final path = routeName(m['deliveryRoute']);
     return path != null && m['deliveredViaTor'] == true ? '$path · Tor' : path;
   }
@@ -1430,6 +1438,8 @@ class ChatViewState extends State<ChatView> {
     }
     if (m.status == 'delivered' && !isGroup) {
       if (m['readByPeer'] == true) return t('readByPeer');
+      final receipt = _receiptLabel(m['relayReceipt']);
+      if (receipt != null) return receipt;
       final path = _confirmedRoute(m);
       if (path != null) return t('routeDelivered', {'path': path});
       if (m['viaInternet'] == true) return t('netDelivered');
@@ -1451,7 +1461,10 @@ class ChatViewState extends State<ChatView> {
     final icon = switch (route == null ? null : m['deliveryRoute']) {
       'bluetooth' => LucideIcons.bluetooth,
       'localWifi' || 'wifi' || 'p2pWifi' => LucideIcons.wifi,
-      'p2pMobile' || 'meshtastic' || 'radio' => LucideIcons.radioTower,
+      'mqttRelay' ||
+      'p2pMobile' ||
+      'meshtastic' ||
+      'radio' => LucideIcons.radioTower,
       _ => delivered ? LucideIcons.checkCheck : LucideIcons.historyClock,
     };
     Widget capsule(

@@ -1,6 +1,6 @@
 """Verify native payloads of local Android builds before signing."""
 import argparse
-from zipfile import ZipFile
+from zipfile import ZIP_STORED, ZipFile
 
 from verify_signed_update import LIBS, check_elf, require
 
@@ -13,6 +13,7 @@ def verify(apk, architectures):
             if not entry.filename.startswith("lib/") or not entry.filename.endswith(".so"):
                 continue
             _, abi, name = entry.filename.split("/")
+            require(entry.compress_type == ZIP_STORED, f"Native library requires extraction: {entry.filename}")
             require(abi in files and name not in files[abi], f"Unexpected library: {entry.filename}")
             with archive.open(entry) as stream:
                 check_elf(stream, entry.filename, abi=abi)

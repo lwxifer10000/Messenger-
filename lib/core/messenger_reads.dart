@@ -124,6 +124,10 @@ extension _Reads on _Base {
             sent = (await transmit(pkt, 5000, link.node)).ok;
           }
         }
+        final relay = _relayFor(peer);
+        if (!sent && current() && relay != null) {
+          sent = await _peerSend(c, body, current, selected: relay);
+        }
         if (!sent && current() && mobile.available(peer)) {
           try {
             await mobile._post(

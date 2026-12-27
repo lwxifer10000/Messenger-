@@ -1,22 +1,26 @@
-# Messenger 0.66.180
+# Messenger 0.66.181
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.180 · Note și verificări](VERSIUNE-0.66.180.md) · [Audit funcțional](IMPLEMENTATION_MATRIX.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.181 · Note și verificări](VERSIUNE-0.66.181.md) · [Audit funcțional](IMPLEMENTATION_MATRIX.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.180 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.180) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.181 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.181) · [Licență AGPLv3](LICENSE)
 
 Messenger încearcă Wi-Fi, date mobile, Bluetooth și LoRa prin Meshtastic, în această ordine. [Configurarea P2P și limitele conexiunii directe](P2P-DIRECT.md)
 
-[APK public 0.66.180 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.180/Messenger-v0.66.180-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.180.md)
+[APK public 0.66.181 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.181/Messenger-v0.66.181-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.181.md)
 
 ## Setări în versiunea de dezvoltare
 
 Profilul, confidențialitatea și aspectul rămân în partea de sus. În Comunicare găsești conversațiile, apelurile și notificările. Conexiuni grupează rețeaua și stațiile radio. Sistem include copiile de siguranță, bateria și actualizările. Opțiunile pentru dispozitive apar doar când sunt disponibile.
 
 Pentru actualizare, deschide Setări → Actualizări și informații → Verifică acum.
+
+## Ce se schimbă în 0.66.181
+
+Pentru contactele verificate reciproc, aplicația poate folosi automat relee publice când conexiunea directă nu este disponibilă. Actualizați ambele telefoane. [Livrare, metadate vizibile și limite](RELEE-MESAJE.md)
 
 ## Ce se schimbă în 0.66.180
 

@@ -21,6 +21,8 @@ import io.flutter.embedding.android.FlutterFragment
 import io.github.nahida4479.ripplo.calls.VoiceService
 import io.github.nahida4479.ripplo.mesh.MeshService
 import io.github.nahida4479.ripplo.data.LegacyCleanup
+import io.github.nahida4479.ripplo.data.TemporaryCache
+import io.github.nahida4479.ripplo.update.UpdateEngine
 import io.flutter.embedding.engine.FlutterEngine
 import io.github.nahida4479.ripplo.bridge.RipploMeshPlugin
 import java.lang.ref.WeakReference
@@ -297,7 +299,10 @@ class MainActivity : FlutterFragmentActivity() {
             return
         }
         val app = applicationContext
-        kotlin.concurrent.thread(name = "legacy-cleanup") { LegacyCleanup.retire(app) }
+        kotlin.concurrent.thread(name = "storage-cleanup") {
+            LegacyCleanup.retire(app)
+            runCatching { TemporaryCache.prune(app.cacheDir, UpdateEngine.busy) }
+        }
         current = WeakReference(this)
         showOverLock(intent)
         super.onCreate(savedInstanceState)

@@ -8,9 +8,14 @@ import 'package:crypto/crypto.dart' show Hmac, sha256;
 import '../crypto/database_vault.dart';
 import '../util/byte_encoding.dart';
 
+abstract interface class SealedLink {
+  bool get connected;
+  Future<bool> send(Uint8List sealed);
+}
+
 /// One invitation, one contact, one connection. No hostname resolution,
 /// discovery, forwarding, STUN, TURN or third-party signalling.
-class DirectPeer {
+class DirectPeer implements SealedLink {
   DirectPeer({
     required this.authorized,
     required this.receive,
@@ -29,6 +34,7 @@ class DirectPeer {
   Timer? _timer;
   bool _closed = false;
   bool _started = false;
+  @override
   bool get connected => _active != null && !_closed && authorized();
   bool cellular = false;
   bool get closed => _closed;
@@ -56,11 +62,31 @@ class DirectPeer {
       !Platform.isAndroid ||
       _data.hasMatch(name) ||
       RegExp(r'^(?:v4-)?(?:wlan|swlan|wifi|p2p|ap[0-9])').hasMatch(name);
-  static Future<List<InternetAddress>> addresses() async => [
-    for (final i in await NetworkInterface.list())
-      for (final a in i.addresses)
-        if (_allowedInterface(i.name) && suitable(a)) a,
-  ];
+  static Future<List<InternetAddress>> addresses() async =>
+      (await endpoints()).map((e) => e.ip).toList();
+
+  static Future<List<({InternetAddress ip, bool mobile})>> endpoints() async {
+    final result = [
+      for (final i in await NetworkInterface.list())
+        for (final a in i.addresses)
+          if (_allowedInterface(i.name) && suitable(a))
+            (ip: a, mobile: _data.hasMatch(i.name)),
+    ];
+    int rank(({InternetAddress ip, bool mobile}) e) =>
+        (e.mobile ? 2 : 0) + (e.ip.type == InternetAddressType.IPv4 ? 0 : 1);
+    result.sort((a, b) => rank(a).compareTo(rank(b)));
+    return result;
+  }
+
+  static bool privateAddress(InternetAddress ip) {
+    final b = ip.rawAddress;
+    if (b.length == 16) return (b.first & 0xfe) == 0xfc;
+    return b[0] == 10 ||
+        b[0] == 172 && b[1] >= 16 && b[1] <= 31 ||
+        b[0] == 192 && b[1] == 168 ||
+        b[0] == 100 && b[1] >= 64 && b[1] <= 127;
+  }
+
   void _start() {
     if (_started || _closed || !authorized()) throw StateError('inactive');
     _started = true;
@@ -262,6 +288,7 @@ class DirectPeer {
   // Socket.flush owns the sink until it completes. Serialize concurrent
   // group messages, chunks and acknowledgements for this single peer.
   Future<void> _writes = Future.value();
+  @override
   Future<bool> send(Uint8List sealed) {
     final result = _writes.then((_) => _send(sealed));
     _writes = result.then<void>((_) {});
@@ -301,6 +328,7 @@ class DirectPeer {
 }
 
 Iterable<String> messagePaths({
+  bool relay = false,
   required bool wifiPeer,
   required bool mobilePeer,
   required bool localWifi,
@@ -312,6 +340,7 @@ Iterable<String> messagePaths({
     if (wifiPeer) yield 'p2pWifi';
     if (localWifi) yield 'localWifi';
     if (mobilePeer) yield 'p2pMobile';
+    if (relay) yield 'mqttRelay';
     if (bluetooth) yield 'bluetooth';
   }
   if (radio) yield 'meshtastic';

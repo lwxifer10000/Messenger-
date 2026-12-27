@@ -29,6 +29,11 @@ const Map<String, String> _en = {
       'Remove {name}? Each device stops sending after it receives the decision. Earlier copies remain.',
   'monitorFailed':
       'Profile change incomplete. Reapply the profile before sending.',
+  'relayReceipt': 'Delivery confirmed via {provider}',
+  'encryptedRelay': 'Encrypted relay',
+  'relayPaired': 'Verified peer online · Signal encryption',
+  'relayInfo':
+      'Automatic for verified contacts on both phones. Public test relays see IP addresses and traffic times. Messages wait locally until both phones connect.',
   'peerTitle': 'Direct P2P',
   'peerLocal':
       'Exchange contact details privately, then verify the contact and open their profile for a direct invitation.',
@@ -36,6 +41,10 @@ const Map<String, String> _en = {
       'Wi-Fi → Mobile data → Bluetooth → LoRa / Meshtastic. Direct connections expose your IP to the contact.',
   'peerHelp':
       'Both phones must be online. Choose a reachable address and send the code privately. Your contact can see your IP.',
+  'peerLocalOnly': 'Private address · use on the same network',
+  'peerCarrier': 'Private address · usually unreachable from the internet',
+  'peerUnreachable':
+      'Cannot reach the address. Check local network access or try another address.',
   'peerHost': 'Choose address and copy invitation',
   'peerPaste': 'Invitation code',
   'peerJoin': 'Connect directly',
@@ -1609,6 +1618,11 @@ const Map<String, String> _ro = {
       'Elimini persoana {name}? Fiecare telefon oprește trimiterea când primește decizia. Copiile anterioare rămân.',
   'monitorFailed':
       'Schimbare incompletă. Aplică din nou profilul înainte de trimitere.',
+  'relayReceipt': 'Livrare confirmată prin {provider}',
+  'encryptedRelay': 'Releu criptat',
+  'relayPaired': 'Contact verificat online · Criptare Signal',
+  'relayInfo':
+      'Conectare automată după verificarea reciprocă. Releele publice de test văd adresele IP și orele traficului. Mesajele așteaptă local până se conectează ambele telefoane.',
   'peerTitle': 'P2P direct',
   'peerLocal':
       'Schimbă datele de contact în privat, apoi verifică identitatea și deschide profilul contactului pentru invitația directă.',
@@ -1616,6 +1630,10 @@ const Map<String, String> _ro = {
       'Wi-Fi → Date mobile → Bluetooth → LoRa / Meshtastic. Contactul îți poate vedea IP-ul la conectarea directă.',
   'peerHelp':
       'Ambele telefoane trebuie să fie online. Alege o adresă accesibilă și trimite codul în privat. Contactul îți poate vedea IP-ul.',
+  'peerLocalOnly': 'Adresă privată · folosește aceeași rețea',
+  'peerCarrier': 'Adresă privată · de obicei inaccesibilă prin internet',
+  'peerUnreachable':
+      'Adresa nu răspunde. Verifică accesul la rețeaua locală sau încearcă altă adresă.',
   'peerHost': 'Alege adresa și copiază invitația',
   'peerPaste': 'Cod de invitație',
   'peerJoin': 'Conectează direct',

@@ -39,13 +39,17 @@ extension _SavedDelivery on _Base {
     }
   }
 
-  Future<void> _resolveSaved(String peer, Object? key) async {
+  Future<void> _resolveSaved(
+    String peer,
+    Object? key, {
+    String? receiptVia,
+  }) async {
     if (key is! String) return;
     final session = _delivery;
     final wait = session.saved[(peer, key)];
     // A successful waiter also advances fanout. Keep it pending on disk
     // failure so a replay can commit the receipt before the queue changes.
-    await _storeSaved(peer, key);
+    await _storeSaved(peer, key, receiptVia);
     // Private mailboxes can deliver the proof after the initial waiter timed out.
     if (!session.closed && key.startsWith('g/')) {
       final chat = chatOf(key.substring(2));
@@ -64,7 +68,7 @@ extension _SavedDelivery on _Base {
     }
   }
 
-  Future<void> _storeSaved(String peer, String key) async {
+  Future<void> _storeSaved(String peer, String key, String? receiptVia) async {
     // A genuine receipt may arrive after the transport timeout or after
     // restart. Do not lose it just because the per-attempt timer expired.
     if (_delivery.closed || !key.startsWith('m/')) return;
@@ -80,14 +84,19 @@ extension _SavedDelivery on _Base {
         !(msg.undelivered?.contains(peer) ?? false)) {
       return;
     }
-    await _commitReceipt(msg, peer);
+    await _commitReceipt(
+      msg,
+      peer,
+      relayReceipt: receiptVia,
+      route: receiptVia == null ? null : 'mqttRelay',
+    );
     _delivery.savedReceipts++;
   }
 
   Future<void> _confirmSaved(
     Contact peer,
     String key, {
-    DirectPeer? reply,
+    SealedLink? reply,
   }) async {
     final session = _delivery;
     if (session.closed || !consented(peer) || peer.conflict) return;
@@ -170,7 +179,7 @@ extension _SavedDelivery on _Base {
     required bool Function() active,
     bool retry = false,
     bool probe = true,
-    DirectPeer? connection,
+    SealedLink? connection,
   }) async {
     final q = _delivery;
     final k = (peer.id, key);
@@ -244,7 +253,7 @@ extension _SavedDelivery on _Base {
     // Re-read the live paths after each unsuccessful attempt. Android may
     // switch networks or add a second medium for the same mesh node.
     final used = <Object>{};
-    (String, String?, DirectPeer?)? nextRoute() {
+    (String, String?, SealedLink?)? nextRoute() {
       final local = state.settings.nearbyOff ? null : _localLink(to);
       final node = local?.node;
       final links = local?['links'];
@@ -261,7 +270,9 @@ extension _SavedDelivery on _Base {
           .firstOrNull;
       final wifiPeer = next(false);
       final mobilePeer = next(true);
+      final relay = _relayFor(to, used);
       final path = messagePaths(
+        relay: relay != null,
         wifiPeer: wifiPeer != null,
         mobilePeer: mobilePeer != null,
         localWifi: media.any(
@@ -275,7 +286,9 @@ extension _SavedDelivery on _Base {
         radioOnly: internet.radioOnly,
       ).where((path) => !used.contains(path)).firstOrNull;
       if (path == null) return null;
-      final selected = path == 'p2pMobile'
+      final selected = path == 'mqttRelay'
+          ? relay
+          : path == 'p2pMobile'
           ? mobilePeer
           : path == 'p2pWifi'
           ? wifiPeer
@@ -283,18 +296,18 @@ extension _SavedDelivery on _Base {
       return (path, node, selected);
     }
 
-    while (valid() && used.length < 5) {
+    while (valid() && used.length < 5 + relayServers.length) {
       final route = nextRoute();
       if (route == null) return txFail;
       final (path, node, selected) = route;
       used.add(selected ?? path);
       final wireless = path == 'meshtastic';
-      final direct = path == 'p2pWifi' || path == 'p2pMobile';
+      final direct = selected != null;
       Future<TxResult> attempt() async {
         if (!valid()) return txFail;
         if (direct) {
           final peer = selected;
-          if (peer == null || !peer.connected) return txFail;
+          if (!peer.connected) return txFail;
           final sent = await _peerSend(
             c,
             {...body, 'savedV1': true},
@@ -358,8 +371,18 @@ extension _SavedDelivery on _Base {
               connection: selected,
             )
           : await attempt();
+      if (selected is RelayPeer) selected.deliveryResult(result.ok);
       if (result.ok) {
         if (msg == null) return result;
+        // A late proof may have committed the original route while we were
+        // waiting on another broker or Bluetooth.
+        final groupRoutes = msg['groupRoutes'];
+        final proof = msg.chatId == to
+            ? msg['relayReceipt']
+            : groupRoutes is Map && groupRoutes[to] is Map
+            ? groupRoutes[to]['relayReceipt']
+            : null;
+        if (proof != null) return result;
         msg['deliveryRoute'] = path;
         if (msg.chatId != to) {
           final previous = msg['groupRoutes'];
@@ -502,7 +525,7 @@ extension _SavedDelivery on _Base {
                       Map<String, Object?>.from(body),
                       active,
                     )
-                  : p2pConnected(id) || peer['savedV1'] == true
+                  : _onlinePeer(id) || peer['savedV1'] == true
                   ? await _withSaved(peer, 'g/${chat.id}', send, active: active)
                   : await send();
               if (!active() || !result.ok) return false;

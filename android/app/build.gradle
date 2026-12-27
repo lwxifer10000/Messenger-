@@ -48,7 +48,8 @@ android {
             excludes += ['libsignal_jni*.dylib', 'signal_jni*.dll']
         }
         jniLibs {
-            useLegacyPackaging = true
+            // Load aligned libraries from the APK without a second extracted copy.
+            useLegacyPackaging = false
             excludes += ["**/libsimplex.so", "**/libtor.so", "**/libgojni.so", "**/libnostr_sdk_ffi.so", "**/libjnidispatch.so"]
             // Exclude other ABIs from transitive AARs before merging and
             // stripping. The selected 64-bit ABIs are filtered by ndk above.
@@ -75,8 +76,8 @@ android {
     buildTypes {
         release {
             if (ripploKeystore) signingConfig signingConfigs.release
-            minifyEnabled false
-            shrinkResources false
+            minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }

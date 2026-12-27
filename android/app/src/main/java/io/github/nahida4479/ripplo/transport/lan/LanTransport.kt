@@ -2,6 +2,8 @@ package io.github.nahida4479.ripplo.transport.lan
 
 import io.github.nahida4479.ripplo.bridge.WifiPermissions
 import android.content.Context
+import android.net.Network
+import android.os.Build
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import io.github.nahida4479.ripplo.mesh.MeshEngine
@@ -19,7 +21,8 @@ import java.util.ArrayDeque
 
 internal class LanTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, engine) {
 
-    private class Peer(val host: InetAddress, val port: Int, val tag: String) {
+    private class Peer(val hosts: List<InetAddress>, val port: Int, val tag: String, val network: Network?) {
+        val host get() = hosts.first()
         var lastTry = 0L
         var fails = 0
     }
@@ -159,17 +162,15 @@ internal class LanTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
     }
 
     private fun handleResolved(i: NsdServiceInfo) {
-        val host = i.host ?: return
+        val hosts = lanCandidates(if (Build.VERSION.SDK_INT >= 34) i.hostAddresses else listOfNotNull(i.host), ::isLocal)
+        val host = hosts.firstOrNull() ?: return
+        val network = if (Build.VERSION.SDK_INT >= 33) i.network else null
         log("resolved " + i.serviceName + " " + host.hostAddress + ":" + i.port)
         val nt = i.attributes?.get("nt")
         val tag = if (nt == null) "" else String(nt, Charsets.US_ASCII)
         if (tag == engine.nodeTag()) return
-        if (isLocal(host)) {
-            log("skip own address " + host.hostAddress + " " + i.serviceName)
-            return
-        }
         engine.noteSeen(tag, "lan")
-        val p = Peer(host, i.port, tag)
+        val p = Peer(hosts, i.port, tag, network)
         synchronized(this) {
             peers[i.serviceName] = p
             resolveTries.remove(i.serviceName)
@@ -228,9 +229,14 @@ internal class LanTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
         Thread({
             try {
                 if (force) Diag.stage("lan", p.tag, "connecting", key)
-                Socket().handoff { s ->
-                    s.connect(InetSocketAddress(p.host, p.port), 5000)
-                    open(s, true)
+                // Keep discovery and dialing on the same network even when
+                // mobile data is Android's default. Never retry off-network.
+                dialLan(p.hosts) { address, timeout ->
+                    Socket().handoff { s ->
+                        p.network?.bindSocket(s)
+                        s.connect(InetSocketAddress(address, p.port), timeout)
+                        open(s, true)
+                    }
                 }
                 if (force) Diag.stage("lan", p.tag, "linked", "link ready $key")
                 p.fails = 0

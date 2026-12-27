@@ -16,7 +16,7 @@ class DirectPeerCard extends StatefulWidget {
 
 class _DirectPeerCardState extends State<DirectPeerCard> {
   final code = TextEditingController();
-  List<InternetAddress> addresses = [];
+  List<({InternetAddress ip, bool mobile})> addresses = [];
   bool busy = false;
   @override
   void dispose() {
@@ -29,7 +29,7 @@ class _DirectPeerCardState extends State<DirectPeerCard> {
     setState(() => busy = true);
     try {
       if (list) {
-        addresses = await DirectPeer.addresses();
+        addresses = await DirectPeer.endpoints();
         if (addresses.isEmpty) throw StateError('offline');
       } else {
         final ticket = await api.core.pairDirect(
@@ -50,6 +50,8 @@ class _DirectPeerCardState extends State<DirectPeerCard> {
           if (mounted) toast(t('peerCopied'));
         }
       }
+    } on SocketException {
+      if (mounted) toast(t('peerUnreachable'));
     } catch (_) {
       if (mounted) toast(t('peerError'));
     } finally {
@@ -63,6 +65,13 @@ class _DirectPeerCardState extends State<DirectPeerCard> {
     final pending = api.core.p2pPending(widget.id);
     return RCard(
       children: [
+        REntry(
+          LucideIcons.radioTower,
+          t('encryptedRelay'),
+          subtitle: RHint(
+            t(api.core.relayConnected(widget.id) ? 'relayPaired' : 'relayInfo'),
+          ),
+        ),
         REntry(
           LucideIcons.wifi,
           t('peerTitle'),
@@ -92,8 +101,15 @@ class _DirectPeerCardState extends State<DirectPeerCard> {
           for (final a in addresses)
             REntry(
               LucideIcons.send,
-              a.address,
-              onTap: busy ? null : () => run(host: a),
+              a.ip.address,
+              subtitle: RHint(
+                [
+                  t(a.mobile ? 'routeMobile' : 'routeWifi'),
+                  if (DirectPeer.privateAddress(a.ip))
+                    t(a.mobile ? 'peerCarrier' : 'peerLocalOnly'),
+                ].join(' · '),
+              ),
+              onTap: busy ? null : () => run(host: a.ip),
             ),
           RField(
             controller: code,

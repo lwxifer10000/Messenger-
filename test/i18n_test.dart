@@ -13,8 +13,15 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'encryptedRelay',
+      'relayReceipt',
+      'relayPaired',
+      'relayInfo',
       'peerActive',
       'peerCopied',
+      'peerLocalOnly',
+      'peerCarrier',
+      'peerUnreachable',
       'peerError',
       'peerHelp',
       'peerHost',

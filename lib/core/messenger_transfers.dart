@@ -93,12 +93,19 @@ extension _Transfers on _Base {
       return (via: 'p2pMobile', medium: 'p2pMobile');
     }
 
+    if (relayConnected(id)) return (via: 'mqttRelay', medium: 'mqttRelay');
     if (n != null) return (via: n.node, medium: n.medium);
     return directOnly ? null : (via: 'local', medium: 'mesh');
   }
 
   bool _isPeerRoute(_FileRoute route) =>
-      route.via == 'p2pWifi' || route.via == 'p2pMobile';
+      route.via == 'p2pWifi' ||
+      route.via == 'p2pMobile' ||
+      route.via == 'mqttRelay';
+
+  SealedLink? _filePeer(String id, _FileRoute route) => route.via == 'mqttRelay'
+      ? _relayFor(id)
+      : _peer(id, cellular: route.via == 'p2pMobile');
   Future<TxResult> _sendFileFrame(
     String id,
     _FileRoute route,
@@ -106,7 +113,7 @@ extension _Transfers on _Base {
     int timeout,
   ) async {
     if (!_isPeerRoute(route)) return transmit(packet, timeout, route.via);
-    final link = _peer(id, cellular: route.via == 'p2pMobile');
+    final link = _filePeer(id, route);
     final c = contactOf(id);
     if (link == null || c == null) return txFail;
     final data = decodePacket(packet).payload;
@@ -183,7 +190,7 @@ extension _Transfers on _Base {
       if (current == null) return txFail;
       if (current.via != 'local') directOnly = true;
       final window = switch (current.medium) {
-        'ble' || 'p2pWifi' || 'p2pMobile' => 1,
+        'ble' || 'p2pWifi' || 'p2pMobile' || 'mqttRelay' => 1,
         'l2cap' => 2,
         _ => chunkWindow,
       };
@@ -212,6 +219,8 @@ extension _Transfers on _Base {
             return;
           }
           credit(credited + 1);
+          // Keep the receiver's bounded queue and shared relay responsive.
+          if (current.via == 'mqttRelay' && next < total) await sleep(150);
         }
       }
 
@@ -240,7 +249,7 @@ extension _Transfers on _Base {
                 peer,
                 body,
                 active,
-                selected: _peer(rid, cellular: current.via == 'p2pMobile'),
+                selected: _filePeer(rid, current),
               ),
               hops: null,
               error: false,
@@ -444,7 +453,7 @@ extension _Transfers on _Base {
     await _transferOpened(opened);
   }
 
-  Future<void> _transferOpened(Opened opened, {DirectPeer? reply}) async {
+  Future<void> _transferOpened(Opened opened, {SealedLink? reply}) async {
     final q = _delivery;
     final ids = deriveIds(opened.ik);
     final f = ids.ripploId;

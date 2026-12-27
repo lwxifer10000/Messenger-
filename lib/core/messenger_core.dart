@@ -1,4 +1,5 @@
 import '../routing/direct_peer.dart';
+import '../routing/mqtt_relay.dart';
 import 'live_position.dart' show LiveClock;
 import 'xftp_receipt.dart';
 import '../routing/private_routes.dart';
@@ -49,6 +50,7 @@ import 'app_state.dart';
 import 'reactions.dart';
 
 part 'messenger_messages.dart';
+part 'messenger_relays.dart';
 part 'moderation.dart';
 part 'membership.dart';
 part 'authority.dart';
@@ -261,6 +263,14 @@ class DiscoverRound {
 }
 
 abstract class _Base {
+  final RelayDial? relayDial;
+  final _buses = <RelayBus>[];
+  final _relayMembers = <String, (Contact, String)>{};
+  Timer? _relayTimer;
+  int _relayEpoch = 0;
+  bool relayConnected(String id) => _relayFor(id) != null;
+  bool _onlinePeer(String id) => p2pConnected(id) || relayConnected(id);
+
   final _peers = <String, List<DirectPeer>>{};
   DirectPeer? _peer(String id, {bool? cellular}) => _peers[id]
       ?.where(
@@ -327,37 +337,7 @@ abstract class _Base {
           fire(_sendReads(id));
         }
       },
-      receive: (payload) async {
-        enqueue(() async {
-          if (!link.connected) return;
-          final r = await mesh.signalOpen(payload);
-          if (!link.connected || b64(r.ik) != ik || r.tag != hex(tagOf(c))) {
-            return;
-          }
-          final body = jsonDecode(unutf8(r.plaintext));
-          if (body is! Map) return;
-          if (body['t'] == 'fileState' || body['t'] == 'fileCheck') {
-            await _transferOpened(r, reply: link);
-            return;
-          }
-          if (body['t'] == 'peerChunk1') {
-            final bytes = unb64(body['data'] as String);
-            if (bytes.length > chunkSize + 64) return;
-            await onChunk(
-              decodePacket(
-                encodePacket(
-                  type: PacketType.data,
-                  dest: me.tag,
-                  payload: bytes,
-                ),
-              ),
-            );
-            return;
-          }
-          await processOpened(r, false, reply: link);
-        });
-        await queue;
-      },
+      receive: (payload) => _acceptSealed(c, ik, link, payload),
     );
     (_peers[id] ??= []).add(link);
     try {
@@ -376,11 +356,44 @@ abstract class _Base {
     }
   }
 
+  Future<void> _acceptSealed(
+    Contact c,
+    String ik,
+    SealedLink link,
+    Uint8List payload,
+  ) async {
+    enqueue(() async {
+      if (!link.connected) return;
+      final r = await mesh.signalOpen(payload);
+      if (!link.connected || b64(r.ik) != ik || r.tag != hex(tagOf(c))) {
+        return;
+      }
+      final body = jsonDecode(unutf8(r.plaintext));
+      if (body is! Map) return;
+      if (body['t'] == 'fileState' || body['t'] == 'fileCheck') {
+        await _transferOpened(r, reply: link);
+        return;
+      }
+      if (body['t'] == 'peerChunk1') {
+        final bytes = unb64(body['data'] as String);
+        if (bytes.length > chunkSize + 64) return;
+        await onChunk(
+          decodePacket(
+            encodePacket(type: PacketType.data, dest: me.tag, payload: bytes),
+          ),
+        );
+        return;
+      }
+      await processOpened(r, false, reply: link);
+    });
+    await queue;
+  }
+
   Future<bool> _peerSend(
     Contact c,
     Map<String, Object?> body,
     bool Function() active, {
-    DirectPeer? selected,
+    SealedLink? selected,
   }) async {
     final link = selected ?? _peer(c.id, cellular: false) ?? _peer(c.id);
     if (link == null || !link.connected || !active()) return false;
@@ -392,6 +405,7 @@ abstract class _Base {
 
   _Base({
     required this.mesh,
+    this.relayDial,
     this.dbName = 'ripplo',
     RipploState? state,
     Notifier? notifier,
@@ -694,7 +708,7 @@ abstract class _Base {
     String id,
     Map body, {
     bool local = false,
-    DirectPeer? reply,
+    SealedLink? reply,
   }) async {
     if (!canSharePosition(id)) return;
     final identity = contactOf(id)!.ik!;
@@ -1294,6 +1308,7 @@ abstract class _Base {
     Msg msg,
     String peer, {
     bool read = false,
+    String? relayReceipt,
     String? route,
     bool viaTor = false,
   }) {
@@ -1313,12 +1328,18 @@ abstract class _Base {
         if (read) 'readByPeer': true,
         if (route != null) ...{
           'deliveryRoute': route,
+          if (msg.chatId == peer && relayReceipt != null)
+            'relayReceipt': relayReceipt,
           'viaInternet': true,
           if (msg.chatId != peer)
             'groupRoutes': <String, Object?>{
               if (msg['groupRoutes'] is Map)
                 ...(msg['groupRoutes'] as Map).cast<String, Object?>(),
-              peer: {'route': route, 'tor': viaTor},
+              peer: {
+                'route': route,
+                'tor': viaTor,
+                'relayReceipt': ?relayReceipt,
+              },
             }
           else if (viaTor)
             'deliveredViaTor': true,
@@ -2189,6 +2210,11 @@ abstract class _Base {
     );
     unsubs.add(mesh.on('loraReach', (e) => onLoraReach('${e['dest']}')));
     unsubs.add(mesh.on('opened', (rec) => enqueue(() => handleOpened(rec))));
+    if (Platform.isAndroid || relayDial != null) {
+      state.removeListener(_scheduleRelays);
+      state.addListener(_scheduleRelays);
+      _scheduleRelays();
+    }
     await _startTransport();
     fire(mesh.setHello(b64(me.card), state.settings.hidden));
     for (final n in await mesh.getNeighbors()) {
@@ -2205,6 +2231,13 @@ abstract class _Base {
     fire(flushUnsends());
     logTimer?.cancel();
     logTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (Platform.isAndroid || relayDial != null) {
+        if (_relayMembers.length !=
+            (_buses.firstOrNull?.contacts.length ?? 0)) {
+          _stopRelays();
+        }
+        _scheduleRelays();
+      }
       _reviewLocalOutbox();
       _resumeModeration();
       fire(flushPendingLogs());
@@ -2228,6 +2261,8 @@ abstract class _Base {
   }
 
   Future<void> close() async {
+    state.removeListener(_scheduleRelays);
+    _stopRelays();
     _stopPeers();
     for (final timer in _inboxRetries.values) {
       timer.cancel();
@@ -3441,12 +3476,12 @@ abstract class _Base {
     Opened r,
     bool silent, {
     int? localArrival,
-    DirectPeer? reply,
+    SealedLink? reply,
   });
   Future<void> processOpenedInner(
     Opened r, {
     int? localArrival,
-    DirectPeer? reply,
+    SealedLink? reply,
   });
   Future<void> onOpenFailed(Object e);
   Future<Contact> addContact({
@@ -3494,6 +3529,7 @@ class Core extends _Base with _Msgs, _Contacts {
   }) => _moderate(group, action, target, value: value, message: message);
   Core({
     required super.mesh,
+    super.relayDial,
     super.dbName,
     super.state,
     super.notifier,
