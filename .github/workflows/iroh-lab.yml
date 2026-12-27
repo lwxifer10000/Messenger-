@@ -41,3 +41,7 @@ jobs:
           flutter pub get --enforce-lockfile
           flutter analyze --no-pub
           flutter test --no-pub -j 2 test/production_routes_test.dart test/delivery_plan_test.dart test/tor_policy_test.dart test/direct_peer_test.dart
+      - name: Exercise two Messenger cores with a local mailbox and native QUIC
+        run: |
+          dart run iroh_quic:setup
+          flutter test --no-pub --dart-define=IROH_LAB=true --reporter expanded test/iroh_sessions_test.dart
