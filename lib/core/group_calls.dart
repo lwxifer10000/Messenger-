@@ -140,6 +140,7 @@ class _Room {
   bool announced = false, starting = false;
   final votes = <String>{}, finished = <String>{};
   final clips = <String>[];
+  final mediaPaths = <String>{};
   String? request;
   RecordingWriter? writer;
   int keep = 7;
@@ -1462,6 +1463,16 @@ class GroupCalls extends ChangeNotifier {
       }
       // Hold only dual-path speech briefly so a repaired packet can
       // precede the next local batch. Commit replay state at playout.
+      if (kind < 2) {
+        final medium = online ? 'TURN' : _core.neighborOf(peer, null)?.medium;
+        if (medium == 'TURN') {
+          r.mediaPaths.add('TURN');
+        } else if (isCallWifi(medium)) {
+          r.mediaPaths.add('Wi-Fi');
+        } else if (isCallBluetooth(medium)) {
+          r.mediaPaths.add('Bluetooth');
+        }
+      }
       if (away && kind < 2) {
         r.seq[key] = frame.seq;
         r.last[peer] = ms;
@@ -1737,6 +1748,7 @@ class GroupCalls extends ChangeNotifier {
         r.host ? 'out' : 'in',
         r.video,
         group: true,
+        route: r.mediaPaths.isEmpty ? null : r.mediaPaths.join(' · '),
         participants: [...r.members],
         clips: [...r.clips],
       );

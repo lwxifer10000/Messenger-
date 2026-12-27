@@ -138,10 +138,11 @@ class _ChatsViewState extends State<ChatsView> {
     await _apply(chats, 'archived', restore ? null : true);
     if (!mounted) return;
     setState(() => undo = restore ? [] : chats);
-    if (!restore)
+    if (!restore) {
       undoTimer = Timer(const Duration(seconds: 5), () {
         if (mounted) setState(() => undo = []);
       });
+    }
   }
 
   Future<void> mute(Chat chat) async {

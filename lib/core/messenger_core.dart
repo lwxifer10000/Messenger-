@@ -623,7 +623,17 @@ abstract class _Base {
           ms,
           call?.dir,
           call?['videoRequested'] == true || call?['usedVideo'] == true,
-          route: call?['mediaRoute'] as String?,
+          route: ms <= 0 ? null : switch (call?['mediaRoute'] ?? call?['callMedium']) {
+            'lan' => 'Wi-Fi LAN',
+            'wifi-direct' => 'Wi-Fi Direct',
+            'wifi-aware' => 'Wi-Fi Aware',
+            'l2cap' || 'ble' => 'Bluetooth',
+            'mobile' => call?['viaTurn'] == true ? 'TURN · ${t('routeMobile')}' : t('routeMobile'),
+            'wifi' => call?['viaTurn'] == true ? 'TURN · Wi-Fi' : 'Wi-Fi',
+            'vpn' => 'VPN',
+            'ethernet' => 'Ethernet',
+            _ => call?['viaTurn'] == true ? 'TURN' : null,
+          },
         );
       },
     );
