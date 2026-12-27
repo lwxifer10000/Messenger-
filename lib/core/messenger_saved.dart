@@ -441,7 +441,7 @@ extension _SavedDelivery on _Base {
       }
       if (!active() || msg.undelivered?.contains(to) != true) return txFail;
     }
-    if (!mobile.supported && mesh.isNative && body['t'] == 'msg') {
+    if (_directDelivery && body['t'] == 'msg') {
       return _routePeerPacket(c, 'm/${msg.id}', body, active, msg: msg);
     }
     // SMP has its own persistent receipt protocol. A local fallback still
@@ -539,7 +539,7 @@ extension _SavedDelivery on _Base {
             }
 
             try {
-              final result = !mobile.supported && mesh.isNative
+              final result = _directDelivery
                   ? await _routePeerPacket(
                       peer,
                       'g/${chat.id}',

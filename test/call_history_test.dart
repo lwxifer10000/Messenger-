@@ -124,10 +124,7 @@ void main() {
           (w) => w is RIconBtn && w.icon == LucideIcons.phone,
         ),
       );
-      await tester.pumpAndSettle();
-      expect(find.text(t('videoCall')), findsOneWidget);
-      await tester.tap(find.text(t('audioCall')));
-      await tester.pumpAndSettle();
+      await tester.pump();
       expect(prompts, 1);
       expect(ui.toastText, t('err_call_mic'));
       expect(core.state.call, isNull);
@@ -183,6 +180,15 @@ void main() {
         await tester.tap(find.text(t('galleryVideo')));
         await tester.pumpAndSettle();
         expect(find.textContaining('1:05'), findsOneWidget);
+        await tester.tap(find.byWidgetPredicate(
+          (w) => w is RIconBtn && w.icon == LucideIcons.phone,
+        ));
+        await tester.pumpAndSettle();
+        expect(find.text(t('videoCall')), findsOneWidget);
+        expect(find.text(t('audioCall')), findsOneWidget);
+        await tester.tap(find.text(t('cancel')));
+        await tester.pumpAndSettle();
+        expect(a.state.call, isNull);
         await db.delMsg('record2');
         await tester.pumpAndSettle();
         expect(find.text(t('callNoMatch')), findsOneWidget);

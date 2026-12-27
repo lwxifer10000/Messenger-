@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'package:ripplo/crypto/contact_card_codec.dart' show RipploError;
 import 'support/relay_fixture.dart';
+import 'simplex_test.dart' show Mailbox;
 import 'package:ripplo/routing/mqtt_relay.dart';
 import 'dart:typed_data';
 
@@ -79,6 +81,8 @@ void main() {
       expect(settings['securityProfile'], 'maximum');
       expect(current.state.settings.maximum, isTrue);
       expect(settings['torOnion'], isTrue);
+      expect(settings['publicRelays'], isFalse);
+      await expectLater(current.setPublicRelays(true), throwsA(isA<RipploError>()));
       expect(settings['language'], 'ro');
       expect(current.state.settings.readReceipts, false);
       expect(current.state.settings.privateAlerts, true);
@@ -88,6 +92,7 @@ void main() {
 
   Future<(User, User)> pair({
     RelayDial? dial,
+    bool smpCapable = false,
     int ack = 1500,
     int resend = 150,
   }) async {
@@ -98,6 +103,7 @@ void main() {
       final core = Core(
         mesh: mesh,
         relayDial: dial,
+        mobileFactory: smpCapable ? () async => Mailbox() : null,
         raw: MemoryRawStore(),
         timing: {...timing, 'ack': ack, 'radioGrace': 100, 'resend': resend},
         notifier: (_) {},
@@ -122,6 +128,32 @@ void main() {
     b.state.contact(a.id)!.verification = 'manual';
     return (a, b);
   }
+
+  test('SMP capable build uses MQTT only by choice and stops on withdrawal', () async {
+    final server = RelayFixture();
+    await server.start();
+    addTearDown(server.close);
+    var attempts = 0;
+    final (a, b) = await pair(smpCapable: true, dial: (url) {
+      attempts++;
+      return server.connect();
+    });
+    for (final u in [a, b]) {
+      u.core.internet.networkChanged({'generation': 1, 'kind': 'wifi'});
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 450));
+    expect(attempts, 0);
+    for (final u in [a, b]) {
+      await u.core.setPublicRelays(true);
+    }
+    await waitFor(() => a.core.relayConnected(b.id) && b.core.relayConnected(a.id), 5000);
+    final msg = await a.core.sendText(b.id, 'opt-in test');
+    await waitFor(() => msg.status == 'delivered', 5000);
+    expect(b.state.msgs(a.id)!.where((m) => m.text == msg.text), hasLength(1));
+    await a.core.setPublicRelays(false);
+    expect(a.core.relayConnected(b.id), isFalse);
+    expect((await a.core.db.get('kv', 'settings') as Map)['publicRelays'], false);
+  });
 
   test(
     'automatic relay failover, tamper rejection and authenticated storage',

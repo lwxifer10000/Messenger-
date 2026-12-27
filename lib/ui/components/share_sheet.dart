@@ -34,22 +34,21 @@ class ShareSheet extends StatelessWidget {
         await api.sendText(c.id, text);
       } else {
         final input = await File(s.path!).open();
-        late final Uint8List data;
+        late final Uint8List bytes;
         try {
           final length = await input.length();
           if (length > api.maxFile) {
             toast(t('fileTooBig'));
             return;
           }
-          data = await input.read(length);
-          if (data.length != length || await input.length() != length) {
+          bytes = await input.read(length);
+          if (bytes.length != length || await input.length() != length) {
             throw const FormatException('file changed');
           }
         } finally {
           await input.close();
         }
         if (!identical(ui.share, s)) return;
-        final bytes = data;
         await api.sendAttachment(c.id, (
           bytes: bytes,
           type: s.mime ?? '',

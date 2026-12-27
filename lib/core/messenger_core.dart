@@ -1894,17 +1894,29 @@ abstract class _Base {
     if (mesh.isNative &&
         !mobile.supported &&
         settings is Map &&
-        settings.containsKey('securityProfile') &&
-        !state.settings.maximum) {
+        settings.containsKey('securityProfile')) {
       final prefs = state.settings;
-      for (final k in [
-        'securityProfile',
-        'torSmp',
-        'torOnion',
-        'torBridges',
-        'torSnowflake',
-      ]) {
-        prefs.remove(k);
+      if (prefs.maximum) {
+        // Keep the policy and its Tor configuration for a compatible build.
+        // Persist the independent privacy choices even if the user later
+        // explicitly selects Balanced. No relay consent is inferred.
+        for (final k in ['privateAlerts', 'hidden', 'relayOnly', 'directMesh']) {
+          prefs[k] = true;
+        }
+        for (final k in ['readReceipts', 'autoAttachments', 'autoVideoPreview',
+          'autoUpdate', 'buzzAlerts', 'publicRelays']) {
+          prefs[k] = false;
+        }
+      } else {
+        for (final k in [
+          'securityProfile',
+          'torSmp',
+          'torOnion',
+          'torBridges',
+          'torSnowflake',
+        ]) {
+          prefs.remove(k);
+        }
       }
       await db.put('kv', 'settings', {...prefs});
     }
@@ -2450,7 +2462,7 @@ abstract class _Base {
       // A returning known node can be available before its new hello card.
       final missing = <String>{
         for (final m in state.outbox.values)
-          if ((m.att != null || mesh.isNative && !mobile.supported) &&
+          if ((m.att != null || _directDelivery) &&
               m.waiting &&
               !m.unsent &&
               !m.retryPaused)

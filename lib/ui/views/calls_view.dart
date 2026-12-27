@@ -74,7 +74,7 @@ class _CallsViewState extends State<CallsView> {
       historyPeers: limit == 200 ? null : widget.state.contacts.keys
           .where((id) => !widget.state.hidesChat(id)).toList(),
     ).then((rows) {
-      if (valid()) more = limit == 200 ? rows.length >= 200 : rows.length > limit;
+      if (valid()) more = limit == 200 ? db?.fullCallIndex == true : rows.length > limit;
       return rows.take(limit).toList();
     });
   }

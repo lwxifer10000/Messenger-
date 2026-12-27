@@ -275,6 +275,9 @@ class Db {
   final _shownCalls = <String>{};
   final callRevision = ValueNotifier<int>(0);
 
+  bool _fullCallIndex = false;
+  bool get fullCallIndex => _fullCallIndex;
+
   Future<List<String>> _callIds() async {
     final ids = await get('kv', _callIndex);
     if (ids == null) return [];
@@ -305,13 +308,17 @@ class Db {
           row['chatId'] is! String ||
           row['ts'] is! int ||
           (row['ts'] as int).abs() > 8640000000000000 ||
-          deleting.contains(id)) return;
+          deleting.contains(id)) {
+        return;
+      }
       final call = row['callRecord'];
       if (call is! Map ||
           !const {'in', 'out'}.contains(call['dir']) ||
           call['reason'] is! String ||
           call['ms'] is! int ||
-          call['video'] is! bool) return;
+          call['video'] is! bool) {
+        return;
+      }
       rows.add(row);
     }
     void trim() {
@@ -323,6 +330,7 @@ class Db {
     }
     final ids = await _callIds();
     if (current?.call() == false) return [];
+    _fullCallIndex = ids.length == 200;
     _shownCalls
       ..clear()
       ..addAll(ids);

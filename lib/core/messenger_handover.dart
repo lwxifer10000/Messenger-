@@ -84,7 +84,7 @@ extension _Handover on _Base {
   // A station returning is not evidence that every peer is reachable.
   // The serverless sender can try a confirmed peer for the first time.
   // Limit each station wake to one eligible text, even without radio history.
-  bool _radioCandidate(Contact peer) => mesh.isNative && !mobile.supported
+  bool _radioCandidate(Contact peer) => _directDelivery
       ? !state.settings.nearbyOff && !state.settings.directMesh
       : _recent(peer);
 
@@ -128,7 +128,7 @@ extension _Handover on _Base {
           }
           final remaining = tm('resend') - (now() - (q.radioAt[id] ?? 0));
           if (remaining > 0) {
-            if (defer && mesh.isNative && !mobile.supported) {
+            if (defer && _directDelivery) {
               delay = min(delay ?? tm('resend'), remaining);
             }
             continue;

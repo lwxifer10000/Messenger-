@@ -1636,6 +1636,7 @@ class MobileFallback {
       if (!valid()) return;
     }
     if (!simplexOn) await _updatePaths(_profile, {DeliveryPath.simplex: true});
+    _core._stopRelays();
     _enabled = true;
     await _loadInbox();
     if (!valid() || !enabled) return;
@@ -1682,6 +1683,7 @@ class MobileFallback {
       }
       _loadingRoutes = false;
       // Version 0.66.38 saved true for all contacts.
+      _core._stopRelays();
       _enabled = true;
       await _restoreInvites();
       await _restoreReceipts(false);

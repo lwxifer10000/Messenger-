@@ -1,17 +1,20 @@
 part of 'messenger_core.dart';
 
 extension _AutoRelays on _Base {
+  // A compiled SMP adapter is not an active SMP account. Keep public
+  // relays opt-in for this build and never switch on an SMP outage.
+  bool get _directDelivery => mesh.isNative && !state.settings.maximum &&
+      (!mobile.supported || (state.settings['publicRelays'] == true &&
+          !mobile._enabled && !mobile.allOff && mobile._disabling == null));
+
   bool get _relayNetwork =>
       !_delivery.closed &&
       !_suspendTraffic &&
       state.ready &&
       !state.devCrypto &&
       !state.insecureStorage &&
-      mesh.isNative &&
-      (state.settings['publicRelays'] == true ||
-          (!mobile.supported && state.settings['publicRelays'] == null)) &&
-      !mobile._enabled &&
-      !state.settings.maximum &&
+      _directDelivery &&
+      state.settings['publicRelays'] != false &&
       !internet.radioOnly &&
       internet.validated &&
       const {
