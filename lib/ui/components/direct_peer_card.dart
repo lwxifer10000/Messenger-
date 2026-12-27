@@ -65,6 +65,28 @@ class _DirectPeerCardState extends State<DirectPeerCard> {
     final pending = api.core.p2pPending(widget.id);
     return RCard(
       children: [
+        if (api.core.canQuic(widget.id) || api.core.quicOpen(widget.id)) ...[
+          REntry(
+            LucideIcons.wifi,
+            api.core.quicReady(widget.id) ? 'Iroh · QUIC ✓' : 'Iroh · QUIC',
+            subtitle: RHint(locale.value == 'ro'
+                ? 'Test direct pentru text. Amândoi porniți în 60 s. Contactul îți vede adresele IP. Sesiunea durează cel mult 10 minute.'
+                : 'Direct text test. Both start within 60 s. Your contact sees your IP addresses. Session limited to 10 minutes.'),
+          ),
+          RBtn(
+            block: true,
+            text: api.core.quicOpen(widget.id)
+                ? t('peerStop')
+                : (locale.value == 'ro' ? 'Pornește Iroh' : 'Start Iroh'),
+            onTap: () {
+              if (api.core.quicOpen(widget.id)) {
+                api.core.stopQuic(widget.id);
+              } else {
+                api.core.startQuic(widget.id);
+              }
+            },
+          ),
+        ],
         if (!api.core.mobile.supported)
           REntry(
             LucideIcons.radioTower,

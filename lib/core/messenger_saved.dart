@@ -418,6 +418,29 @@ extension _SavedDelivery on _Base {
         _currentRecipient(msg, to) &&
         (!automatic || !msg.retryPaused);
     if (!active()) return txFail;
+    final direct = _quic[to]?.link;
+    if (direct != null && direct.connected && !radio && msg.chatId == to &&
+        group != null && group.type == 'direct' && !group.vaultHidden &&
+        body['t'] == 'msg' && _canRelay(msg) && msg['deliveryRoute'] == null) {
+      final result = await _withSaved(
+        c,
+        'm/${msg.id}',
+        () async {
+          final sent = await _peerSend(
+            c, {...body, 'savedV1': true}, active, selected: direct,
+          );
+          return (ok: sent, hops: null, error: false);
+        },
+        active: active,
+        probe: false,
+        connection: direct,
+      );
+      if (result.ok) {
+        msg['deliveryRoute'] = 'iroh';
+        return result;
+      }
+      if (!active() || msg.undelivered?.contains(to) != true) return txFail;
+    }
     if (!mobile.supported && mesh.isNative && body['t'] == 'msg') {
       return _routePeerPacket(c, 'm/${msg.id}', body, active, msg: msg);
     }

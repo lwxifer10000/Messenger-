@@ -4,6 +4,7 @@ import '../../translations.dart';
 import '../shared_widgets.dart';
 
 String? routeName(Object? code) => switch (code) {
+  'iroh' => 'Iroh · QUIC',
   'mqttRelay' => t('encryptedRelay'),
   'p2pWifi' => 'P2P · Wi-Fi',
   'p2pMobile' => 'P2P · ${t("routeMobile")}',
