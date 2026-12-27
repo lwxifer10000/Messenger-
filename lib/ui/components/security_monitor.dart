@@ -118,6 +118,20 @@ class _Monitor extends StatelessWidget {
         ),
       );
     }
+    final heading = Text(
+      summary,
+      style: rs(context, RipploText.rowLabel, color)
+          .copyWith(fontWeight: FontWeight.w700),
+    );
+    final warningHint = critical || warnings == 0
+        ? null
+        : evidence.missing
+        ? t('trMissing')
+        : verified != ids.length
+        ? t('unverifiedWarning')
+        : incomplete
+        ? t('monitorWait')
+        : null;
     final prefs = state.settings;
     final known = flags.where((v) => v & 32 != 0).length;
     final online = core.dbOrNull != null && state.ready;
@@ -192,18 +206,10 @@ class _Monitor extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Tooltip(
-                      message: evidence.missing ? t('trMissing')
-                          : verified != ids.length && !critical ? t('unverifiedWarning')
-                          : incomplete && !critical ? t('monitorWait') : summary,
-                      child: Text(
-                      summary,
-                      style: rs(
-                        context,
-                        RipploText.rowLabel,
-                        color,
-                      ).copyWith(fontWeight: FontWeight.w700),
-                    )),
+                    if (warningHint != null)
+                      Tooltip(message: warningHint, child: heading)
+                    else
+                      heading,
                     if (group) RHint(t('monitorLocal')),
                     const SizedBox(height: 6),
                     GestureDetector(onTap: profile, child: evidence),

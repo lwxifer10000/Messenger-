@@ -70,6 +70,7 @@ class Pressable extends StatefulWidget {
     this.onLongPress,
     this.radius = 0,
     this.label,
+    this.hint,
     this.toggled,
     this.selected,
   });
@@ -79,6 +80,7 @@ class Pressable extends StatefulWidget {
   final VoidCallback? onLongPress;
   final double radius;
   final String? label;
+  final String? hint;
   final bool? toggled;
   final bool? selected;
 
@@ -142,6 +144,7 @@ class _PressableState extends State<Pressable> {
         selected: widget.selected,
         enabled: on,
         label: widget.label,
+        hint: widget.hint,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapDown: on ? (_) => _setPressed(true) : null,
