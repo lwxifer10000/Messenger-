@@ -2,7 +2,7 @@ from io import BytesIO
 import struct
 import unittest
 
-from verify_signed_update import check_elf, review_permissions
+from verify_signed_update import check_elf, review_permissions, signer_digest
 
 
 def library(align=16384, address=0, arch=183, kind=1):
@@ -12,6 +12,23 @@ def library(align=16384, address=0, arch=183, kind=1):
     struct.pack_into("<Q", header, 32, len(header))
     struct.pack_into("<HH", header, 54, 56, 1)
     return header + struct.pack("<IIQQQQQQ", kind, 0, 0, address, 0, 0, 0, align)
+
+
+class SignerFormat(unittest.TestCase):
+    def test_android_build_tools(self):
+        digest = "f1" * 32
+        for label in ("Signer #1", "V3.0 Signer:", "V3.1 Signer:", "V3.2 Signer:"):
+            line = f"{label} certificate SHA-256 digest: {digest}"
+            self.assertEqual(signer_digest(f"Number of signers: 1\n{line}\n"), digest)
+        self.assertEqual(signer_digest(f"Signer #1 certificate SHA-256 digest: {digest}"), digest)
+
+    def test_ambiguous_or_unrecognised(self):
+        line = "V3.0 Signer: certificate SHA-256 digest: " + "01" * 32
+        for bad in (line, f"Number of signers: 2\n{line}", f"Number of signers: 1\n{line}\n{line}",
+                    "Number of signers: 1\n" + line[:-1], line.replace("certificate", "public key"),
+                    line.replace("V3.0 Signer:", "Signer #2")):
+            with self.assertRaises(ValueError):
+                signer_digest(bad)
 
 
 class PermissionReview(unittest.TestCase):
