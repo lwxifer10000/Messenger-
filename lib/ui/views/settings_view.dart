@@ -1537,7 +1537,10 @@ class _SettingsViewState extends State<SettingsView> {
   Widget _network(RipploState s) => RCard(
     children: [
       REntry(LucideIcons.wifi, t('peerTitle'), subtitle: RHint(t('peerOrder'))),
-      if (s.ready && api.core.torGateway != null && api.core.mobile.supported)
+      if (s.ready &&
+          identical(s, api.state) &&
+          api.core.torGateway != null &&
+          api.core.mobile.supported)
         _toggle(
           'Tor · SimpleX',
           t('torHint'),
