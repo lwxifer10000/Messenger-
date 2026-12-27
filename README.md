@@ -1,16 +1,12 @@
-# Messenger 0.66.181
+# Messenger Stable 0.66.186 · candidat Android ARM64
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
-Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
+Această ramură pregătește actualizarea pentru [Messenger Stable 0.66.185](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.185). Versiunea stabilă folosește identificatorul `org.meshchat.messenger.stable`. Pentru actualizare, instalează APK-ul semnat peste versiunea stabilă, fără dezinstalare sau ștergerea datelor.
 
-[0.66.181 · Note și verificări](VERSIUNE-0.66.181.md) · [Audit funcțional](IMPLEMENTATION_MATRIX.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+Mesajele online folosesc releele disponibile. Invitațiile P2P manuale, Iroh, legăturile directe Onion și STUN public au fost eliminate din aplicație. Wi-Fi local, Wi-Fi Direct, Bluetooth și LoRa rămân disponibile. Tor poate fi folosit în continuare cu SimpleX.
 
-**Versiune publică 0.66.181 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.181) · [Licență AGPLv3](LICENSE)
-
-Messenger încearcă Wi-Fi, date mobile, Bluetooth și LoRa prin Meshtastic, în această ordine. [Configurarea P2P și limitele conexiunii directe](P2P-DIRECT.md)
-
-[APK public 0.66.181 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.181/Messenger-v0.66.181-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.181.md)
+[Configurarea apelurilor online](#mesaje-și-apeluri-prin-internet) · [Licență AGPLv3](LICENSE)
 
 ## Setări în versiunea de dezvoltare
 
@@ -390,15 +386,13 @@ Capturile Flutter conțin date simulate. Paginile de redare au fost testate cu i
 
 Pentru contactele deja asociate, Messenger încearcă mai întâi **SimpleX SMP** la trimiterea mesajelor text prin Wi-Fi sau date mobile. Dacă releele nu pot prelua mesajul, Messenger încearcă rutele locale disponibile. Mesajele neconfirmate rămân în coadă.
 
-**Actualizează ambele telefoane.** După asocierea prin **SimpleX**, apelurile WebRTC se activează automat pentru contactele fără preferințe salvate. Poți face prima asociere prin invitația SimpleX din Messenger, chiar și de la distanță. Poți dezactiva apelurile prin internet din profilul fiecărui contact.
+**Actualizează ambele telefoane.** După asocierea prin SimpleX, deschide profilul contactului și alege **Apeluri WebRTC**. Pe fiecare telefon introdu adresa, utilizatorul și parola primite de la furnizorul TURN. Folosește `turns:gazdă:port` pentru TLS. În profilurile care permit TURN fără TLS poți folosi și `turn:gazdă:port`. Alege **Testează releul TURN** și salvează setările. Testul verifică alocarea unei adrese pe releu, fără să inițieze un apel.
 
-SimpleX transmite invitația și semnalizarea inițială. WebRTC transportă vocea și imaginea criptate între cele două dispozitive. Pentru apelurile prin internet, STUN public de la Cloudflare ajută telefoanele să se conecteze direct. Îl poți dezactiva din profilul contactului. Pe Wi-Fi local, apelurile funcționează fără STUN sau TURN.
+SimpleX transmite invitația și semnalizarea inițială. Apelurile online individuale și de grup și transferurile WebRTC prin internet necesită TURN. Furnizorul poate vedea IP-ul tău. APK-ul nu include date de acces la un releu. Dacă acesta nu este disponibil, aplicația nu încearcă o conexiune directă prin internet. Apelurile prin Wi-Fi local funcționează fără TURN.
 
 Pe Wi-Fi local, apasă camera când dorești să pornești video. Dacă motorul video se oprește, poți încerca din nou în același apel. Pe internet, după acceptare, telefoanele actualizate pot repeta o dată negocierea inițială WebRTC.
 
-În **Apeluri WebRTC**, poți alege **Testează STUN** pentru a verifica dacă WebRTC a obținut o adresă externă prin Cloudflare. Testul nu apelează contactul. Un rezultat pozitiv nu garantează stabilirea apelului.
-
-Pe unele rețele mobile, conexiunea directă poate eșua. În acest caz, configurează **Releu TURN opțional** cu datele de la furnizor. Alege **Testează releul TURN** și verifică dacă acesta alocă o adresă. Aplicația acceptă TURN prin TLS și, la alegerea utilizatorului, prin UDP și TCP. APK-ul nu include acces la un serviciu TURN. La configurarea unui releu nou, opțiunea **Folosește doar TURN** este bifată inițial. În acest mod, furnizorul TURN poate vedea IP-ul tău. Dacă releul devine indisponibil, apelul prin internet nu trece automat la o conexiune directă.
+La actualizare, configurațiile TURN valide sunt păstrate, inclusiv cele care permiteau anterior conexiuni directe. Pentru un contact fără releu configurat, apelurile online rămân oprite până la configurare.
 
 Camera folosește profilul **HD 720p la maximum 60 FPS**. Messenger adaptează ritmul în funcție de cameră, procesor și conexiune. Vocea are prioritate când banda disponibilă scade.
 
@@ -527,9 +521,9 @@ Dacă apeși pe telefon în timpul reconectării sau ai activate doar mesajele, 
 
 [Cum trimiți un fișier](VERSIUNE-0.66.43.md) · [Verificările efectuate](AUDIT-0.66.43.md)
 
-Pe ambele telefoane Android ARM64, activează **Date mobile de rezervă** și **Apeluri prin SimpleX** pentru contact. Folosește **+ → Fișier** în conversația directă. Dacă nu există o legătură locală, aplicația afișează **Internet** înainte să confirmi. SimpleX transmite invitația criptată. WebRTC transferă fișierul după ce destinatarul alege unde îl salvează.
+Pe ambele telefoane Android ARM64, configurează SimpleX și TURN pentru contact. Folosește **+ → Fișier** în conversația directă. Dacă nu există o legătură locală, aplicația afișează **Internet** înainte să confirmi. SimpleX transmite invitația criptată. WebRTC transferă fișierul după ce destinatarul alege unde îl salvează.
 
-Limita este 2 GB prin internet sau Bluetooth. Prin Wi-Fi local poți trimite și fișiere mai mari. Pentru transferuri prin internet ține ambele aplicații deschise. Se pot aplica tarife de date. În modul direct, contactul îți poate afla adresa IP.
+Limita este 2 GB prin internet sau Bluetooth. Prin Wi-Fi local poți trimite și fișiere mai mari. Pentru transferuri prin internet ține ambele aplicații deschise. Se pot aplica tarife de date. Transferurile WebRTC online folosesc TURN.
 
 ## Apeluri, fișiere mari și conversații
 
@@ -729,6 +723,6 @@ Pentru versiunile 0.64.1–0.64.4 am înregistrat ChatLocationPlugin în MainAct
 
 ## Apeluri de grup cu schimbarea automată a conexiunii (în testare)
 
-Modul ales la inițiere stabilește cum pleacă invitația. După acceptare, fiecare pereche compatibilă poate utiliza Wi-Fi local, Wi-Fi Direct, Bluetooth sau internet. Comutarea cere activarea opțiunii de trecere automată la ambele capete, asociere SimpleX, WebRTC permis și acces la conexiuni din apropiere. Modul exclusiv prin releu și dezactivarea comutării împiedică migrarea. Participanții cu versiuni vechi rămân pe ruta inițială.
+Modul ales la inițiere stabilește cum pleacă invitația. După acceptare, fiecare pereche compatibilă poate utiliza Wi-Fi local, Wi-Fi Direct, Bluetooth sau internet. Comutarea cere activarea opțiunii de trecere automată la ambele capete, asociere SimpleX, TURN configurat și acces la conexiuni din apropiere. Setarea globală de confidențialitate care impune TURN prin TLS sau dezactivarea comutării împiedică migrarea. Participanții cu versiuni vechi rămân pe ruta inițială.
 
-O conexiune WebRTC de rezervă poate consuma date și baterie chiar în timpul apelului local. Conexiunile directe pot dezvălui adresa IP interlocutorilor. Messenger verifică ruta locală în ambele sensuri și suprapune scurt transmisiile la revenire. Pachetele duplicate se redau o singură dată. Pe Bluetooth, imaginile sunt mai mici și mai rare pentru a lăsa loc sunetului. Dacă ambele rute devin indisponibile, sunetul și imaginea pot avea pauze. Pentru perechile cu migrare negociată, fereastra obișnuită de recuperare este de aproximativ 65 de secunde.
+O conexiune WebRTC de rezervă poate consuma date și baterie chiar în timpul apelului local. Furnizorul TURN îți poate vedea adresa IP. Messenger verifică ruta locală în ambele sensuri și suprapune scurt transmisiile la revenire. Pachetele duplicate se redau o singură dată. Pe Bluetooth, imaginile sunt mai mici și mai rare pentru a lăsa loc sunetului. Dacă ambele rute devin indisponibile, sunetul și imaginea pot avea pauze. Pentru perechile cu migrare negociată, fereastra obișnuită de recuperare este de aproximativ 65 de secunde.

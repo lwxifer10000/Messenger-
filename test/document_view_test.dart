@@ -13,6 +13,8 @@ import 'support/fixtures.dart';
 import 'support/pump_screen.dart';
 
 void main() {
+  // A transfer is cancelled if the user replaces the active settings object.
+  final relayProfile = RtcOptions.turn('turns:relay.example.org:443', 'user', 'test');
   setUpAll(setUpGoldens);
   setUp(() => locale.value = 'ro');
   testWidgets('Guard does not export after cancellation or a vault lock', (
@@ -56,7 +58,7 @@ void main() {
           (peer, n) => null,
           (_, _, _) async {},
           (_) {},
-          options: (_) => RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
+          options: (_) => relayProfile,
           storePhoto: (_, _, _) async => true,
           post: (_, _) async {},
         );

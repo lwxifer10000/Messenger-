@@ -7,6 +7,8 @@ import 'package:ripplo/ui/components/chat_document.dart';
 import 'package:ripplo/util/byte_encoding.dart' show b64;
 
 void main() {
+  // A transfer is cancelled if the user replaces the active settings object.
+  final relayProfile = RtcOptions.turn('turns:relay.example.org:443', 'user', 'test');
   TestWidgetsFlutterBinding.ensureInitialized();
   final platform =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -149,7 +151,7 @@ void main() {
           (peer, n) => null,
           (_, _, _) async {},
           (_) {},
-          options: (_) => RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
+          options: (_) => relayProfile,
           storePhoto: (_, _, _) async => true,
         );
         final rows = [
@@ -208,7 +210,7 @@ void main() {
           (peer, n) => null,
           (_, _, _) async {},
           (_) {},
-          options: (_) => RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
+          options: (_) => relayProfile,
           storePhoto: (_, _, _) async => true,
         );
         await select([
@@ -282,7 +284,7 @@ void main() {
         (peer, n) => null,
         (_, _, _) async {},
         (_) {},
-        options: (_) => RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
+        options: (_) => relayProfile,
       );
       await select([
         {...video(1999999999), 'name': 'photo.png', 'type': 'image/png'},
@@ -425,7 +427,7 @@ void main() {
         (peer, n) => online ? 'local' : null,
         (_, _, _) async {},
         (_) {},
-        options: (_) => RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
+        options: (_) => relayProfile,
         post: (_, msg) async => signals.add(msg),
       );
       expect(files.stage('a', 'clip.mp4', 26000000, 'token'), isTrue);
