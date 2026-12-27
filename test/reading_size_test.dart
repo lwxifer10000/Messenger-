@@ -60,7 +60,7 @@ void main() {
       await openSettingsPanel(tester, 'network');
       expect(find.text(t('nearbyOff')), findsOneWidget);
       await openSettingsPanel(tester, 'advanced');
-      expect(find.text(t('peerTitle')), findsOneWidget);
+      expect(find.text(t('peerTitle')), findsNothing);
       await openSettingsPanel(tester, 'monitor');
       expect(find.text(t('diagnose')), findsOneWidget);
       expect(find.text(t('signal')), findsOneWidget);
@@ -122,7 +122,7 @@ void main() {
       await pumpScreen(
         tester,
         RtcSettings(
-          initial: const RtcOptions.direct(),
+          initial: RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
           apply: (options) async {
             calls++;
           },

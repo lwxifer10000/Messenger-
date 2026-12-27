@@ -1639,8 +1639,8 @@ class _SettingsViewState extends State<SettingsView> {
                 _mode(m),
                 subtitle: RHint(switch (m) {
                   SecurityProfile.performance => _tr('Prioritate pentru rapiditate', 'Prioritize responsiveness'),
-                  SecurityProfile.balanced => _tr('Conexiuni directe și SimpleX', 'Direct connections and SimpleX'),
-                  SecurityProfile.maximum => _tr('SimpleX prin Tor. Fără Iroh. Apeluri doar prin TURN securizat.', 'SimpleX over Tor. Iroh off. Calls require secure TURN.'),
+                  SecurityProfile.balanced => _tr('Rețele locale și SimpleX', 'Local networks and SimpleX'),
+                  SecurityProfile.maximum => _tr('SimpleX prin Tor. Apeluri doar prin TURN securizat.', 'SimpleX over Tor. Calls require secure TURN.'),
                 }),
                 trailing: m == s.settings.profile && !api.core.profileIncomplete
                     ? Lucide(LucideIcons.check, size: 21, color: context.rc.ok)
@@ -2617,17 +2617,13 @@ class _SettingsViewState extends State<SettingsView> {
       ]),
       RCard(children: [
         _menuItem(_Panel.advanced,
-          _loraShown ? 'LoRa · Tor · P2P' : 'Tor · P2P', first: true),
+          _loraShown ? 'LoRa · Tor' : 'Tor', first: true),
       ]),
     ],
     _Panel.advanced => [
       RCard(children: [
         _monitorLink(s),
         if (_loraShown) _menuItem(_Panel.radio, t('setRadioHint')),
-      ]),
-      RCard(children: [
-        REntry(LucideIcons.wifi, t('peerTitle'),
-          subtitle: RHint(_tr('Pentru configurare manuală, deschide profilul unui contact verificat.', 'For manual setup, open a verified contact’s profile.'))),
       ]),
     ],
     _Panel.radio => [_loraCard()],

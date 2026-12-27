@@ -127,7 +127,6 @@ class DirectMediaService : Service() {
         private val localIce = LocalIce()
         private var localSet = false
         private var complete = false
-        private var stunError = false
         private val preview = sink(true, previewSurface)
         private val playback = sink(false, playbackSurface)
         @Volatile private var remotePaused = true
@@ -385,7 +384,6 @@ class DirectMediaService : Service() {
             } catch (_: NoIceAddress) {
                 if (deadline) abort(when {
                     policy.relayOnly -> "turn"
-                    policy.stun && stunError -> "stun"
                     else -> "gather"
                 })
                 return
@@ -526,7 +524,6 @@ class DirectMediaService : Service() {
             if (!sent) candidates.forEach { localIce.remove(it.sdpMLineIndex, it.sdpMid, it.sdp) }
         }
         override fun onIceCandidateError(event: IceCandidateErrorEvent) = run {
-            if (!sent && event.url?.startsWith("stun:", true) == true) stunError = true
         }
         override fun onAddStream(stream: MediaStream) {}
         override fun onRemoveStream(stream: MediaStream) {}

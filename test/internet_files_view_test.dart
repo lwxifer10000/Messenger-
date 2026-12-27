@@ -16,7 +16,7 @@ void main() {
       final relay = theme == Brightness.dark;
       final options = relay
           ? RtcOptions.turn('turn.example.org:5349', 'user', 'secret')
-          : const RtcOptions.direct();
+          : RtcOptions.turn('turns:relay.example.org:443', 'user', 'test');
       final docs = DirectDocuments(
         (peer, n) => null,
         (_, _, _) async {},

@@ -86,7 +86,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
                 val probe = call.argument<Boolean>("probe") == true
                 val policy = IcePolicy.from(call, false)
                 if (probe) {
-                    require((policy.relayOnly || policy.stun && policy.server == null) &&
+                    require(policy.relayOnly &&
                         pipe == null && call.argument<String>("offer") == null)
                 }
                 // A local relay check must never replace a call or file session.
@@ -147,7 +147,6 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         private var localSet = false
         private var complete = false
         private var publishPending = false
-        private var stunError = false
         private var opened = false
         private fun emit(event: String, value: Any? = null) {
             if (sessions[token] === this) bridge.invokeMethod(event, mapOf("token" to token, "value" to value))
@@ -276,7 +275,6 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
             } catch (_: NoIceAddress) {
                 if (deadline && !described) abort(when {
                     policy.relayOnly -> "turn"
-                    policy.stun && stunError -> "stun"
                     else -> "gather"
                 })
                 return
@@ -376,7 +374,6 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
             if (!described || firstLocal != null) candidates.forEach { localIce.remove(it.sdpMLineIndex, it.sdpMid, it.sdp) }
         }
         override fun onIceCandidateError(event: IceCandidateErrorEvent) = post {
-            if (!described && event.url?.startsWith("stun:", true) == true) stunError = true
         }
         override fun onAddStream(stream: MediaStream) {}
         override fun onRemoveStream(stream: MediaStream) {}

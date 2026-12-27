@@ -211,7 +211,7 @@ class _Room {
       });
       final desc = await link
           .start(
-            const RtcOptions.direct(),
+            RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
             offer,
             (bytes) {
               if (valid() &&

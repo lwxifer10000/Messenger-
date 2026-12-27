@@ -599,7 +599,6 @@ class Calls {
               ? switch (data) {
                   'gather' => 'rtcGatherFailed',
                   'sdp' => 'rtcSdpFailed',
-                  'stun' => 'rtcStunFailed',
                   'turn' => 'rtcUnverified',
                   'signal' => 'rtcVideoSignal',
                   'engine' => 'rtcVideoEngine',

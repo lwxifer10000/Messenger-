@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        channel: ${{ fromJSON(github.ref_name == 'build/messenger-smp-stable-185' && '["original","separate"]' || '["original"]') }}
+        channel: ${{ fromJSON(github.ref_name == 'build/messenger-smp-stable-186' && '["separate"]' || '["original"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
       - name: Verify previous ARM64 artifact for snapshot-only changes
-        if: github.ref_name != 'build/messenger-smp-stable-185'
+        if: github.ref_name != 'build/messenger-smp-stable-186'
         id: previous
         env:
           GH_TOKEN: ${{ github.token }}
@@ -121,7 +121,7 @@ jobs:
           PYCODE
           sha256sum "$apk" >> "$GITHUB_STEP_SUMMARY"
       - name: Verify release identity and transport libraries
-        if: github.ref_name == 'build/messenger-smp-stable-185'
+        if: github.ref_name == 'build/messenger-smp-stable-186'
         run: |
           set -euo pipefail
           export PATH="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1):$PATH"
@@ -129,12 +129,12 @@ jobs:
           app=org.meshchat.messenger
           if [[ "$MESSENGER_STABLE_SEPARATE" == true ]]; then app="$app.stable"; fi
           aapt2 dump badging "$apk" > "$RUNNER_TEMP/package-info"
-          grep -F "package: name='$app' versionCode='6785' versionName='0.66.185'" "$RUNNER_TEMP/package-info"
+          grep -F "package: name='$app' versionCode='6786' versionName='0.66.186'" "$RUNNER_TEMP/package-info"
           grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/package-info"
           grep -F "application-label:'Messenger'" "$RUNNER_TEMP/package-info"
           if grep -q 'application-debuggable' "$RUNNER_TEMP/package-info"; then exit 1; fi
           if apksigner verify "$apk" >/dev/null 2>&1; then exit 1; fi
-          python3 tool/inspect_iroh.py "$apk"
+          python3 tool/inspect_iroh.py "$apk" --without-iroh
           sha256sum "$apk"
       - name: Retain unsigned ARM64 candidate for separate signing
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

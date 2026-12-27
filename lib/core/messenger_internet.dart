@@ -221,14 +221,7 @@ extension _Internet on _Base {
         }
         return;
       }
-      if (body['t'] == 'iroh1') {
-        final channel = _quic[id];
-        if (channel != null && lane != null && privateRoute == null && enabled()) {
-          fire(channel.input(body));
-        }
-        accepted = true;
-        return;
-      }
+      if (body['t'] == 'iroh1') return;
       if (body['t'] == 'locationV1') {
         await _positionInput(id, body);
         accepted = true;

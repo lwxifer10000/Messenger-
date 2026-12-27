@@ -30,7 +30,7 @@ class TestMediaWire implements RtcLink {
   ) async {
     receive = packet;
     connected = connection;
-    return 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 01:02\r\na=candidate:1 1 UDP 1 192.168.1.25 10001 typ host\r\n';
+    return 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 01:02\r\na=candidate:1 1 UDP 1 192.168.1.25 10001 typ relay\r\n';
   }
 
   @override

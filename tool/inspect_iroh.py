@@ -5,7 +5,7 @@ import sys
 import zipfile
 
 
-def inspect(path):
+def inspect(path, without_iroh=False):
     with zipfile.ZipFile(path) as apk:
         entries = apk.infolist()
         names = {e.filename for e in entries}
@@ -16,6 +16,10 @@ def inspect(path):
             raise ValueError('Unexpected architecture')
         required = {'libapp.so', 'libflutter.so', 'libirohdart_ffi.so',
                     'libsimplex.so', 'libtor.so', 'libsignal_jni.so'}
+        if without_iroh:
+            required.remove('libirohdart_ffi.so')
+            if any('iroh' in name.lower() for name in names):
+                raise ValueError('Unexpected Iroh runtime')
         missing = required - {Path(e.filename).name for e in libs}
         if missing:
             raise ValueError(f'Missing libraries {missing}')
@@ -32,7 +36,7 @@ def inspect(path):
 
 
 if __name__ == '__main__':
-    report = inspect(sys.argv[1])
+    report = inspect(sys.argv[1], '--without-iroh' in sys.argv)
     print(report)
     if os.getenv('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:

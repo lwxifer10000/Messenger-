@@ -107,7 +107,11 @@ def verify(previous, candidate):
         require(z.testzip() is None, "Corrupt ZIP entry")
         require("classes.dex" in names, "Missing application dex")
         removed = {"libgojni.so", "libnostr_sdk_ffi.so", "libjnidispatch.so"}
-        if build >= 6785:
+        if build >= 6786:
+            removed.add("libirohdart_ffi.so")
+            require({"lib/arm64-v8a/libsimplex.so", "lib/arm64-v8a/libtor.so"} <= names,
+                    "Missing release transports")
+        elif build == 6785:
             require({"lib/arm64-v8a/" + lib for lib in
                     ("libsimplex.so", "libtor.so", "libirohdart_ffi.so")} <= names,
                     "Missing release transports")

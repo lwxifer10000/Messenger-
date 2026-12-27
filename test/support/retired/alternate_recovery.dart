@@ -33,7 +33,7 @@ class _RecoveringLink implements RtcLink {
     final wire = _wire = call.create();
     answered = false;
     return wire.start(
-      const RtcOptions.direct(),
+      RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
       offer,
       (bytes) {
         if (allowed && wire == _wire && !retrying) packet(bytes);

@@ -115,11 +115,10 @@ void main() {
     'local media never receives TURN credentials and internet route reports are typed',
     () async {
       const options = {
-        'stun': true,
         'server': 'turn.example.org:5349',
         'user': 'alice',
         'password': 'secret',
-        'relayOnly': false,
+        'relayOnly': true,
       };
       setupPeers(settings: options);
       await a.start();

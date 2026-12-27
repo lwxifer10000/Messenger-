@@ -48,39 +48,12 @@ class _RtcSettingsState extends State<RtcSettings> {
   late final host = TextEditingController(text: widget.initial?.address);
   late final user = TextEditingController(text: widget.initial?.user);
   late final password = TextEditingController(text: widget.initial?.password);
-  late bool turn =
-      widget.requireRelay || (widget.initial?.server.isNotEmpty ?? false);
-  late bool relayOnly = widget.initial?.server.isNotEmpty == true
-      ? widget.initial!.relayOnly
-      : true;
-  late bool stun = widget.initial?.stun ?? true;
   late bool wifiHandover =
       widget.initial?.wifiHandover ?? RtcOptions.defaultWifiHandover;
   bool busy = false;
   String? error;
   bool checking = false;
   bool? verified;
-  bool testingStun = false;
-  String? stunResult;
-
-  Future<void> checkStun() async {
-    if (busy || !stun || (turn && relayOnly)) return;
-    setState(() {
-      busy = testingStun = true;
-      stunResult = null;
-    });
-    try {
-      final result = await AndroidRtcLink.checkStun();
-      if (mounted) setState(() => stunResult = result);
-    } finally {
-      if (mounted) {
-        setState(() {
-          busy = testingStun = false;
-        });
-      }
-    }
-  }
-
   @override
   void initState() {
     super.initState();
@@ -107,8 +80,6 @@ class _RtcSettingsState extends State<RtcSettings> {
       user.text.trim(),
       password.text,
       wifiHandover: wifiHandover,
-      stun: stun,
-      relayOnly: relayOnly,
     );
   }
 
@@ -154,11 +125,7 @@ class _RtcSettingsState extends State<RtcSettings> {
       error = null;
     });
     try {
-      final settings = disable
-          ? null
-          : turn
-          ? relayOptions()
-          : RtcOptions.direct(wifiHandover: wifiHandover, stun: stun);
+      final settings = disable ? null : relayOptions();
       await widget.apply(settings);
       if (mounted) Navigator.of(context).pop();
     } on FormatException {
@@ -251,55 +218,9 @@ class _RtcSettingsState extends State<RtcSettings> {
         ),
         RHint(t(widget.requireRelay ? 'relayOnlyHint' : 'rtcIntro')),
         const SizedBox(height: 14),
-        if (!turn || !relayOnly)
-          option(
-            LucideIcons.wifi,
-            'rtcStun',
-            stun,
-            (v) => setState(() {
-              stun = v;
-              stunResult = null;
-            }),
-            hint: 'rtcDirectHint',
-            children: [
-              if (stun)
-                REntry(
-                  LucideIcons.pulse,
-                  t(testingStun ? 'rtcStunBusy' : 'rtcStunTest'),
-                  onTap: busy ? null : checkStun,
-                  opens: !busy,
-                  color: c.actionText,
-                  subtitle: stunResult == null
-                      ? null
-                      : RHint(
-                          t(stunResult!),
-                          color: stunResult == 'rtcStunOk' ? c.ok : c.warn,
-                        ),
-                ),
-            ],
-          ),
-        option(
-          LucideIcons.shieldCheck,
-          'rtcExternal',
-          turn,
-          (v) => setState(() {
-            turn = widget.requireRelay || v;
-            error = null;
-          }),
-          hint: turn ? 'rtcRelayHint' : null,
+        RHint(t('rtcRelayHint')),
+        RCard(
           children: [
-            if (turn) ...[
-              REntry(
-                LucideIcons.lock,
-                t('rtcTurn'),
-                trailing: RSwitch(
-                  label: t('rtcTurn'),
-                  value: relayOnly,
-                  onChanged: busy || widget.requireRelay
-                      ? null
-                      : (v) => setState(() => relayOnly = v),
-                ),
-              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                 child: Column(
@@ -345,7 +266,6 @@ class _RtcSettingsState extends State<RtcSettings> {
                   ),
                 ),
               ),
-            ],
           ],
         ),
         option(

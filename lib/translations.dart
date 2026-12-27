@@ -248,7 +248,7 @@ const Map<String, String> _en = {
   'directMesh': 'Direct local delivery only',
   'directMeshHint':
       'No local intermediaries or mesh search. This limits offline reach. SimpleX remains available.',
-  'relayOnly': 'Hide IP during calls',
+  'relayOnly': 'Require TURN over TLS',
   'relayOnlyHint':
       'Require a TLS TURN relay per contact for WebRTC calls and direct internet transfers. Set it in the contact profile. Without a working relay they will fail. The relay sees your IP.',
   'privateMediaError':
@@ -287,8 +287,7 @@ const Map<String, String> _en = {
   'fullGallery': 'Show recent media',
   'fullGalleryHint':
       'Off uses only the Android picker. Manage existing access in Android settings.',
-  'directNotice':
-      'Direct calls can reveal your IP to the other person. Cloudflare sees it when STUN is used. For relay-only calls, cancel and configure TURN in the contact profile.',
+  'directNotice': 'Relay providers can see your IP address. Online calls require TURN.',
   'privacyBusy': 'Finish the call or transfer first.',
   'backupSeparate':
       'Keep the recovery code separate from your backup. Anyone with both can restore your identity and history.',
@@ -381,14 +380,11 @@ const Map<String, String> _en = {
       'If Wi-Fi Direct, local Wi-Fi or Bluetooth drops, both phones must allow switching to the internet. Data charges may apply.',
   'callWifiHandover': 'Switching to the internet…',
   'rtcEnabled': 'WebRTC calls enabled',
-  'rtcIntro':
-      'WebRTC is on by default after SimpleX pairing. Up to 720p at 60 FPS depending on camera and connection.',
+  'rtcIntro': 'WebRTC calls over the internet require TURN. Configure a relay for this contact.',
   'rtcUser': 'TURN username',
   'rtcPassword': 'TURN password',
   'rtcInvalid': 'Check the TURN host, port, username and password.',
   'streamTurn': 'Via your TURN relay. Data charges may apply.',
-  'rtcStun': 'Public STUN · Cloudflare',
-  'rtcExternal': 'Optional TURN relay',
   'rtcTurn': 'Use TURN only',
   'rtcRelayHint':
       'Use turns:host:port for TLS or turn:host:port for UDP and TCP without TLS. Media stays encrypted. Enter client credentials from your provider. Traffic charges may apply.',
@@ -404,13 +400,6 @@ const Map<String, String> _en = {
       'WebRTC found no usable network address. Check the network connection.',
   'rtcSdpFailed':
       'WebRTC could not negotiate the session. Check both app versions.',
-  'rtcStunTest': 'Test STUN',
-  'rtcStunBusy': 'Checking STUN…',
-  'rtcStunOk':
-      'STUN returned a mapped address. Some networks may still require TURN.',
-  'rtcStunHost':
-      'Only device addresses were found. No separate mapped address was confirmed.',
-  'rtcStunFailed': 'STUN reported an error and WebRTC found no usable address.',
   'rtcVideoEngine':
       'The video service failed to start. Tap the camera to retry.',
   'rtcVideoSignal':
@@ -424,19 +413,16 @@ const Map<String, String> _en = {
       'The other phone could not connect. Check the message on its screen.',
   'rtcRetrying': 'Retrying the connection…',
   'rtcVideoRetry': 'Video stopped. Tap the camera to retry. Audio stays on.',
-  'rtcDirectHint':
-      'Direct calls can reveal your IP to the other person. STUN helps connect across networks and shares your public IP with Cloudflare.',
   'rtcStop': 'Disable and forget call settings',
   'rtcOff': 'Set up audio and video calls',
-  'callSetupHint':
-      'Check SimpleX pairing on both phones. Calls are enabled by default after pairing.',
+  'callSetupHint': 'Check SimpleX pairing and TURN settings on both phones.',
   'callValidating': 'Waiting for Android to confirm internet access',
   'smpRouteCount': 'SimpleX · {n} paired routes',
   'smpRelays': 'SimpleX relays',
   'smpGuide':
       'Use a Messenger invitation to pair online, or connect nearby. SimpleX carries encrypted messages over Wi-Fi or mobile data.',
   'smpDisclosure':
-      'Pair online by invitation or connect nearby. Messenger selects an eligible route using recent delivery times. WebRTC calls are on by default. Direct connections may reveal your IP to this contact and to Cloudflare for STUN. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
+      'Pair online by invitation or connect nearby. Messenger selects an eligible route using recent delivery times. Online calls require TURN. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
   'nostrTransport': 'Messaging via Nostr',
   'brambleTransport': 'Messaging via Briar',
   'onionTransport': 'Direct Onion P2P',
@@ -467,7 +453,7 @@ const Map<String, String> _en = {
   'mobileSubmitted': 'Sent to relay · awaiting device confirmation',
   'mobileReconnect': 'Reconnect to relays',
   'mobileDisclosure':
-      'Pair online by invitation or connect nearby. Messenger selects an eligible route using recent delivery times. Local routes remain available. WebRTC calls are enabled by default. Direct connections may reveal your IP to the contact and to Cloudflare for STUN. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
+      'Pair online by invitation or connect nearby. Messenger selects an eligible route using recent delivery times. Local routes remain available. Online calls require TURN. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
   'mobileTerms': 'Relay terms',
   'mobileOn': 'Enable',
   'mobileAgree': 'Accept terms and enable',
@@ -488,8 +474,7 @@ const Map<String, String> _en = {
   'net_retry': 'Relay unavailable · retrying',
   'netFailed': 'Could not save. Check the contact and try again.',
   'netDelivered': 'Delivered via Internet',
-  'netSettings':
-      'Exchange a direct P2P invitation in the verified contact profile.',
+  'netSettings': 'Configure TURN in the contact profile.',
   'outTitle': 'Pending messages',
   'outInfo':
       'Messenger retries when your contact is reachable again. Pause stops automatic retries. Tap a conversation to open it.',
@@ -1841,7 +1826,7 @@ const Map<String, String> _ro = {
   'directMesh': 'Livrare locală doar directă',
   'directMeshHint':
       'Fără intermediari locali sau căutare în rețeaua mesh. Raza de livrare offline scade. SimpleX rămâne disponibil.',
-  'relayOnly': 'Ascunde IP-ul în apeluri',
+  'relayOnly': 'Solicită TURN prin TLS',
   'relayOnlyHint':
       'Cere un releu TURN cu TLS pentru apeluri WebRTC și transferuri directe prin internet. Configurează-l în profilul fiecărui contact. Fără releu, acestea nu se conectează. Furnizorul vede IP-ul tău.',
   'privateMediaError':
@@ -1879,8 +1864,7 @@ const Map<String, String> _ro = {
   'fullGallery': 'Arată fișierele recente',
   'fullGalleryHint':
       'Când opțiunea este oprită folosești doar selectorul Android. Poți revoca accesul existent din setările Android.',
-  'directNotice':
-      'Apelurile directe pot dezvălui adresa IP interlocutorului. Cloudflare o vede când folosești STUN. Pentru apeluri doar prin releu, anulează și configurează TURN în profilul contactului.',
+  'directNotice': 'Furnizorii de relee îți pot vedea IP-ul. Apelurile online necesită TURN.',
   'privacyBusy': 'Încheie mai întâi apelul sau transferul.',
   'backupSeparate':
       'Păstrează codul de recuperare separat de copie. Cine le deține pe amândouă îți poate restaura identitatea și istoricul.',
@@ -1974,14 +1958,11 @@ const Map<String, String> _ro = {
       'Dacă se pierde legătura Wi-Fi, Wi-Fi Direct sau Bluetooth, ambele telefoane trebuie să permită trecerea la internet. Se pot aplica tarife de date.',
   'callWifiHandover': 'Se trece la internet…',
   'rtcEnabled': 'Apeluri WebRTC activate',
-  'rtcIntro':
-      'WebRTC se activează după asocierea SimpleX. Până la 720p și 60 FPS, în funcție de cameră și conexiune.',
+  'rtcIntro': 'Apelurile WebRTC prin internet necesită TURN. Configurează un releu pentru acest contact.',
   'rtcUser': 'Utilizator TURN',
   'rtcPassword': 'Parolă TURN',
   'rtcInvalid': 'Verifică gazda, portul, utilizatorul și parola TURN.',
   'streamTurn': 'Prin releul tău TURN. Datele pot fi taxate.',
-  'rtcStun': 'STUN public · Cloudflare',
-  'rtcExternal': 'Releu TURN opțional',
   'rtcTurn': 'Folosește doar TURN',
   'rtcRelayHint':
       'Folosește turns:gazdă:port pentru TLS sau turn:gazdă:port pentru UDP și TCP fără TLS. Apelul rămâne criptat. Introdu datele de acces de la furnizor. Se pot aplica tarife.',
@@ -1996,14 +1977,6 @@ const Map<String, String> _ro = {
       'WebRTC nu a găsit nicio adresă utilizabilă. Verifică legătura la rețea.',
   'rtcSdpFailed':
       'Negocierea sesiunii WebRTC a eșuat. Verifică versiunile de pe ambele telefoane.',
-  'rtcStunTest': 'Testează STUN',
-  'rtcStunBusy': 'Se verifică STUN…',
-  'rtcStunOk':
-      'STUN a furnizat o adresă externă. Unele rețele pot necesita și TURN.',
-  'rtcStunHost':
-      'WebRTC a găsit doar adrese ale telefonului. Nu s-a confirmat o adresă externă separată.',
-  'rtcStunFailed':
-      'STUN a raportat o eroare și WebRTC nu a găsit o adresă utilizabilă.',
   'rtcVideoEngine':
       'Serviciul video nu a pornit. Atinge camera pentru a reîncerca.',
   'rtcVideoSignal':
@@ -2019,19 +1992,16 @@ const Map<String, String> _ro = {
   'rtcRetrying': 'Se reîncearcă legătura…',
   'rtcVideoRetry':
       'Video s-a oprit. Atinge camera pentru a reîncerca. Apelul audio continuă.',
-  'rtcDirectHint':
-      'În apelurile directe, contactul îți poate vedea IP-ul. STUN ajută la conectare între rețele și dezvăluie IP-ul public către Cloudflare.',
   'rtcStop': 'Dezactivează și uită setările de apel',
   'rtcOff': 'Configurează apelurile audio și video',
-  'callSetupHint':
-      'Verificați asocierea SimpleX pe ambele telefoane. Apelurile se activează automat după asociere.',
+  'callSetupHint': 'Verifică asocierea SimpleX și setările TURN pe ambele telefoane.',
   'callValidating': 'Android verifică accesul la internet',
   'smpRouteCount': 'SimpleX · {n} rute asociate',
   'smpRelays': 'Relee SimpleX',
   'smpGuide':
       'Asociați telefoanele prin invitație sau în apropiere. SimpleX transmite mesajele criptate prin Wi-Fi sau date mobile.',
   'smpDisclosure':
-      'Asociere prin invitație online sau în apropiere. Messenger alege o rută permisă în funcție de timpii recenți de livrare. Apelurile WebRTC sunt active implicit. Conexiunile directe pot dezvălui IP-ul tău contactului și serviciului STUN Cloudflare. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
+      'Asociere prin invitație online sau în apropiere. Messenger alege o rută permisă în funcție de timpii recenți de livrare. Apelurile online necesită TURN. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
   'nostrTransport': 'Mesagerie prin Nostr',
   'brambleTransport': 'Mesagerie prin Briar',
   'onionTransport': 'Conexiune directă Onion P2P',
@@ -2065,7 +2035,7 @@ const Map<String, String> _ro = {
   'mobileSubmitted': 'Preluat de releu · se așteaptă confirmarea telefonului',
   'mobileReconnect': 'Reconectează releele',
   'mobileDisclosure':
-      'Asociere prin invitație online sau în apropiere. Messenger alege o rută permisă în funcție de timpii recenți de livrare. Legăturile locale rămân disponibile. Apelurile WebRTC sunt active implicit. Conexiunile directe pot dezvălui IP-ul tău contactului și serviciului STUN Cloudflare. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
+      'Asociere prin invitație online sau în apropiere. Messenger alege o rută permisă în funcție de timpii recenți de livrare. Legăturile locale rămân disponibile. Apelurile online necesită TURN. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
   'mobileTerms': 'Termenii releelor',
   'mobileOn': 'Activează',
   'mobileAgree': 'Accept termenii și activez',
@@ -2086,7 +2056,7 @@ const Map<String, String> _ro = {
   'net_retry': 'Releu indisponibil · se reîncearcă',
   'netFailed': 'Nu am putut salva. Verifică datele contactului și reîncearcă.',
   'netDelivered': 'Livrat prin internet',
-  'netSettings': 'Schimbă o invitație P2P în profilul contactului verificat.',
+  'netSettings': 'Configurează TURN în profilul contactului.',
   'outTitle': 'Mesaje în așteptare',
   'outInfo':
       'Messenger reîncearcă atunci când contactul revine în rețea. Pauza oprește retrimiterea automată. Atinge o conversație pentru a o deschide.',

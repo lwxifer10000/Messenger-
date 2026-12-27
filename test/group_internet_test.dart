@@ -213,7 +213,7 @@ class _Rtc implements RtcLink {
     }
     final index = links.length;
     links.add(this);
-    return 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 01:02\r\na=candidate:1 1 UDP 1 192.168.1.25 10001 typ host\r\na=index:$index\r\n';
+    return 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 01:02\r\na=candidate:1 1 UDP 1 192.168.1.25 10001 typ relay\r\na=index:$index\r\n';
   }
 
   @override
@@ -269,7 +269,7 @@ void main() {
         if (c.method == 'start') {
           expect(c.arguments['group'], true);
           expect(c.arguments['relayOnly'], true);
-          expect(c.arguments['stun'], false);
+          expect(c.arguments.containsKey('stun'), false);
           final id = c.arguments['token'] as String;
           tokens.add(id);
           await emit(id, 'description', 'description');
@@ -391,6 +391,11 @@ void main() {
         for (final u in ([...users]..sort((x, y) => y.id.compareTo(x.id)))) {
           await u.core.mobile.enable(await u.core.mobile.policy());
         }
+        for (final u in users) {
+          for (final v in users.where((v) => v != u)) {
+            await u.core.rtc.configure(v.id, RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'));
+          }
+        }
         bool paired() => users.every(
           (u) => users.every((v) => v == u || u.core.rtc.available(v.id)),
         );
@@ -425,7 +430,7 @@ void main() {
             // A-C refuses local switching. A-B can move even while C stays online.
             await trio.last.core.rtc.configure(
               a.id,
-              const RtcOptions.direct(wifiHandover: false),
+              RtcOptions.turn('turns:relay.example.org:443', 'user', 'test', wifiHandover: false),
             );
             await x.start(team.id, ids.take(2).toList(), false, online: true);
             for (final r in rooms.skip(1)) {

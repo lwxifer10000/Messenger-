@@ -37,11 +37,8 @@ class SimplexCalls {
   bool get supported => _create != null && _core.mobile.supported;
   RtcOptions? options(String id) {
     if (!supported || _core.state.insecureStorage) return null;
-    final value = _options.containsKey(id)
-        ? _options[id]
-        : _core.mobile.paired(id)
-        ? const RtcOptions.direct()
-        : null;
+    // Existing direct profiles and newly paired contacts require TURN setup.
+    final value = _options[id];
     if (_core.state.settings.relayOnly &&
         (value == null || !value.relayOnly || value.plainTurn)) {
       return null;

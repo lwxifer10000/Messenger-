@@ -7,7 +7,6 @@ plugins {
 def ripploKeystore = System.getenv('RIPPLO_KEYSTORE_FILE')
 def ripploDev = System.getenv('RIPPLO_DEV_BUILD') == 'true'
 
-def irohTest = System.getenv('MESSENGER_IROH_TEST') == 'true'
 def withTor = System.getenv('MESSENGER_SMP') == 'true'
 android {
     if (withTor) {
@@ -36,11 +35,8 @@ android {
         applicationId "org.meshchat.messenger"
         manifestPlaceholders += [appLabel: "Messenger"]
         if (System.getenv('MESSENGER_STABLE_SEPARATE') == 'true') {
-            if (irohTest || ripploDev) throw new GradleException("Conflicting release variants")
+            if (ripploDev) throw new GradleException("Conflicting release variants")
             applicationIdSuffix ".stable"
-        } else if (irohTest) {
-            applicationIdSuffix ".iroh4.dev"
-            manifestPlaceholders.appLabel = "Messenger Test 4"
         } else if (ripploDev) {
             applicationIdSuffix ".dev"
             manifestPlaceholders += [appLabel: "Messenger Dev"]
@@ -65,7 +61,7 @@ android {
         }
         jniLibs {
             // Compress large native transports for distribution. Android extracts them on install.
-            useLegacyPackaging = irohTest || withTor
+            useLegacyPackaging = withTor
             if (System.getenv("MESSENGER_SMP") != "true") {
                 excludes += ["**/libsimplex.so", "**/libtor.so"]
             }
@@ -120,23 +116,6 @@ kotlin {
 
 flutter {
     source = "../.."
-}
-
-// libsignal v0.108.5 embeds rustls-platform-verifier-android 0.2.0.
-// Iroh requires the same Kotlin classes. Never package two copies.
-configurations.configureEach {
-    exclude group: "org.rustls", module: "rustls-platform-verifier"
-}
-gradle.projectsEvaluated {
-    def verifier = project(":iroh_flutter").configurations.implementation.dependencies.find {
-        it.group == "org.rustls" && it.name == "rustls-platform-verifier"
-    }
-    def signal = configurations.implementation.dependencies.find {
-        it.group == "org.signal" && it.name == "libsignal-android"
-    }
-    if (verifier?.version != "0.2.0" || signal?.version != "0.108.5") {
-        throw new GradleException("Review the embedded rustls verifier before upgrading Signal or Iroh")
-    }
 }
 
 dependencies {

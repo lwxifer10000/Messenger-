@@ -6,20 +6,18 @@ import livekit.org.webrtc.PeerConnectionFactory
 import java.net.InetAddress
 
 /** One ICE policy shared by audio, video, and the control and file channels.
- * LAN calls never use public services. Only the internet path can opt in. */
+ * LAN calls never use public services. Internet sessions require TURN. */
 internal data class IcePolicy(
     val lan: Boolean,
-    val stun: Boolean = false,
     val server: String? = null,
     val user: String? = null,
     val password: String? = null,
-    val relayOnly: Boolean = false,
     val plainTurn: Boolean = false,
 ) {
+    val relayOnly get() = !lan
     init {
-        require(!lan || !stun && server == null)
+        require(lan == (server == null))
         require(!plainTurn || server != null)
-        require(!relayOnly || server != null && !stun)
         if (server != null) {
             require(Regex("""[A-Za-z0-9.-]{1,253}:[0-9]{1,5}""").matches(server))
             require(server.substringAfter(':').toInt() in 1..65535)
@@ -39,17 +37,16 @@ internal data class IcePolicy(
     // is still gathering a usable public or relay candidate.
     fun gatheringBudgetMs() = when {
         server != null -> 8000L
-        stun -> 5500L
         else -> 3500L
     }
 
-    override fun toString() = "IcePolicy(lan=$lan, stun=$stun, turn=${server != null}, relayOnly=$relayOnly)"
+    override fun toString() = "IcePolicy(lan=$lan, turn=${server != null}, relayOnly=$relayOnly)"
 
     companion object {
         fun from(call: io.flutter.plugin.common.MethodCall, local: Boolean) =
-            if (local) IcePolicy(true) else IcePolicy(false, call.argument<Boolean>("stun") == true,
+            if (local) IcePolicy(true) else IcePolicy(false,
                 call.argument("server"), call.argument("user"), call.argument("password"),
-                call.argument<Boolean>("relayOnly") == true, call.argument<Boolean>("plainTurn") == true)
+                call.argument<Boolean>("plainTurn") == true)
     }
 }
 
@@ -66,7 +63,6 @@ internal object DirectIce {
 
     fun configuration(policy: IcePolicy): PeerConnection.RTCConfiguration {
         val servers = mutableListOf<PeerConnection.IceServer>()
-        if (policy.stun) servers += PeerConnection.IceServer.builder("stun:stun.cloudflare.com:3478").createIceServer()
         policy.turnUrls().forEach { url ->
             servers += PeerConnection.IceServer.builder(url)
                 .setUsername(requireNotNull(policy.user)).setPassword(requireNotNull(policy.password)).createIceServer()
@@ -106,20 +102,13 @@ internal object DirectIce {
         return high in 252..253 || !lan && high in 32..63
     }
 
-    private fun candidate(line: String, policy: IcePolicy, inbound: Boolean): Boolean {
+    private fun candidate(line: String, policy: IcePolicy): Boolean {
         val fields = line.trimEnd().split(Regex(""" +"""))
         if (fields.size < 8 || fields[1] != "1" || !fields[2].equals("udp", true) ||
             fields[5].toIntOrNull() !in 1..65535 || fields[6] != "typ" || !allowed(fields[4], policy.lan)) return false
-        if (policy.lan || fields[7] == "host") {
-            return fields[7] == "host" && (inbound || !policy.relayOnly) &&
-                fields.none { it.equals("raddr", true) || it.equals("rport", true) }
-        }
-        // A peer may choose its own relay. Credentials never cross the wire.
-        return when (fields[7]) {
-            "srflx" -> inbound || !policy.relayOnly && (policy.stun || policy.server != null)
-            "relay" -> inbound || policy.server != null
-            else -> false
-        }
+        if (!policy.lan) return fields[7] == "relay"
+        return fields[7] == "host" &&
+            fields.none { it.equals("raddr", true) || it.equals("rport", true) }
     }
 
     // Wait for gathering and send a single authenticated description. Never
@@ -132,7 +121,7 @@ internal object DirectIce {
             require(line.all { it.code in 32..126 })
             when {
                 line.startsWith("a=candidate:", true) -> {
-                    val ok = line.startsWith("a=candidate:") && candidate(line, policy, inbound)
+                    val ok = line.startsWith("a=candidate:") && candidate(line, policy)
                     require(!inbound || ok)
                     if (ok) {
                         hosts++
@@ -235,7 +224,6 @@ internal object StagedIce {
         val lines = candidates(sdp)
         return when {
             policy.server != null -> lines.any { it.split(' ').getOrNull(7) == "relay" }
-            policy.stun -> lines.any { it.split(' ').getOrNull(7) == "srflx" }
             else -> lines.isNotEmpty()
         }
     }

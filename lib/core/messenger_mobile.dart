@@ -57,7 +57,7 @@ class MobileFallback {
       _hasWork || _receipts.isNotEmpty || _invites.isNotEmpty ||
       _core.state.call != null || _core.groupCalls.busy ||
       _core.documents.busy || _core.xftp._active.isNotEmpty ||
-      _core._quic.isNotEmpty || _profile == SecurityProfile.performance;
+      _profile == SecurityProfile.performance;
 
   int _nextBackground(int time) {
     final tick = _core.tm('smpBackground');

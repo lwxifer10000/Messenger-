@@ -149,7 +149,7 @@ void main() {
           (peer, n) => null,
           (_, _, _) async {},
           (_) {},
-          options: (_) => const RtcOptions.direct(),
+          options: (_) => RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
           storePhoto: (_, _, _) async => true,
         );
         final rows = [
@@ -208,7 +208,7 @@ void main() {
           (peer, n) => null,
           (_, _, _) async {},
           (_) {},
-          options: (_) => const RtcOptions.direct(),
+          options: (_) => RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
           storePhoto: (_, _, _) async => true,
         );
         await select([
@@ -282,7 +282,7 @@ void main() {
         (peer, n) => null,
         (_, _, _) async {},
         (_) {},
-        options: (_) => const RtcOptions.direct(),
+        options: (_) => RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
       );
       await select([
         {...video(1999999999), 'name': 'photo.png', 'type': 'image/png'},
@@ -425,7 +425,7 @@ void main() {
         (peer, n) => online ? 'local' : null,
         (_, _, _) async {},
         (_) {},
-        options: (_) => const RtcOptions.direct(),
+        options: (_) => RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
         post: (_, msg) async => signals.add(msg),
       );
       expect(files.stage('a', 'clip.mp4', 26000000, 'token'), isTrue);

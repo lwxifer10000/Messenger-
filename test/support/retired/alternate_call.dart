@@ -225,7 +225,7 @@ class AlternateCall {
     });
     final sdp = await link
         .start(
-          const RtcOptions.direct(),
+          RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
           offer,
           (bytes) {
             if (!_current(token) ||

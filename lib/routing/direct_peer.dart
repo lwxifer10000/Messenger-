@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert' show jsonDecode, jsonEncode;
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show Hmac, sha256;
@@ -43,40 +44,13 @@ class DirectPeer implements SealedLink {
   // has gone away. Only retire endpoints that lost their bound address.
   InternetAddress? get boundAddress => _active?.address ?? _listener?.address;
 
-  static bool suitable(InternetAddress ip) {
-    final b = ip.rawAddress;
-    if (ip.isLoopback ||
-        ip.isLinkLocal ||
-        ip.isMulticast ||
-        b.every((v) => v == 0)) {
-      return false;
-    }
-    if (b.length == 4) return b.first > 0 && b.first < 224 && b.first != 127;
-    return (b.first & 0xe0) == 0x20 || (b.first & 0xfe) == 0xfc;
-  }
+  // Loopback only for the delivery regression harness. No network listener
+  // or invitation can be opened in an installed release.
+  static bool suitable(InternetAddress ip) =>
+      kDebugMode && ip == InternetAddress.loopbackIPv4;
 
-  static final _data = RegExp(
-    r'^(?:v4-)?(?:rmnet|ccmni|pdp|wwan|r_rmnet|usb_modem|ccinet|cellular)',
-  );
-  static bool _allowedInterface(String name) =>
-      !Platform.isAndroid ||
-      _data.hasMatch(name) ||
-      RegExp(r'^(?:v4-)?(?:wlan|swlan|wifi|p2p|ap[0-9])').hasMatch(name);
   static Future<List<InternetAddress>> addresses() async =>
-      (await endpoints()).map((e) => e.ip).toList();
-
-  static Future<List<({InternetAddress ip, bool mobile})>> endpoints() async {
-    final result = [
-      for (final i in await NetworkInterface.list())
-        for (final a in i.addresses)
-          if (_allowedInterface(i.name) && suitable(a))
-            (ip: a, mobile: _data.hasMatch(i.name)),
-    ];
-    int rank(({InternetAddress ip, bool mobile}) e) =>
-        (e.mobile ? 2 : 0) + (e.ip.type == InternetAddressType.IPv4 ? 0 : 1);
-    result.sort((a, b) => rank(a).compareTo(rank(b)));
-    return result;
-  }
+      kDebugMode ? [InternetAddress.loopbackIPv4] : [];
 
   static bool privateAddress(InternetAddress ip) {
     final b = ip.rawAddress;

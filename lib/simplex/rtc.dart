@@ -6,23 +6,12 @@ import '../util/byte_encoding.dart' show hex, random;
 class RtcOptions {
   static const defaultWifiHandover = true;
 
-  const RtcOptions.direct({
-    this.wifiHandover = defaultWifiHandover,
-    this.stun = true,
-  }) : relayOnly = false,
-       plainTurn = false,
-       server = '',
-       user = '',
-       password = '';
   RtcOptions.turn(
     String address,
     this.user,
     this.password, {
     this.wifiHandover = defaultWifiHandover,
-    bool stun = true,
-    this.relayOnly = true,
-  }) : stun = !relayOnly && stun,
-       plainTurn = address.startsWith('turn:'),
+  }) :        plainTurn = address.startsWith('turn:'),
        server = address.replaceFirst(RegExp(r'^turns?:'), '') {
     final parts = server.split(':');
     final port = parts.length == 2 ? int.tryParse(parts.last) : null;
@@ -65,42 +54,33 @@ class RtcOptions {
         ? row['wifiHandover'] == true
         : defaultWifiHandover;
     final mode = row['mode'];
-    final stun = row['stun'] != false;
-    if (mode != 'direct' &&
+    if (
         (!(mode == 'turn' || mode == 'auto') ||
             row['server'] is! String ||
             row['user'] is! String ||
             row['password'] is! String)) {
       throw const FormatException('ICE settings');
     }
-    return mode == 'direct'
-        ? RtcOptions.direct(wifiHandover: move, stun: stun)
-        : RtcOptions.turn(
+    return RtcOptions.turn(
             row['plainTurn'] == true ? 'turn:${row['server']}' : row['server'],
             row['user'],
             row['password'],
-            stun: stun,
-            relayOnly: mode == 'turn',
             wifiHandover: move,
           );
   }
 
   Map<String, Object> toStored() => {
     'v': 1,
-    'mode': server.isEmpty
-        ? 'direct'
-        : relayOnly
-        ? 'turn'
-        : 'auto',
+    'mode': 'turn',
     'wifiHandover': wifiHandover,
     ...values,
   };
 
   final String server, user, password;
-  final bool wifiHandover, stun, relayOnly, plainTurn;
+  final bool wifiHandover, plainTurn;
+  bool get relayOnly => true;
   String get address => plainTurn ? 'turn:$server' : server;
   Map<String, Object> get values => {
-    'stun': stun,
     if (server.isNotEmpty) ...{
       'server': server,
       'user': user,
@@ -148,37 +128,6 @@ class AndroidRtcLink implements RtcLink {
       });
     } catch (_) {
       // The initial description is self-contained.
-    }
-  }
-
-  /// Use the same WebRTC transport as calls. A host candidate alone is
-  /// inconclusive, e.g. when the network already has a global IPv6 address.
-  static Future<String> checkStun() async {
-    final probe = AndroidRtcLink._probe();
-    try {
-      final sdp = await probe
-          .start(const RtcOptions.direct(), null, (_) {}, (_) {})
-          .timeout(const Duration(seconds: 10));
-      if (!validRtcSdp(sdp)) {
-        return switch (probe.failureStage) {
-          'gather' => 'rtcGatherFailed',
-          'sdp' => 'rtcSdpFailed',
-          'stun' => 'rtcStunFailed',
-          _ => 'rtcEngineFailed',
-        };
-      }
-      final mapped = const LineSplitter()
-          .convert(sdp)
-          .any(
-            (line) =>
-                line.startsWith('a=candidate:') &&
-                line.split(' ')[7] == 'srflx',
-          );
-      return mapped ? 'rtcStunOk' : 'rtcStunHost';
-    } catch (_) {
-      return 'rtcEngineFailed';
-    } finally {
-      await probe.close();
     }
   }
 
@@ -246,7 +195,6 @@ class AndroidRtcLink implements RtcLink {
                 'ice',
                 'engine',
                 'sdp',
-                'stun',
               }.contains(value)
               ? value as String
               : 'engine';
@@ -326,9 +274,7 @@ bool validRtcSdp(Object? sdp) {
       if (fields.length < 8 ||
           fields[2].toLowerCase() != 'udp' ||
           fields[6] != 'typ' ||
-          !const {'host', 'srflx', 'relay'}.contains(fields[7]) ||
-          (fields[7] == 'host' &&
-              (fields.contains('raddr') || fields.contains('rport')))) {
+          fields[7] != 'relay') {
         return false;
       }
     }

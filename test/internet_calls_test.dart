@@ -36,7 +36,7 @@ class _LoopRtc implements RtcLink {
   RtcOptions? options;
   final sent = <Uint8List>[];
   static const sdp =
-      'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 01:02\r\na=candidate:1 1 UDP 1 192.168.1.25 10001 typ host\r\n';
+      'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 01:02\r\na=candidate:1 1 UDP 1 192.168.1.25 10001 typ relay\r\n';
 
   @override
   Future<String> start(
@@ -387,8 +387,10 @@ void main() {
         18000,
       );
       for (final (u, other) in [(a, b), (b, a)]) {
+        expect(u.core.rtc.options(other.id), isNull);
+        expect(u.core.rtc.available(other.id), false);
+        await u.core.rtc.configure(other.id, RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'));
         expect(u.core.rtc.available(other.id), true);
-        expect(u.core.rtc.options(other.id), same(const RtcOptions.direct()));
         u.mesh.offline = true;
         u.mesh.emit('neighbor', {'node': other.mesh.node, 'up': false});
         network(u, 'mobile', 2);
@@ -500,13 +502,10 @@ void main() {
       'global relay privacy never falls back to direct calls or plain TURN',
       () async {
         final rtc = a.core.rtc;
+        await rtc.configure(b.id, null);
         await a.core.saveSettings({'relayOnly': true});
         expect(rtc.options(b.id), isNull);
         expect(rtc.available(b.id), isFalse);
-        await expectLater(
-          rtc.configure(b.id, const RtcOptions.direct()),
-          throwsFormatException,
-        );
         await expectLater(
           rtc.configure(
             b.id,
@@ -519,13 +518,13 @@ void main() {
           RtcOptions.turn('turns:relay.example:443', 'client', 'test'),
         );
         expect(rtc.options(b.id)?.relayOnly, isTrue);
-        expect(rtc.options(b.id)?.stun, isFalse);
+        expect(rtc.options(b.id)?.values.containsKey('stun'), isFalse);
         await a.core.saveSettings({'relayOnly': false});
         expect(rtc.options(b.id)?.relayOnly, isTrue);
       },
     );
 
-    for (final mode in ['invalid TURN', 'opt-out', 'TURN only', 'STUN off']) {
+    for (final mode in ['invalid TURN', 'opt-out', 'TURN only', 'handover off']) {
       test('restore keeps $mode private', () async {
         if (mode == 'invalid TURN') {
           await a.core.db.put('kv', 'rtcCalls/${a.id}/${b.id}', {
@@ -540,8 +539,7 @@ void main() {
               'client',
               'test',
             ),
-            'STUN off' => const RtcOptions.direct(
-              stun: false,
+            'handover off' => RtcOptions.turn('relay.example.org:443', 'user', 'test',
               wifiHandover: false,
             ),
             _ => null,
@@ -564,8 +562,8 @@ void main() {
         if (mode == 'TURN only') {
           expect(restored?.relayOnly, isTrue);
           expect(restored?.server, 'turn.example:3478');
-        } else if (mode == 'STUN off') {
-          expect(restored?.stun, isFalse);
+        } else if (mode == 'handover off') {
+          expect(restored?.values.containsKey('stun'), isFalse);
           expect(restored?.wifiHandover, isFalse);
         } else {
           expect(restored, isNull);
@@ -1177,7 +1175,7 @@ void main() {
         expect(stored, {'v': 1, 'mode': 'off'});
         expect(a.core.callAccess(b.id)?.simplex, SimplexCallStatus.disabled);
         expect(a.core.callAccess(b.id)?.ready, false);
-        await a.core.rtc.configure(b.id, const RtcOptions.direct());
+        await a.core.rtc.configure(b.id, RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'));
         a.mesh.emit('networkRoute', {
           'kind': 'mobile',
           'generation': 3,
@@ -1228,7 +1226,7 @@ void main() {
             other.id,
             turn
                 ? RtcOptions.turn('turn.example:5349', 'user', 'test')
-                : const RtcOptions.direct(wifiHandover: false),
+                : RtcOptions.turn('turns:relay.example.org:443', 'user', 'test', wifiHandover: false),
           );
         }
         final row = await u.core.db.get('kv', 'rtcCalls/${u.id}/${other.id}');
@@ -1453,7 +1451,7 @@ void main() {
       await localStart(incoming: false);
       await b.core.rtc.configure(
         a.id,
-        const RtcOptions.direct(wifiHandover: true),
+        RtcOptions.turn('turns:relay.example.org:443', 'user', 'test', wifiHandover: true),
       );
       expect(a.core.calls.wifiRole(b.id, a.state.call!.id!), isNull);
       expect(b.core.calls.wifiRole(a.id, b.state.call!.id!), isNull);
@@ -1497,7 +1495,7 @@ void main() {
       await localStart();
       await a.core.rtc.configure(
         b.id,
-        const RtcOptions.direct(wifiHandover: false),
+        RtcOptions.turn('turns:relay.example.org:443', 'user', 'test', wifiHandover: false),
       );
       expect(a.core.calls.wifiRole(b.id, a.state.call!.id!), isNull);
       await speak(84);
