@@ -306,6 +306,20 @@ extension _PrivateDelivery on MobileFallback {
   }
 
   void _readPrivate() {
+    // The idle mailbox backoff can exceed the lifetime of an offer.
+    // Briefly poll only the visible, unpaired contact or negotiating call.
+    final clock = _retryClock.elapsedMilliseconds;
+    final call = _core.state.call;
+    final peer = call == null
+        ? (!_background && clock < _previewUntil ? _callPreview : null)
+        : (call.status == 'ringing' || call.status == 'connecting' ? call.peer : null);
+    if (peer != null && clock >= _nextCallPoll && !available(peer) &&
+        _core.rtc.allowed(peer) && _core.rtc._privateSignal(peer)) {
+      _nextCallPoll = clock + 850;
+      for (final inbox in _private[peer]!.link.inboxes) {
+        inbox.wakeNostr();
+      }
+    }
     for (final id in _private.keys.toList()) {
       final binding = _private[id]!;
       if (!_configuredPrivate(id)) continue;

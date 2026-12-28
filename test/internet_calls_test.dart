@@ -84,6 +84,11 @@ class _LoopRtc implements RtcLink {
   }
 }
 
+class _NoSmpMailbox extends Mailbox {
+  @override
+  Future<int> join(String link, {String? host}) async => throw StateError('SMP unavailable');
+}
+
 class _VerifiedAlertMesh extends _AlertMesh {
   @override
   bool get devCrypto => false;
@@ -418,8 +423,8 @@ void main() {
       final left = _LoopRtc(), right = _LoopRtc();
       left.other = right;
       right.other = left;
-      a = await make('Ada', voiceA, cameraA, verified: true, client: Mailbox(), rtc: () => left);
-      b = await make('Ana', voiceB, cameraB, verified: true, client: Mailbox(), rtc: () => right);
+      a = await make('Ada', voiceA, cameraA, verified: true, client: _NoSmpMailbox(), rtc: () => left);
+      b = await make('Ana', voiceB, cameraB, verified: true, client: _NoSmpMailbox(), rtc: () => right);
       network(a, 'wifi', 1);
       network(b, 'wifi', 1);
       connect(a.mesh, b.mesh);
@@ -441,6 +446,7 @@ void main() {
         expect(u.core.mobile.paired(other.id), false);
         expect(u.core.callAccess(other.id)?.privateReady, true);
       }
+      await b.core.mobile.prepareCallRoute(a.id);
       await a.core.startVideoCall(b.id);
       await waitFor(() => b.state.call?.status == 'ringing', 6500);
       expect(b.state.call!.dir, 'in');

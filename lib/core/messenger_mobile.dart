@@ -3388,6 +3388,8 @@ class MobileFallback {
   }
 
   final _lastBootstrap = <String, int>{};
+  String? _callPreview;
+  int _previewUntil = 0, _nextCallPoll = 0;
 
   bool canRefreshNearby(String id) =>
       !_tor && !_core.state.settings.nearbyOff && _verifiedForRepair(id) &&
@@ -3399,6 +3401,11 @@ class MobileFallback {
     final time = _retryClock.elapsedMilliseconds;
     if (!tapped && time - (_lastBootstrap[id] ?? -30000) < 30000) return;
     _lastBootstrap[id] = time;
+    if (_core.rtc._privateSignal(id)) {
+      _callPreview = id;
+      _previewUntil = time + 20000;
+      _nextCallPoll = 0;
+    }
     final epoch = _epoch;
     final contact = _core.contactOf(id);
     final identity = contact?.ik;
