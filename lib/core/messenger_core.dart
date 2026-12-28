@@ -29,6 +29,8 @@ import '../crypto/database_vault.dart';
 import '../translations.dart';
 import '../simplex/chat.dart';
 import '../simplex/rtc.dart';
+import '../simplex/call_quic.dart';
+import '../simplex/onion_audio.dart';
 
 import 'direct_call.dart';
 import '../mesh/native_mesh_bridge.dart' hide mesh;
@@ -70,6 +72,7 @@ part 'automatic_routes.dart';
 part 'profile_routes.dart';
 part 'messenger_invites.dart';
 part 'messenger_rtc.dart';
+part 'call_reserve.dart';
 part 'direct_chat.dart';
 part 'messenger_handover.dart';
 part 'messenger_transfers.dart';
@@ -2770,7 +2773,7 @@ abstract class _Base {
         calls.hangup();
         return;
       }
-      s.acceptedHere = true;
+      rtc._consent(s);
     }
     await calls.accept();
   }

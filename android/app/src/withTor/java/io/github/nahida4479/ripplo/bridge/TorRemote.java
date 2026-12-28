@@ -4,14 +4,14 @@ import android.os.IBinder;
 import android.os.Parcel;
 import android.os.RemoteException;
 import java.io.IOException;
-import java.util.Arrays;
+import java.util.Map;
 import java.util.Collections;
 import net.freehaven.tor.control.TorControlConnection;
 
 /** Narrow, same-UID control interface. No arbitrary commands or raw status logs. */
 final class TorRemote {
     static final String DESCRIPTOR = "org.meshchat.messenger.TorControl";
-    static final int POLL = IBinder.FIRST_CALL_TRANSACTION, PROGRESS = POLL + 1;
+    static final int POLL = IBinder.FIRST_CALL_TRANSACTION, PROGRESS = POLL + 1, AUDIO = POLL + 2, REMOVE = POLL + 3;
     static final int STARTING = -1, MISMATCH = -2;
     private final IBinder binder;
     TorRemote(IBinder binder) { this.binder = binder; }
@@ -41,6 +41,13 @@ final class TorRemote {
         String value = call(PROGRESS, 0, null, null);
         return value == null ? null : Integer.valueOf(value);
     }
+    String audio(int port) throws IOException {
+        return call(AUDIO, port, "", null);
+    }
+    void remove(String service) throws IOException {
+        call(REMOVE, 0, service, null);
+    }
+
     static String handle(TorControlConnection c, int op, int port, String arg, byte[] key)
             throws IOException {
         if (op == POLL) {
@@ -54,6 +61,17 @@ final class TorRemote {
             return Integer.toString(TorPlugin.activePort(c));
         }
         if (c == null) throw new IOException();
+        if (op == AUDIO && port >= 1024 && port <= 65535 && TorPlugin.activePort(c) > 0) {
+            // Discard the private key. The service dies with this control connection.
+            Map<String,String> values = c.addOnion("NEW:ED25519-V3",
+                Collections.singletonMap(443, "127.0.0.1:" + port), true, false);
+            for (String id : values.values()) if (id.matches("[a-z2-7]{56}")) return id;
+            throw new IOException();
+        }
+        if (op == REMOVE && arg != null && arg.matches("[a-z2-7]{56}")) {
+            c.delOnion(arg);
+            return null;
+        }
         if (op == PROGRESS) {
             Integer percent = TorPlugin.progressPercent(c.getInfo("status/bootstrap-phase"));
             return percent == null ? null : percent.toString();

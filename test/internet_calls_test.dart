@@ -1,3 +1,5 @@
+import 'support/audio_proxy.dart';
+import 'package:ripplo/simplex/call_quic.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:convert' as convert;
@@ -358,7 +360,15 @@ void main() {
     );
   }
 
-  for (final mode in ['allow', 'decline', 'tls']) {
+  test('direct 192 QUIC excludes local and reserved destinations', () {
+    for (final ip in ['127.0.0.1','169.254.1.1','100.64.1.2','10.1.2.3',
+        '192.168.3.4','[::1]','[fe80::1]','[::ffff:127.0.0.1]','[2001:db8::1]']) {
+      expect(IrohSession.publicSocket('$ip:12000'), isFalse);
+    }
+    expect(IrohSession.publicSocket('[2606:4700:4700::1111]:56000'), isTrue);
+  });
+
+  for (final mode in ['allow', 'decline', 'tls', 'onion']) {
   test(
     'direct 190 Maximum Tor signaling and isolated chat: $mode',
     () async {
@@ -422,16 +432,39 @@ void main() {
           throwsStateError,
         );
       }
+      final proxy = AudioProxy();
+      await proxy.start();
+      addTearDown(proxy.close);
+      a.core.rtc.audioControl = b.core.rtc.audioControl = proxy;
+      if (mode == 'onion') {
+        right.reject = true;
+        await call();
+        expect(approved, [b.id, a.id]);
+        expect(a.state.call?['reserveRoute'], 'Tor · Onion Audio');
+        expect(b.state.call?['reserveRoute'], 'Tor · Onion Audio');
+        expect(a.core.calls.video, isNull);
+        voiceA.say(7);
+        voiceB.say(8);
+        await waitFor(() => voiceB.played.contains(7) && voiceA.played.contains(8));
+        final note = await a.core.sendText(b.id, 'private fallback');
+        await waitFor(() => note.status == 'delivered', 10000);
+        expect(note['deliveredViaTor'], true);
+        a.core.hangUp();
+        await waitFor(() => proxy.removed == 1);
+        return;
+      }
       if (mode == 'decline') {
         await a.core.startVideoCall(b.id);
         await waitFor(() => b.state.call?.status == 'ringing', 3000);
         await b.core.acceptCall();
         expect(approved, [b.id, a.id]);
+        expect(proxy.polls, 0);
         expect(left.started || right.started, false);
         expect(cameraA.starts + cameraB.starts, 0);
         return;
       }
       await call();
+      expect(proxy.polls, 0);
       expect(approved, mode == 'tls' ? isEmpty : equals([b.id, a.id]));
       expect(left.options?.direct, mode != 'tls');
       voiceA.say(7);

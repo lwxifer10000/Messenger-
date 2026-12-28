@@ -365,6 +365,7 @@ class _CallOverlayState extends State<CallOverlay> {
     }
     if (c.status == 'ended') return t('call_${c.reason}');
     if (c.status == 'connecting') {
+      if (c['reserveRoute'] != null) return c['reserveRoute'] as String;
       return t(c['retryingIce'] == true ? 'rtcRetrying' : 'callConnecting');
     }
     if (c['videoRequested'] == true) {
@@ -409,7 +410,7 @@ class _CallOverlayState extends State<CallOverlay> {
         'l2cap' || 'ble' => 'Bluetooth',
         _ => null,
       };
-      final route = c['directRtc'] == true
+      final route = c['reserveRoute'] as String? ?? (c['directRtc'] == true
           ? (c['viaTurn'] == true ? 'WebRTC · TURN' : 'WebRTC')
           : c['simplexCall'] == true
           ? 'SimpleX · WebRTC'
@@ -417,7 +418,7 @@ class _CallOverlayState extends State<CallOverlay> {
               'mobile' => t('routeMobile'),
               'internet' => t('callInternet'),
               _ => localRoute,
-            };
+            });
       final raw = c.stats;
       final stats = raw == null
           ? null
@@ -948,7 +949,7 @@ class _VideoStatusState extends State<_VideoStatus> {
         : local
         ? null
         : call['simplexCall'] == true
-        ? 'WebRTC'
+        ? (call['reserveRoute'] as String? ?? 'WebRTC')
         : null;
     final network = [connection, ?transport].join(' · ');
     final rateStyle = rs(

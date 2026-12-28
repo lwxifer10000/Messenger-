@@ -14,7 +14,7 @@ public final class MessengerTorService extends TorService {
     private final Binder endpoint = new Binder() {
         @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                 throws RemoteException {
-            if (code < TorRemote.POLL || code > TorRemote.PROGRESS || reply == null)
+            if (code < TorRemote.POLL || code > TorRemote.REMOVE || reply == null)
                 return super.onTransact(code, data, reply, flags);
             if (Binder.getCallingUid() != android.os.Process.myUid())
                 throw new SecurityException();

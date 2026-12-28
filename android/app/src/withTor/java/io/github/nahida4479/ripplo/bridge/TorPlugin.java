@@ -223,6 +223,38 @@ public final class TorPlugin implements FlutterPlugin {
                         Integer.valueOf(current.verifiedSocks).equals(call.arguments) ? current.id : null);
                     break;
                 }
+                case "audioPublish":
+                case "audioRemove": {
+                    Connection current = binding;
+                    TorRemote service = current == null ? null : current.service;
+                    boolean create = call.method.equals("audioPublish");
+                    if (service == null || (create && current.verifiedSocks <= 0)) {
+                        result.success(null);
+                        break;
+                    }
+                    worker.execute(() -> {
+                        try {
+                            if (create) {
+                                String id = service.audio((Integer)call.arguments);
+                                main.post(() -> {
+                                    if (binding == current) result.success(id);
+                                    else {
+                                        worker.execute(() -> {
+                                            try { service.remove(id); } catch (IOException ignored) {}
+                                        });
+                                        result.success(null);
+                                    }
+                                });
+                            } else {
+                                service.remove((String)call.arguments);
+                                main.post(() -> result.success(null));
+                            }
+                        } catch (IOException | RuntimeException error) {
+                            main.post(() -> result.success(null));
+                        }
+                    });
+                    break;
+                }
                 case "progress": progress(result); break;
                 case "poll": poll(result, "", ""); break;
                 case "stop": release(); result.success(null); break;

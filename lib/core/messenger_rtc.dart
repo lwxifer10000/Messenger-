@@ -10,6 +10,12 @@ class _RtcSession {
   bool resumable = false, moving = false, retrySetup = false;
   bool posted = false, acceptedHere = false;
   bool incremental = false;
+  bool capable = false, proposed = false, reserve = false, video = false;
+  Object? profile, identity;
+  Map<String, Object?>? accept;
+  Timer? deadline, quicLimit;
+  IrohSession? quic;
+  OnionAudio? onion;
   String? pendingIce;
   Timer? retry;
   int revision = 0, generation = -1, setupRequests = 0;
@@ -25,6 +31,7 @@ class _RtcSession {
 // The call manager still owns the audio/video keys, permissions and replay checks.
 class SimplexCalls {
   SimplexCalls._(this._core, this._create);
+  AudioOnionControl? audioControl;
   final _Base _core;
   final RtcLink Function()? _create;
   Future<bool> Function(List<String>)? approveDirectCall;
@@ -259,6 +266,7 @@ class SimplexCalls {
     if (s == null || s.peer != peer || s.id != id) return;
     s.retry?.cancel();
     _session = null;
+    _releaseReserve(s);
     _remember(peer, id);
     if (!s.ready.isCompleted) s.ready.complete(false);
     final link = s.link;
@@ -275,7 +283,7 @@ class SimplexCalls {
     final s = _session;
     if (s == null || s.peer != peer || s.id != id) return true;
     final ok = await s.ready.future.timeout(
-      Duration(seconds: s.retrySetup ? 42 : 27),
+      Duration(seconds: s.capable && _eligible(s) ? 78 : s.retrySetup ? 42 : 27),
       onTimeout: () {
         if (identical(s, _session)) {
           _diagnose(s, s.posted && (s.caller || s.answered) ? 'ice' : 'signal');
@@ -289,6 +297,13 @@ class SimplexCalls {
   Future<bool> _send(String peer, Uint8List packet) async {
     final s = _session;
     if (s == null || !s.connected || !active(peer)) return false;
+    if (s.reserve) {
+      if (!_eligible(s)) return false;
+      final onion = s.onion;
+      if (onion != null) return onion.send(packet);
+      final quic = s.quic?.link;
+      return quic != null && await quic.send(packet);
+    }
     final feedback = s.feedback;
     feedback?.sent(packet);
     final ok = await s.link!.send(packet);
@@ -395,6 +410,7 @@ class SimplexCalls {
         _retrySetup(s);
         return;
       }
+      if (stage != 'signal' && _rescue(s)) return;
       _diagnose(s, stage);
       _core.calls.transportFailed(s.peer, s.id);
       return;
@@ -491,6 +507,10 @@ class SimplexCalls {
   }
 
   void _replaceLink(_RtcSession s, int revision, String? offer) {
+    if (s.reserve) {
+      _releaseReserve(s);
+      _core.state.call = {...?_core.state.call, 'reserveRoute': null};
+    }
     final old = s.link;
     s.retry?.cancel();
     s.posted = false;
@@ -580,7 +600,7 @@ class SimplexCalls {
     bool wanted() =>
         identical(_session, s) &&
         s.revision == revision &&
-        s.link == null &&
+        s.link == null && !s.reserve &&
         active(s.peer) &&
         _core.state.call?.id == s.id;
     // The user can answer while Android has no default route. The call
@@ -693,6 +713,7 @@ class SimplexCalls {
               s.reopened = Stopwatch()..start();
               _core.calls.transportReady(s.peer, s.id);
             }
+            s.deadline?.cancel();
             if (!s.ready.isCompleted) s.ready.complete(true);
           } else {
             final stage = link is AndroidRtcLink ? link.failureStage : null;
@@ -741,7 +762,10 @@ class SimplexCalls {
           _core.state.call?.status != 'ringing') {
         return false;
       }
-      _session = _RtcSession(peer, id, true)..acceptedHere = true;
+      final outgoing = _RtcSession(peer, id, true)..video = msg['wantVideo'] == 1;
+      _session = outgoing;
+      _consent(outgoing);
+      outgoing.capable = _eligible(outgoing);
       _core.state.call = {...?_core.state.call, 'simplexCall': true};
     }
     final s = _session;
@@ -749,6 +773,7 @@ class SimplexCalls {
     if (msg['k'] == 'offer') {
       final sent = await _post(peer, {
         ...msg,
+        if (s.capable) 'reserve192': 1,
         'resume': 1,
         'iceRetry': 1,
         'incremental': 1,
@@ -758,8 +783,13 @@ class SimplexCalls {
     }
     if (msg['k'] == 'accept') {
       if (options(peer)?.direct == true && !s.acceptedHere) return false;
+      if (s.capable && _eligible(s)) {
+        s.accept = msg;
+        s.deadline = Timer(const Duration(seconds: 17), () => _propose(s));
+      }
       return _negotiate(s, null, {
         ...msg,
+        if (s.capable && _eligible(s)) 'reserve192': 1,
         if (s.resumable) 'resume': 1,
         if (s.retrySetup) 'iceRetry': 1,
         if (s.incremental) 'incremental': 1,
@@ -801,6 +831,7 @@ class SimplexCalls {
           'accept',
           'answer',
           'iceFinal',
+          'reserve192', 'ack192', 'retry192', 'path192',
           'end',
           'decline',
           'resumeRequest',
@@ -853,6 +884,8 @@ class SimplexCalls {
         return;
       }
       _session = _RtcSession(peer, id, false)
+        ..capable = msg['reserve192'] == 1
+        ..video = msg['wantVideo'] == 1
         ..incremental = msg['incremental'] == 1
         ..resumable = msg['resume'] == 1
         ..retrySetup = msg['iceRetry'] == 1;
@@ -865,6 +898,11 @@ class SimplexCalls {
       return;
     }
     if (s == null || s.peer != peer || s.id != id) return;
+    if (const {'reserve192','ack192','retry192','path192'}.contains(kind)) {
+      _reserveSignal(s, msg);
+      return;
+    }
+    if (s.reserve && !s.connected && kind != 'end' && kind != 'decline') return;
     if (kind == 'iceFinal') {
       final extra = msg['sdp'];
       if (s.revision != 0 ||
@@ -898,6 +936,7 @@ class SimplexCalls {
           !_validSdp(peer, msg['sdp'])) {
         return;
       }
+      s.capable = s.capable && msg['reserve192'] == 1;
       s.incremental = msg['incremental'] == 1;
       s.resumable = msg['resume'] == 1;
       s.retrySetup = msg['iceRetry'] == 1;

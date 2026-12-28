@@ -391,6 +391,12 @@ class Calls {
     if (state.call?.muted == true) c.audio!.setMuted(true);
     c.live = true;
     if (c.preferRelayUntil > 0) c.preferRelayUntil = _elapsed + 6000;
+    final route = state.call?['reserveRoute'];
+    if (route != null) c.directCapable = false;
+    if (route == 'Tor · Onion Audio') {
+      c.videoCapable = false;
+      _set({'startCamera': false, 'videoRequested': false});
+    }
     _prepareVideo(c);
     c.lastRx = _elapsed;
     c.liveAt = _elapsed;
@@ -657,6 +663,9 @@ class Calls {
   }
 
   ({int bitrate, int level}) _quality(_Call c) {
+    if (state.call?['reserveRoute'] == 'Tor · Onion Audio') {
+      return (bitrate: c.slowTicks > 0 ? 12000 : 16000, level: 0);
+    }
     final route = path?.call(c.peer, c.node);
     final interrupted = c.reconnecting || !hasNeighbor(c.peer, c.node);
     if (!interrupted && c.slowTicks > 0 && isInternetCall(route)) {
