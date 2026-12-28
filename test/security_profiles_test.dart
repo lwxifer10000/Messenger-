@@ -99,7 +99,7 @@ void main() {
     expect(prefs.relayOnly, false);
   });
   test(
-    'Performance uses the local hop first, Maximum pauses SMP through handover, Balanced restores it',
+    'Performance uses the local hop, Balanced resumes SMP without downgrading Maximum messages',
     () async {
       final x = Mailbox(), y = Mailbox();
       x.other = y;
@@ -151,13 +151,18 @@ void main() {
       );
       await a.core.changeSecurityProfile(SecurityProfile.balanced);
       await waitFor(() => a.core.mobile.available(b.id));
-      await waitFor(() => queued.status == 'delivered', 12000);
-      expect(
-        b.state.msgs(a.id)!.where((m) => m.text == 'wait for consent'),
-        hasLength(1),
-      );
+      // Neither a manual retry nor the normal SMP worker may resend
+      // protected rows on a direct connection after leaving Maximum.
+      await a.core.retry(queued.id);
       final next = await a.core.sendText(b.id, 'online');
+      expect(next['torRequired'], isNull);
       await waitFor(() => next.status == 'delivered');
+      for (final held in [private, queued]) {
+        expect(held['torRequired'], true);
+        expect(held.waiting, true);
+        expect(a.state.outbox.containsKey(held.id), true);
+        expect(await b.core.db.hasMsg('${a.id}.${held.id}'), false);
+      }
       expect(
         b.state.msgs(a.id)!.where((m) => m.text == 'online'),
         hasLength(1),

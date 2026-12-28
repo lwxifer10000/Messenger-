@@ -13,6 +13,19 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'directChat',
+      'directChatHint',
+      'directChatBlocked',
+      'directCallShort',
+      'directCallTitle',
+      'directCallWarning',
+      'directCallTor',
+      'directCallAllow',
+      'directCallExplain',
+      'monitorDirectChat',
+      'monitorDirectCall',
+      'torResumeProfile',
+      'torPending',
       'sourceCodeLink',
       'simplexRules',
       'simplexRenew',
