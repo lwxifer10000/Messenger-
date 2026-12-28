@@ -429,6 +429,7 @@ void main() {
         u.mesh.offline = true;
         u.mesh.neighbors.clear();
         u.mesh.emit('neighbor', {'node': other.mesh.node, 'up': false});
+        await waitFor(() => u.core.neighborOf(other.id, null) == null, 2000);
         expect(u.core.neighborOf(other.id, null), isNull);
       }
       for (final (u, other) in [(a, b), (b, a)]) {
