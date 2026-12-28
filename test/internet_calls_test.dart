@@ -422,10 +422,16 @@ void main() {
       b = await make('Ana', voiceB, cameraB, verified: true, client: Mailbox(), rtc: () => right);
       network(a, 'wifi', 1);
       network(b, 'wifi', 1);
+      connect(a.mesh, b.mesh);
       await a.core.addContactFromLink(b.link);
       await unlock(a, b);
       for (final (u, other) in [(a, b), (b, a)]) {
         u.mesh.offline = true;
+        u.mesh.neighbors.clear();
+        u.mesh.emit('neighbor', {'node': other.mesh.node, 'up': false});
+        expect(u.core.neighborOf(other.id, null), isNull);
+      }
+      for (final (u, other) in [(a, b), (b, a)]) {
         await u.core.setVerified(other.id, 'manual');
         await u.core.mobile.enable(await u.core.mobile.policy());
         u.core.rtc.approveDirectCall = (peers) async => peers.single == other.id;

@@ -157,7 +157,9 @@ class SimplexCalls {
     final mobile = _core.mobile;
     if (_core.state.settings.maximum || mobile._tor || !mobile._allowed ||
         _core._suspendTraffic || !mobile._known(id) ||
-        !mobile._configuredPrivate(id)) return false;
+        !mobile._configuredPrivate(id)) {
+      return false;
+    }
     bool usable(PrivateRoute route) =>
         (via == null || route == via) && route != PrivateRoute.session &&
         mobile._routeReady(id, route) && mobile.eligible(id,

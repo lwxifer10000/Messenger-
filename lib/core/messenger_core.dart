@@ -2756,7 +2756,7 @@ abstract class _Base {
     final recoverable = !local && !mobile.offline && !rtc.owns(id) &&
         rtc.options(id) != null && mobile._known(id) &&
         (mobile.paired(id) || mobile.canBootstrap(id) ||
-            mobile.canRefreshNearby(id) ||
+            mobile.canRefreshNearby(id) || mobile._verifiedForRepair(id) ||
             (state.settings.maximum && !mobile.torReady));
     return CallAccess(
       simplex,

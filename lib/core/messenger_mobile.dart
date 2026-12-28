@@ -3414,8 +3414,17 @@ class MobileFallback {
         for (final n in links) {
           if (!valid() || !canRefreshNearby(id)) return;
           final node = n['node'];
-          if (node is! String || n['medium'] == 'lora' ||
-              _core.state.neighbors.any((item) => item.node == node)) {
+          if (node is! String || n['medium'] == 'lora') continue;
+          // A missed hello can leave a live neighbor without its card.
+          // Refresh it on a tap, keeping the normal hello throttle and
+          // never treating an unverified radio hop as the contact.
+          final known = _core.state.neighbors.where((item) => item.node == node).firstOrNull;
+          if (known != null) {
+            if (tapped && known['card'] == null && !known.bridge &&
+                known.medium != 'lora' && !_core.bridges.contains(node) &&
+                now() - (_core.askedAt[node] ?? 0) > 5000) {
+              _core.sendHello(node, true);
+            }
             continue;
           }
           _core.onNeighbor({...n, 'up': true});
