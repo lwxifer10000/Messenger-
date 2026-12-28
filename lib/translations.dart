@@ -251,9 +251,9 @@ const Map<String, String> _en = {
   'directMesh': 'Direct local delivery only',
   'directMeshHint':
       'No local intermediaries or mesh search. This limits offline reach. SimpleX remains available.',
-  'relayOnly': 'Require TURN over TLS',
+  'relayOnly': 'Block local calls',
   'relayOnlyHint':
-      'Require a TLS TURN relay per contact for WebRTC calls and direct internet transfers. Without a working relay they will fail. The relay sees your IP.',
+      'Use only TURN over TLS for calls and WebRTC transfers. Online calls always use TURN. The relay sees your IP.',
   'privateMediaError':
       'Cannot clean this media. You can explicitly send the original as a file, including its metadata.',
   'originalWarning':
@@ -1832,9 +1832,9 @@ const Map<String, String> _ro = {
   'directMesh': 'Livrare locală doar directă',
   'directMeshHint':
       'Fără intermediari locali sau căutare în rețeaua mesh. Raza de livrare offline scade. SimpleX rămâne disponibil.',
-  'relayOnly': 'Solicită TURN prin TLS',
+  'relayOnly': 'Blochează apelurile locale',
   'relayOnlyHint':
-      'Cere un releu TURN cu TLS pentru apeluri WebRTC și transferuri directe prin internet. Fără releu, acestea nu se conectează. Furnizorul vede IP-ul tău.',
+      'Permite doar TURN prin TLS pentru apeluri și transferuri WebRTC. Apelurile online folosesc mereu TURN. Releul îți vede adresa IP.',
   'privateMediaError':
       'Nu am putut elimina metadatele. Poți trimite explicit originalul ca fișier, cu metadatele sale.',
   'originalWarning':

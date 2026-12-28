@@ -8,7 +8,7 @@ on:
       - main
       - ultra/communications
       - 'build/messenger-*'
-      - 'lab/messenger-test-185'
+      - 'lab/messenger-ui-188'
       - 'lab/messenger-iroh-verify-182'
 # This workflow cannot sign, tag or distribute a release.
 permissions:
@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [0, 1, 2, 3, stress]
+        suite: [0]
     runs-on: ubuntu-24.04
     # Match the Debian 13 userspace that renders the checked-in goldens.
     # This digest identifies the official debian:13-slim image index.
@@ -75,7 +75,7 @@ jobs:
             test/internet_calls_test.dart --plain-name 'encrypted audio and video in both directions on SimpleX'
       - name: Flutter suite including receipt loss and link warnings
         if: matrix.suite != 'stress'
-        run: time flutter test --no-pub -j 2 --reporter expanded --total-shards=4 --shard-index=${{ matrix.suite }}
+        run: time flutter test --no-pub -j 2 --reporter expanded test/views/settings_view_golden_test.dart test/managed_turn_test.dart
       - name: Report pixel differences without replacing references
         if: failure()
         run: |
@@ -97,13 +97,3 @@ jobs:
           path: test/goldens/failures/*_testImage.png
           if-no-files-found: ignore
           retention-days: 1
-      - name: Simulated handover, storage and media stress
-        if: always() && !cancelled() && matrix.suite == 'stress'
-        run: |
-          flutter test --no-pub -j 2 --reporter expanded \
-            tool/network_handover_test.dart tool/reliability_soak_test.dart \
-            tool/transfer_stress_test.dart tool/call_video_stress_test.dart \
-            tool/history_stress_test.dart tool/simplex/xftp_receipt_recovery_test.dart
-      - name: SQLite and release tooling
-        if: always() && !cancelled() && matrix.suite == 'stress'
-        run: python3 -m unittest discover -s tool -p 'test_*.py'

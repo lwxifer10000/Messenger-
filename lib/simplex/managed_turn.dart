@@ -28,7 +28,8 @@ class ManagedTurn {
 
   /// Coalesce control and video negotiation. The short cache is scoped
   /// to one peer. A failed request never permanently disables calling.
-  Future<Map<String, Object>> resolve() => _pending ??= _load();
+  Future<Map<String, Object>> resolve() =>
+      _pending ??= Future.microtask(_load);
   Future<Map<String, Object>> _load() async {
     try {
       if (!validEndpoint(endpoint)) throw const FormatException('TURN service');
@@ -50,7 +51,7 @@ class ManagedTurn {
         'relayOnly': true,
       });
     } catch (_) {
-      scheduleMicrotask(clear);
+      clear();
       throw StateError('TURN unavailable');
     }
   }
