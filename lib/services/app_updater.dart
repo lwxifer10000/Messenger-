@@ -16,6 +16,8 @@ import '../util/js_compat.dart' as js;
 
 const _repository = 'lwxifer10000/Messenger-';
 const projectUrl = 'https://github.com/$_repository';
+const _revision = String.fromEnvironment('MESSENGER_COMMIT');
+const sourceUrl = _revision == '' ? projectUrl : '$projectUrl/tree/$_revision';
 const releasesUrl = 'https://api.github.com/repos/$_repository/releases';
 const _raw = 'https://raw.githubusercontent.com/$_repository/downloads';
 final _versionTag = RegExp(r'^v[0-9]+\.[0-9]+\.[0-9]+$');

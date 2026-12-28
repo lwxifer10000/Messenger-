@@ -27,7 +27,7 @@ import '../../core/app_instances.dart' as api;
 import '../../core/diagnostic_log.dart';
 import '../../core/app_state.dart';
 import '../../crypto/contact_card_codec.dart' show RipploError;
-import '../../services/app_updater.dart' show projectUrl;
+import '../../services/app_updater.dart' show sourceUrl;
 import '../../services/power_mode.dart';
 import '../../translations.dart';
 import '../../mesh/native_mesh_bridge.dart' as bridge;
@@ -1993,7 +1993,7 @@ class _SettingsViewState extends State<SettingsView> {
           ],
         ),
         RRow(
-          onTap: () => _open(projectUrl),
+          onTap: () => _open(sourceUrl),
           children: [
             RIconFrame(LucideIcons.externalLink),
             Expanded(child: _lbl('GitHub')),

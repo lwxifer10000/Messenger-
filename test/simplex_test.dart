@@ -895,6 +895,20 @@ void main() {
     expect(local.calls, ['/u', '/_conditions', '/_operators']);
     expect(client.running, isFalse);
   });
+  test('consent applies only to the terms and operators displayed', () async {
+    final rules = await client.prepare();
+    for (final stale in [
+      (id: 1, text: rules.text, providers: rules.providers, requiredIds: [1, 2]),
+      (id: 2, text: 'Old', providers: rules.providers, requiredIds: [1, 2]),
+      (id: 2, text: rules.text, providers: 'Other', requiredIds: [1, 2]),
+      (id: 2, text: rules.text, providers: rules.providers, requiredIds: <int>[]),
+    ]) {
+      await expectLater(client.accept(stale), throwsA(isA<SxException>()));
+    }
+    expect(local.calls.any((c) => c.startsWith('/_accept_conditions')), isFalse);
+    await client.accept(rules);
+    expect(local.calls.last, '/_accept_conditions 2 1,2');
+  });
   test('only one-time links with a valid plan can connect', () async {
     await client.create('Ana');
     for (final input in [

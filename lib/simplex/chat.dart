@@ -112,9 +112,17 @@ class SimplexChat {
   }
 
   Future<void> accept(SxPolicy policy) async {
-    if (policy.requiredIds.isEmpty) return;
+    // The operator set or terms can change while the dialog is open.
+    final current = await prepare();
+    if (policy.id != current.id ||
+        policy.text != current.text ||
+        policy.providers != current.providers ||
+        policy.requiredIds.join(',') != current.requiredIds.join(',')) {
+      throw const SxException('sxRequestFailed');
+    }
+    if (current.requiredIds.isEmpty) return;
     await _ask(
-      '/_accept_conditions ${policy.id} ${policy.requiredIds.join(',')}',
+      '/_accept_conditions ${current.id} ${current.requiredIds.join(',')}',
       {'serverOperatorConditions'},
     );
   }

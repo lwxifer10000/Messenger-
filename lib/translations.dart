@@ -425,7 +425,7 @@ const Map<String, String> _en = {
   'smpGuide':
       'Use a Messenger invitation to pair online, or connect nearby. SimpleX carries encrypted messages over Wi-Fi or mobile data.',
   'smpDisclosure':
-      'Pair online by invitation or connect nearby. Messenger selects an eligible route using recent delivery times. Online calls require TURN. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
+      'Messenger is an independent client for the SimpleX network. Pair by invitation or nearby. Messenger selects an eligible route using recent delivery times. Online calls require TURN. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
   'nostrTransport': 'Messaging via Nostr',
   'brambleTransport': 'Messaging via Briar',
   'onionTransport': 'Direct Onion P2P',
@@ -456,7 +456,8 @@ const Map<String, String> _en = {
   'mobileSubmitted': 'Sent to relay · awaiting device confirmation',
   'mobileReconnect': 'Reconnect to relays',
   'mobileDisclosure':
-      'Pair online by invitation or connect nearby. Messenger selects an eligible route using recent delivery times. Local routes remain available. Online calls require TURN. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
+      'Messenger is an independent client for the SimpleX network. Pair by invitation or nearby. Messenger selects an eligible route using recent delivery times. Local routes remain available. Online calls require TURN. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
+  'sourceCodeLink': 'Source code on GitHub',
   'mobileTerms': 'Relay terms',
   'mobileOn': 'Enable',
   'mobileAgree': 'Accept terms and enable',
@@ -2007,7 +2008,7 @@ const Map<String, String> _ro = {
   'smpGuide':
       'Asociați telefoanele prin invitație sau în apropiere. SimpleX transmite mesajele criptate prin Wi-Fi sau date mobile.',
   'smpDisclosure':
-      'Asociere prin invitație online sau în apropiere. Messenger alege o rută permisă în funcție de timpii recenți de livrare. Apelurile online necesită TURN. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
+      'Messenger este un client independent pentru rețeaua SimpleX. Asociere prin invitație sau în apropiere. Messenger alege o rută permisă în funcție de timpii recenți de livrare. Apelurile online necesită TURN. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
   'nostrTransport': 'Mesagerie prin Nostr',
   'brambleTransport': 'Mesagerie prin Briar',
   'onionTransport': 'Conexiune directă Onion P2P',
@@ -2041,7 +2042,8 @@ const Map<String, String> _ro = {
   'mobileSubmitted': 'Preluat de releu · se așteaptă confirmarea telefonului',
   'mobileReconnect': 'Reconectează releele',
   'mobileDisclosure':
-      'Asociere prin invitație online sau în apropiere. Messenger alege o rută permisă în funcție de timpii recenți de livrare. Legăturile locale rămân disponibile. Apelurile online necesită TURN. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
+      'Messenger este un client independent pentru rețeaua SimpleX. Asociere prin invitație sau în apropiere. Messenger alege o rută permisă în funcție de timpii recenți de livrare. Legăturile locale rămân disponibile. Apelurile online necesită TURN. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
+  'sourceCodeLink': 'Cod sursă pe GitHub',
   'mobileTerms': 'Termenii releelor',
   'mobileOn': 'Activează',
   'mobileAgree': 'Accept termenii și activez',

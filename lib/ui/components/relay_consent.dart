@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../services/app_updater.dart' show sourceUrl;
 import '../../core/app_instances.dart' as api;
 import '../../translations.dart';
 import '../shared_widgets.dart';
@@ -40,6 +42,16 @@ Future<void> enableSimplexRelay(
                 text: t('mobileTerms'),
                 kind: RBtnKind.ghost,
                 onTap: () => update(() => reveal = !reveal),
+              ),
+              RBtn(
+                text: t('sourceCodeLink'),
+                kind: RBtnKind.ghost,
+                onTap: () async {
+                  await launchUrl(
+                    Uri.parse(sourceUrl),
+                    mode: LaunchMode.externalApplication,
+                  );
+                },
               ),
               if (reveal)
                 Padding(

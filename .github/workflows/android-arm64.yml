@@ -96,7 +96,7 @@ jobs:
       - name: Compile full Release for ARM64 without signing credentials
         if: steps.previous.outputs.reused != 'true'
         run: |
-          time flutter build apk --release --flavor full --target-platform android-arm64 --no-pub --dart-define=MESSENGER_TURN_BROKER="$MESSENGER_TURN_BROKER" --dart-define=MESSENGER_SMP="$MESSENGER_SMP"
+          time flutter build apk --release --flavor full --target-platform android-arm64 --no-pub --dart-define=MESSENGER_COMMIT="$GITHUB_SHA" --dart-define=MESSENGER_TURN_BROKER="$MESSENGER_TURN_BROKER" --dart-define=MESSENGER_SMP="$MESSENGER_SMP"
           apk=build/app/outputs/flutter-apk/app-full-release.apk
           test -s "$apk"
           manifest=build/app/intermediates/packaged_manifests/fullRelease/processFullReleaseManifestForPackage/AndroidManifest.xml
