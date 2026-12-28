@@ -2861,6 +2861,10 @@ class MobileFallback {
           }
         }
         _reported = epoch;
+        if (!offline && reboundPeers != null) {
+          // A new network can replace an apparently successful uplink.
+          _core._delivery.readAttempts.updateAll((key, due) => 0);
+        }
         _lastSync = 0;
         _core.state.touch();
       }
@@ -3357,7 +3361,9 @@ class MobileFallback {
       if (await _core._peerSend(peer, msg, current)) return;
       final relay = _core._relayFor(id);
       if (relay != null &&
-          await _core._peerSend(peer, msg, current, selected: relay)) return;
+          await _core._peerSend(peer, msg, current, selected: relay)) {
+        return;
+      }
     }
     bool private() => current() && _privateKnown(id) && _configuredPrivate(id);
     if (private()) await _pairFrame(id, msg, needed: private);

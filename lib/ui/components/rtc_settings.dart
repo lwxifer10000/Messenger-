@@ -21,12 +21,15 @@ Future<void> showRtcSettings(
       barrierDismissible: false,
       barrierColor: const Color(0x00000000),
       transitionDuration: Duration.zero,
-      pageBuilder: (context, _, _) => RtcSettings(
-        options: rtc.options(id),
-        rtc: rtc,
-        peer: id,
-        networkRevision: () => rtc.networkRevision,
-        remember: (revision) => rtc.rememberRelay(id, revision),
+      pageBuilder: (context, _, _) => ListenableBuilder(
+        listenable: rtc.connectionState,
+        builder: (context, _) => RtcSettings(
+          options: rtc.options(id),
+          rtc: rtc,
+          peer: id,
+          networkRevision: () => rtc.networkRevision,
+          remember: (revision) => rtc.rememberRelay(id, revision),
+        ),
       ),
     );
   } finally {
@@ -115,7 +118,7 @@ class _RtcSettingsState extends State<RtcSettings> {
           }, 'rtcPairing'),
         ),
       ],
-      if (notice != null && notice != rtc.connectionHint(id))
+      if (notice != null && notice != rtc.connectionHint(id) && !rtc.available(id))
         RSheetText(t(notice!)),
     ];
   }
@@ -146,9 +149,9 @@ class _RtcSettingsState extends State<RtcSettings> {
       RSheetTitle(t('rtcTitle')),
       RSheetText(
         t(
-          (widget.rtc == null ? widget.options : widget.rtc!.options(widget.peer!)) == null
+          widget.options == null
               ? 'rtcOff'
-              : (widget.rtc?.options(widget.peer!) ?? widget.options)!.direct
+              : widget.options!.direct
               ? 'directCallShort'
               : 'rtcEnabled',
         ),

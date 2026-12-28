@@ -368,6 +368,48 @@ void main() {
     expect(IrohSession.publicSocket('[2606:4700:4700::1111]:56000'), isTrue);
   });
 
+  test('194 existing contacts pair without LAN, recover audio and confirm a visible message', () async {
+    final x = Mailbox(), y = Mailbox();
+    x.other = y;
+    y.other = x;
+    final left = _LoopRtc(), right = _LoopRtc();
+    left.other = right;
+    right.other = left;
+    a = await make('Ada', voiceA, cameraA, client: x, rtc: () => left);
+    b = await make('Ana', voiceB, cameraB, client: y, rtc: () => right);
+    network(a, 'wifi', 1);
+    network(b, 'wifi', 1);
+    await a.core.addContactFromLink(b.link);
+    await unlock(a, b);
+    for (final (u, other) in [(a, b), (b, a)]) {
+      u.mesh.offline = true;
+      network(u, 'mobile', 2);
+      await waitFor(() => u.core.internet.path == InternetPath.mobile);
+      await u.core.mobile.enable(await u.core.mobile.policy());
+      expect(u.core.rtc.needsPairing(other.id), true);
+      u.core.rtc.approveDirectCall = (peers) async => peers.single == other.id;
+    }
+    final link = await a.core.rtc.invitation(b.id);
+    await expectLater(a.core.rtc.acceptInvitation(b.id, link), throwsA(anything));
+    expect(a.core.mobile.paired(b.id), false);
+    await b.core.rtc.acceptInvitation(a.id, link);
+    await waitFor(() => a.core.rtc.available(b.id) &&
+        b.core.rtc.available(a.id), 18000);
+    final m = await a.core.sendText(b.id, '194');
+    await waitFor(() => m.status == 'delivered', 10000);
+    expect(m['readByPeer'], isNot(true));
+    final sent = y.submissions.length;
+    y.hold = true;
+    b.core.markRead(a.id, visibleIds: {'${a.id}.${m.id}'});
+    await waitFor(() => y.submissions.length > sent, 5000);
+    expect(m['readByPeer'], isNot(true));
+    y.hold = false;
+    network(b, 'wifi', 3);
+    await waitFor(() => m['readByPeer'] == true, 10000);
+    await call();
+    a.core.hangUp();
+  }, timeout: const Timeout(Duration(seconds: 65)));
+
   for (final mode in ['allow', 'decline', 'tls', 'onion']) {
   test(
     'direct 190 Maximum Tor signaling and isolated chat: $mode',

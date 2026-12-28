@@ -92,7 +92,9 @@ extension _Reads on _Base {
   Future<void> _ackReads(String peer, Object? ids) async {
     final chat = chatOf(peer);
     if (chat == null || !_readsAllowed(peer) || ids is! List ||
-        ids.length > _batch || !ids.every(_msgWireId)) return;
+        ids.length > _batch || !ids.every(_msgWireId)) {
+      return;
+    }
     final left = _ids(chat, 'pendingReads');
     final before = left.length;
     left.removeWhere((id) =>

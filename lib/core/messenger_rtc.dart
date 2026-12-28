@@ -238,6 +238,8 @@ class SimplexCalls {
         options(peer) != null;
   }
 
+  RipploState get connectionState => _core.state;
+
   bool canEnable(String id) =>
       supported && !_core.state.insecureStorage && _core.mobile._known(id) &&
       _core.state.settings['relayOnly'] != true && _options[id] == null &&
@@ -246,10 +248,10 @@ class SimplexCalls {
   String connectionHint(String id) {
     final mobile = _core.mobile;
     if (!mobile._known(id)) return 'smpGuide';
+    if (mobile.offline || _core.internet.radioOnly) return 'rtcOffline';
     if (_core.state.settings['relayOnly'] == true && options(id) == null) {
       return 'rtcLocked';
     }
-    if (mobile.offline || _core.internet.radioOnly) return 'rtcOffline';
     if (_core.state.settings.maximum && !mobile.torReady) return 'torHint';
     if (!mobile.paired(id)) {
       return mobile._canSignal(id) || mobile._joining(id)

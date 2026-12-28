@@ -276,7 +276,9 @@ extension _RemotePairing on MobileFallback {
             }
             if (row['target'] != null &&
                 (row['target'] != card.id || row['expectedKey'] != b64(card.ik) ||
-                    !_known(card.id))) continue;
+                    !_known(card.id))) {
+              continue;
+            }
             if (!_eligible(card.id, card.ik)) continue;
             final expected = await _mac(
               type,
