@@ -4,6 +4,43 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DirectIceTest {
+    @Test fun adaptiveRoutesArePublicAndScrubbed() {
+        val policy = direct.copy(adaptive = true)
+        assertTrue(runCatching { turn.copy(adaptive = true) }.isFailure)
+        for (type in listOf("srflx", "relay")) {
+            val item = "a=candidate:3 1 udp 5 1.1.1.1 5555 typ $type"
+            val raw = header + file + item + " raddr 10.1.2.3 rport 1234 network-id 2\r\n"
+            val clean = DirectIce.description(raw, policy, false, false)
+            assertEquals(header + file + item + "\r\n", clean)
+            refuses { DirectIce.description(raw, policy, false, true) }
+            refuses { DirectIce.description(clean, direct, false, true) }
+            assertFalse(DirectIce.candidate(item.replace("1.1.1.1","100.64.1.1"), policy))
+        }
+    }
+
+    @Test fun networkDiscoveryRejectsForeignTargetsAndBadPackets() {
+        assertNull(NetworkTurn.domain("bad.onion"))
+        assertEquals("isp.example", NetworkTurn.domain("ISP.Example."))
+        fun answer(target: String, port: Int): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            val w = java.io.DataOutputStream(out)
+            fun name(value: String) {
+                for (part in value.split('.')) { w.writeByte(part.length); w.writeBytes(part) }
+                w.writeByte(0)
+            }
+            for (n in listOf(1,0x8180,1,1,0,0)) w.writeShort(n)
+            name("_turns._tcp.isp.example")
+            for (n in listOf(33,1,0xc00c,33,1,0,60,target.length+8,1,1,port)) w.writeShort(n)
+            name(target)
+            return out.toByteArray()
+        }
+        val ok = answer("relay.isp.example", 5349)
+        assertEquals("turns:relay.isp.example:5349?transport=tcp", NetworkTurn.parse(ok, "isp.example"))
+        for (n in ok.indices) assertNull(NetworkTurn.parse(ok.copyOf(n), "isp.example"))
+        assertNull(NetworkTurn.parse(answer("external.example",443), "isp.example"))
+        assertNull(NetworkTurn.parse(answer("relay.isp.example",80), "isp.example"))
+    }
+
     private val turn = IcePolicy(false, "turn.example:5349", "alice", "hidden")
     private val direct = IcePolicy(false, direct = true)
     private val mobile = "a=candidate:1 1 udp 100 2001:db8:1::1 51000 typ host"

@@ -100,7 +100,7 @@ class SimplexCalls {
   }
 
   bool _validSdp(String peer, Object? sdp) =>
-      validRtcSdp(sdp, direct: options(peer)?.direct == true);
+      validRtcSdp(sdp, adaptive: true, direct: options(peer)?.direct == true);
 
   final _options = <String, RtcOptions?>{};
   final _ended = <String, int>{};
@@ -440,7 +440,7 @@ class SimplexCalls {
       return false;
     }
     final changed = _core.internet.generation != s.generation;
-    if (s.connected && silenceMs < (changed ? 1250 : 3000)) return false;
+    if (s.connected && silenceMs < (changed ? 850 : 3000)) return false;
     // The remote device may have moved even if this phone did not.
     // Request recovery on the first missed heartbeat window on either side.
     if (!available(peer)) return true;

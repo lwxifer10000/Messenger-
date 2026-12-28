@@ -130,7 +130,7 @@ class AndroidRtcLink implements RtcLink {
   void Function(String)? onFinalIce;
 
   Future<void> addFinalIce(String sdp) async {
-    if (_closed || onFinalIce == null || !validRtcSdp(sdp, direct: _direct)) {
+    if (_closed || onFinalIce == null || !validRtcSdp(sdp, direct: _direct, adaptive: !_chat && file == null)) {
       return;
     }
     try {
@@ -180,7 +180,7 @@ class AndroidRtcLink implements RtcLink {
     if (_closed) throw StateError('closed');
     _direct = config.direct;
     if ((_chat && !_direct) ||
-        (offer != null && !validRtcSdp(offer, direct: _direct))) {
+        (offer != null && !validRtcSdp(offer, direct: _direct, adaptive: !_chat && file == null))) {
       throw const FormatException('RTC offer');
     }
     final ice = await config.resolve();
@@ -197,7 +197,7 @@ class AndroidRtcLink implements RtcLink {
       if (_closed) return;
       switch (method) {
         case 'iceFinal':
-          if (value is String && validRtcSdp(value, direct: _direct)) {
+          if (value is String && validRtcSdp(value, direct: _direct, adaptive: !_chat && file == null)) {
             onFinalIce?.call(value);
           }
         case 'description':
@@ -282,7 +282,7 @@ bool _publicCandidate(List<String> fields) {
       port == null ||
       port < 1 ||
       port > 65535 ||
-      fields.contains('raddr')) {
+      fields.any((v) => const {'raddr', 'rport'}.contains(v.toLowerCase()))) {
     return false;
   }
   final b = ip.rawAddress;
@@ -298,7 +298,7 @@ bool _publicCandidate(List<String> fields) {
       !(b[0] == 100 && b[1] >= 64 && b[1] <= 127);
 }
 
-bool validRtcSdp(Object? sdp, {bool direct = false}) {
+bool validRtcSdp(Object? sdp, {bool direct = false, bool adaptive = false}) {
   if (sdp is! String ||
       sdp.length > 8192 ||
       !sdp.startsWith('v=0') ||
@@ -314,7 +314,7 @@ bool validRtcSdp(Object? sdp, {bool direct = false}) {
           fields[2].toLowerCase() != 'udp' ||
           fields[6] != 'typ' ||
           (direct
-              ? (!const {'host', 'prflx'}.contains(fields[7]) ||
+              ? (!(adaptive ? const {'host', 'prflx', 'srflx', 'relay'} : const {'host', 'prflx'}).contains(fields[7]) ||
                     !_publicCandidate(fields))
               : fields[7] != 'relay')) {
         return false;

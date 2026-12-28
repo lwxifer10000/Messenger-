@@ -160,7 +160,7 @@ extension _GroupTransport on GroupCalls {
         return;
       }
       final link = l.rtc;
-      if (link == null || l.answered || !validRtcSdp(sdp, direct: direct)) {
+      if (link == null || l.answered || !validRtcSdp(sdp, adaptive: true, direct: direct)) {
         return;
       }
       l.answered = true;
@@ -172,7 +172,7 @@ extension _GroupTransport on GroupCalls {
           }
         }),
       );
-    } else if (rev > l.revision && validRtcSdp(sdp, direct: direct)) {
+    } else if (rev > l.revision && validRtcSdp(sdp, adaptive: true, direct: direct)) {
       _negotiateGroup(r, peer, l, rev, sdp as String);
     }
   }
@@ -231,7 +231,7 @@ extension _GroupTransport on GroupCalls {
             }, state)
             .timeout(const Duration(seconds: 12));
         if (!current()) return;
-        if (!validRtcSdp(sdp, direct: r.configs[peer]?.direct == true)) {
+        if (!validRtcSdp(sdp, adaptive: true, direct: r.configs[peer]?.direct == true)) {
           state(false);
           return;
         }

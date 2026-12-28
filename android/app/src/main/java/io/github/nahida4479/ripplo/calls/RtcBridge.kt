@@ -117,11 +117,12 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
                     else -> sessions.values.firstOrNull { it.lane == lane }?.close()
                 }
                 val engine = factory()
-                val config = DirectIce.configuration(policy)
                 val incremental = lane == RtcLane.CALL && call.argument<Boolean>("incremental") == true
                 val next = Session(token, policy, pipe, lane, incremental)
                 sessions[token] = next
-                next.start(engine, config, call.argument("offer"))
+                val offer = call.argument<String>("offer")
+                if (policy.adaptive) next.discover(engine, offer)
+                else next.start(engine, DirectIce.configuration(policy), offer)
                 reply.success(true)
                 return
             }
@@ -193,6 +194,13 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
             dc = null
             pc?.dispose()
             pc = null
+        }
+
+        fun discover(engine: PeerConnectionFactory, offer: String?) {
+            java.util.concurrent.ForkJoinPool.commonPool().execute {
+                val url = NetworkTurn.lookup(context)
+                post { start(engine, DirectIce.configuration(policy, url), offer) }
+            }
         }
 
         fun start(engine: PeerConnectionFactory, config: PeerConnection.RTCConfiguration, offer: String?) {
@@ -278,7 +286,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         private fun schedulePublication() {
             if (publishPending || (described && (!incremental || firstLocal == null))) return
             publishPending = true
-            later(120) {
+            later(if (policy.adaptive && !complete) 65L else 120L) {
                 publishPending = false
                 publish()
             }

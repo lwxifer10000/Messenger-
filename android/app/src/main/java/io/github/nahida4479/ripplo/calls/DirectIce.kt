@@ -14,10 +14,12 @@ internal data class IcePolicy(
     val password: String? = null,
     val plainTurn: Boolean = false,
     val direct: Boolean = false,
+    val adaptive: Boolean = false,
 ) {
     val relayOnly get() = !lan && !direct
     init {
         require(!(lan && direct))
+        require(!adaptive || direct)
         require(relayOnly == (server != null))
         require(server != null || (user == null && password == null))
         require(!plainTurn || server != null)
@@ -40,6 +42,7 @@ internal data class IcePolicy(
     // is still gathering a usable public or relay candidate.
     fun gatheringBudgetMs() = when {
         server != null -> 8000L
+        adaptive -> 5500L
         else -> 3500L
     }
 
@@ -51,7 +54,8 @@ internal data class IcePolicy(
             require(!direct || (!local && call.argument<Boolean>("relayOnly") != true))
             return if (local) IcePolicy(true) else IcePolicy(false,
                 call.argument("server"), call.argument("user"), call.argument("password"),
-                call.argument<Boolean>("plainTurn") == true, direct)
+                call.argument<Boolean>("plainTurn") == true, direct,
+                direct && call.argument<Boolean>("chat") != true && call.argument<String>("file") == null)
         }
     }
 }
@@ -67,8 +71,20 @@ internal object DirectIce {
         ready = true
     }
 
-    fun configuration(policy: IcePolicy): PeerConnection.RTCConfiguration {
+    fun configuration(policy: IcePolicy, discovered: String? = null): PeerConnection.RTCConfiguration {
         val servers = mutableListOf<PeerConnection.IceServer>()
+        if (policy.adaptive) {
+            for (url in listOf("stun:stun.cloudflare.com:3478", "stun:stunserver2025.stunprotocol.org:3478")) {
+                servers += PeerConnection.IceServer.builder(url).createIceServer()
+            }
+            // WebRTC requires non-empty fields even for network-authorized
+            // allocations. No provider secret or stored identity is available.
+            discovered?.let {
+                servers += PeerConnection.IceServer.builder(it)
+                    .setUsername(java.util.UUID.randomUUID().toString())
+                    .setPassword(java.util.UUID.randomUUID().toString()).createIceServer()
+            }
+        }
         policy.turnUrls().forEach { url ->
             servers += PeerConnection.IceServer.builder(url)
                 .setUsername(requireNotNull(policy.user)).setPassword(requireNotNull(policy.password)).createIceServer()
@@ -140,7 +156,8 @@ internal object DirectIce {
             fields[5].toIntOrNull() !in 1..65535 || fields[6] != "typ" || !allowed(fields[4], policy.lan)) return false
         if (policy.relayOnly) return fields[7] == "relay"
         if (policy.direct) {
-            return (fields[7] == "host" || fields[7] == "prflx") && publicAddress(fields[4]) &&
+            return (fields[7] == "host" || fields[7] == "prflx" ||
+                (policy.adaptive && fields[7] in setOf("srflx", "relay"))) && publicAddress(fields[4]) &&
                 fields.none { it.equals("raddr", true) || it.equals("rport", true) }
         }
         return fields[7] == "host" &&
@@ -157,7 +174,9 @@ internal object DirectIce {
             require(line.all { it.code in 32..126 })
             when {
                 line.startsWith("a=candidate:", true) -> {
-                    val ok = line.startsWith("a=candidate:") && candidate(line, policy)
+                    val clean = if (!inbound && policy.adaptive)
+                        line.replace(Regex(""" (?i:raddr|rport) [^ ]+"""), "") else line
+                    val ok = line.startsWith("a=candidate:") && candidate(clean, policy)
                     require(!inbound || ok)
                     if (ok) {
                         hosts++

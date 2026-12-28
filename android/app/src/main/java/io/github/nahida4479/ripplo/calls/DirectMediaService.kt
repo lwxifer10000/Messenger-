@@ -247,7 +247,7 @@ class DirectMediaService : Service() {
                 .setVideoDecoderFactory(DefaultVideoDecoderFactory(root.eglBaseContext))
                 .createPeerConnectionFactory()
             factory = f
-            val p = requireNotNull(f.createPeerConnection(DirectIce.configuration(policy), this))
+            val p = requireNotNull(f.createPeerConnection(DirectIce.configuration(policy, if (policy.adaptive) NetworkTurn.lookup(context) else null), this))
             pc = p
             // The local voice session owns audio until both peers are connected.
             p.setAudioRecording(false)

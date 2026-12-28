@@ -3,7 +3,7 @@ import 'package:ripplo/simplex/rtc.dart';
 
 void main() {
   test(
-    'Direct WebRTC never requests a relay, public STUN or stored credentials',
+    'Direct options carry no server secrets',
     () async {
       const policy = RtcOptions.direct();
       expect(await policy.resolve(), {'direct': true});
@@ -16,6 +16,15 @@ void main() {
     String offer(String ip, String type) =>
         'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 01:02\r\na=candidate:1 1 UDP 1 $ip 10001 typ $type\r\n';
     for (final address in ['1.1.1.1', '2606:4700:4700::1111']) {
+      for (final type in ['srflx', 'relay']) {
+        final sdp = offer(address, type);
+        bool call(String value) => validRtcSdp(value, direct: true, adaptive: true);
+        expect(call(sdp), isTrue);
+        expect(call(offer('100.64.0.2', type)), isFalse);
+        expect(call(offer(address, '$type rport 1234')), isFalse);
+        expect(call(offer(address, '$type RADDR 10.1.2.3')), isFalse);
+        expect(validRtcSdp(sdp, direct: true), isFalse);
+      }
       expect(validRtcSdp(offer(address, 'host'), direct: true), isTrue);
       expect(validRtcSdp(offer(address, 'host')), isFalse);
       expect(validRtcSdp(offer(address, 'relay'), direct: true), isFalse);
