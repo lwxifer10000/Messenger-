@@ -138,7 +138,6 @@ jobs:
           python3 tool/inspect_iroh.py "$apk" --without-iroh
           sha256sum "$apk"
       - name: Retain unsigned ARM64 candidate for separate signing
-        if: env.MESSENGER_STABLE_SEPARATE != 'true' || env.MESSENGER_TURN_BROKER != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ${{ matrix.channel == 'separate' && 'messenger-stable-arm64' || 'messenger-unsigned-arm64' }}
