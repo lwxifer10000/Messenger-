@@ -1,0 +1,21 @@
+name: Inspect pinned call transport APIs
+on:
+  push:
+    branches: ['tools/call-192-bind']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          bash tool/simplex/tor_core.sh
+          find android/app/tor-generated -name TorControlConnection.java -exec grep -A43 'public Map<String,String> addOnion(String privKey,' {} \;
+          curl -fsSL https://pub.dev/api/archives/iroh_quic-1.7.0.tar.gz -o lib.tar.gz
+          echo "8f177b978578dc8f61b2815719a457678393a745d7d78034594ba9ca12627e4a  lib.tar.gz" | sha256sum -c -
+          mkdir pkg
+          tar -xf lib.tar.gz -C pkg
+          grep -A36 'Future<Endpoint> bind(' pkg/lib/src/endpoint.dart
