@@ -29,6 +29,7 @@ import '../crypto/database_vault.dart';
 import '../translations.dart';
 import '../simplex/chat.dart';
 import '../simplex/rtc.dart';
+import '../simplex/managed_turn.dart';
 import 'direct_call.dart';
 import '../mesh/native_mesh_bridge.dart' hide mesh;
 import '../mesh/mesh_packet.dart';
@@ -474,7 +475,7 @@ abstract class _Base {
         if (config == null || !rtc.allowed(peer) || !rtc.connected) {
           return null;
         }
-        return DirectConfig(lan: false, ice: config.values);
+        return DirectConfig(lan: false, resolveIce: config.resolve);
       },
       beforeMedia: (peer, id) => rtc._wait(peer, id),
       network: () => internet.path.name,

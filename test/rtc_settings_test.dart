@@ -1,3 +1,4 @@
+import 'package:ripplo/simplex/managed_turn.dart';
 import 'package:flutter/services.dart'
     show MethodChannel, MethodCall, StandardMethodCodec;
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,7 @@ import 'package:ripplo/simplex/rtc.dart';
 import 'package:ripplo/translations.dart';
 import 'package:ripplo/ui/components/rtc_settings.dart';
 import 'package:ripplo/ui/shared_widgets.dart';
+
 import 'support/pump_screen.dart';
 
 void main() {
@@ -79,43 +81,43 @@ void main() {
       () => RtcOptions.fromStored({'mode': 'turn', 'user': 'private'}),
       throwsFormatException,
     );
-    expect(() => RtcOptions.fromStored({'mode': 'direct'}), throwsFormatException);
+    expect(
+      () => RtcOptions.fromStored({'mode': 'direct'}),
+      throwsFormatException,
+    );
     final upgraded = RtcOptions.fromStored({
-      'mode': 'auto', 'stun': true, 'relayOnly': false,
-      'server': 'relay.example.org:443', 'user': 'u', 'password': 'p',
+      'mode': 'auto',
+      'stun': true,
+      'relayOnly': false,
+      'server': 'relay.example.org:443',
+      'user': 'u',
+      'password': 'p',
       'wifiHandover': false,
     });
     expect(upgraded.toStored()['mode'], 'turn');
     expect(upgraded.wifiHandover, isFalse);
     expect(upgraded.values.containsKey('stun'), isFalse);
   });
-  test(
-    'TURN-only settings stay private after upgrade and automatic backup is opt-in',
-    () {
-      final prior = RtcOptions.fromStored({
-        'mode': 'turn',
-        'server': 'turn.example.org:5349',
-        'user': 'login',
-        'password': 'secret',
-      });
-      expect(prior.relayOnly, isTrue);
-      expect(prior.values.containsKey('stun'), isFalse);
-      for (final config in [
-        prior,
-        RtcOptions.turn(
-          prior.server,
-          prior.user,
-          prior.password,
-          ),
-      ]) {
-        expect(RtcOptions.fromStored(config.toStored()).values, config.values);
-      }
-      expect(
-        () => RtcOptions.fromStored({...prior.toStored(), 'mode': 'unknown'}),
-        throwsFormatException,
-      );
-    },
-  );
+  test('TURN-only settings stay private after upgrade and automatic backup is opt-in', () {
+    final prior = RtcOptions.fromStored({
+      'mode': 'turn',
+      'server': 'turn.example.org:5349',
+      'user': 'login',
+      'password': 'secret',
+    });
+    expect(prior.relayOnly, isTrue);
+    expect(prior.values.containsKey('stun'), isFalse);
+    for (final config in [
+      prior,
+      RtcOptions.turn(prior.server, prior.user, prior.password),
+    ]) {
+      expect(RtcOptions.fromStored(config.toStored()).values, config.values);
+    }
+    expect(
+      () => RtcOptions.fromStored({...prior.toStored(), 'mode': 'unknown'}),
+      throwsFormatException,
+    );
+  });
   test('session descriptions only allow UDP TURN candidates', () {
     const base =
         'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 01:02\r\na=candidate:1 1 UDP 1 2001:db8::1 10001 typ ';
@@ -124,83 +126,26 @@ void main() {
       expect(validRtcSdp('$base$type'), false);
     }
   });
-  testWidgets('internet setup requires valid TURN credentials', (tester) async {
-    locale.value = 'ro';
-    RtcOptions? selected;
-    await pumpScreen(
+  for (final theme in Brightness.values) {
+    testWidgets('WebRTC status has no setup fields or disable switch $theme', (
       tester,
-      Builder(
-        builder: (context) => Center(
-          child: RBtn(
-            text: 'Open',
-            onTap: () => showGeneralDialog<void>(
-              context: context,
-              transitionDuration: Duration.zero,
-              pageBuilder: (context, _, _) => RtcSettings(
-                initial: null,
-                apply: (v) async {
-                  selected = v;
-                },
-              ),
-            ),
+    ) async {
+      locale.value = 'ro';
+      await pumpScreen(
+        tester,
+        RtcSettings(
+          options: RtcOptions.managed(
+            ManagedTurn('https://relay.example.org/v1/turn'),
           ),
         ),
-      ),
-      theme: Brightness.dark,
-    );
-    await tester.tap(find.text('Open'));
-    await tester.pumpAndSettle();
-    expect(find.byType(EditableText), findsNWidgets(3));
-    expect(find.byType(RSwitch), findsOneWidget);
-    await tester.ensureVisible(find.text(t('mobileOn')));
-    await tester.tap(find.text(t('mobileOn')));
-    await tester.pumpAndSettle();
-    expect(selected, isNull);
-    expect(find.text(t('rtcInvalid')), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-  for (final theme in Brightness.values) {
-    testWidgets(
-      'Wi-Fi handover starts on and allows opting out on a small screen ($theme)',
-      (tester) async {
-        locale.value = 'ro';
-        RtcOptions? selected;
-        await pumpScreen(
-          tester,
-          Builder(
-            builder: (context) => Center(
-              child: RBtn(
-                text: 'Open',
-                onTap: () => showGeneralDialog<void>(
-                  context: context,
-                  transitionDuration: Duration.zero,
-                  pageBuilder: (context, _, _) => RtcSettings(
-                    initial: RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
-                    apply: (v) async {
-                      selected = v;
-                    },
-                  ),
-                ),
-              ),
-            ),
-          ),
-          theme: theme,
-        );
-        tester.view.physicalSize = const Size(640, 1360);
-        await tester.tap(find.text('Open'));
-        await tester.pumpAndSettle();
-        final handover = find.byType(RSwitch).last;
-        expect(tester.widget<RSwitch>(handover).value, isTrue);
-        await tester.ensureVisible(handover);
-        await tester.tap(handover);
-        await tester.pumpAndSettle();
-        expect(tester.widget<RSwitch>(handover).value, isFalse);
-        await tester.ensureVisible(find.text(t('save')));
-        await tester.tap(find.text(t('save')));
-        await tester.pumpAndSettle();
-        expect(selected?.wifiHandover, false);
-        expect(tester.takeException(), isNull);
-      },
-    );
+        theme: theme,
+      );
+      expect(find.byType(EditableText), findsNothing);
+      expect(find.byType(RSwitch), findsNothing);
+      expect(find.text(t('rtcStop')), findsNothing);
+      expect(find.text(t('rtcCheck')), findsOneWidget);
+      expect(find.text(t('rtcEnabled')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   }
 }

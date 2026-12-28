@@ -288,8 +288,8 @@ class _CallsViewState extends State<CallsView> {
                     : access?.local == true
                     ? (ro ? 'Disponibil local' : 'Local connection available')
                     : core.rtc.options(id) == null
-                    ? (ro ? 'TURN neconfigurat' : 'TURN not configured')
-                    : (ro ? 'TURN configurat' : 'TURN configured'),
+                    ? t('rtcOff')
+                    : t('rtcEnabled'),
               ),
             if (!group && core.rtc.supported && core.mobile.paired(id))
               RBtn(

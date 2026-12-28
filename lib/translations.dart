@@ -253,7 +253,7 @@ const Map<String, String> _en = {
       'No local intermediaries or mesh search. This limits offline reach. SimpleX remains available.',
   'relayOnly': 'Require TURN over TLS',
   'relayOnlyHint':
-      'Require a TLS TURN relay per contact for WebRTC calls and direct internet transfers. Set it in the contact profile. Without a working relay they will fail. The relay sees your IP.',
+      'Require a TLS TURN relay per contact for WebRTC calls and direct internet transfers. Without a working relay they will fail. The relay sees your IP.',
   'privateMediaError':
       'Cannot clean this media. You can explicitly send the original as a file, including its metadata.',
   'originalWarning':
@@ -383,12 +383,12 @@ const Map<String, String> _en = {
       'If Wi-Fi Direct, local Wi-Fi or Bluetooth drops, both phones must allow switching to the internet. Data charges may apply.',
   'callWifiHandover': 'Switching to the internet…',
   'rtcEnabled': 'WebRTC calls enabled',
-  'rtcIntro': 'WebRTC calls over the internet require TURN. Configure a relay for this contact.',
+  'rtcIntro': 'WebRTC calls over the internet require TURN. Messenger selects the relay automatically.',
   'rtcUser': 'TURN username',
   'rtcPassword': 'TURN password',
   'rtcInvalid': 'Check the TURN host, port, username and password.',
   'streamTurn': 'Via your TURN relay. Data charges may apply.',
-  'rtcTurn': 'Use TURN only',
+  'rtcTurn': 'Automatic TURN relay',
   'rtcRelayHint':
       'Use turns:host:port for TLS or turn:host:port for UDP and TCP without TLS. Media stays encrypted. Enter client credentials from your provider. Traffic charges may apply.',
   'rtcCheck': 'Test TURN relay',
@@ -396,7 +396,7 @@ const Map<String, String> _en = {
   'rtcVerified':
       'The relay allocated an address. This test does not call your contact.',
   'rtcUnverified':
-      'TURN allocation failed. Check the address, port and credentials.',
+      'Relay unavailable. Check your connection and try again.',
   'rtcEngineFailed':
       'WebRTC could not start. Check the app version on both devices.',
   'rtcGatherFailed':
@@ -417,8 +417,8 @@ const Map<String, String> _en = {
   'rtcRetrying': 'Retrying the connection…',
   'rtcVideoRetry': 'Video stopped. Tap the camera to retry. Audio stays on.',
   'rtcStop': 'Disable and forget call settings',
-  'rtcOff': 'Set up audio and video calls',
-  'callSetupHint': 'Check SimpleX pairing and TURN settings on both phones.',
+  'rtcOff': 'Call relay unavailable',
+  'callSetupHint': 'Check SimpleX pairing and connectivity on both phones.',
   'callValidating': 'Waiting for Android to confirm internet access',
   'smpRouteCount': 'SimpleX · {n} paired routes',
   'smpRelays': 'SimpleX relays',
@@ -477,7 +477,7 @@ const Map<String, String> _en = {
   'net_retry': 'Relay unavailable · retrying',
   'netFailed': 'Could not save. Check the contact and try again.',
   'netDelivered': 'Delivered via Internet',
-  'netSettings': 'Configure TURN in the contact profile.',
+  'netSettings': 'The call relay is unavailable. Try again later.',
   'outTitle': 'Pending messages',
   'outInfo':
       'Messenger retries when your contact is reachable again. Pause stops automatic retries. Tap a conversation to open it.',
@@ -1834,7 +1834,7 @@ const Map<String, String> _ro = {
       'Fără intermediari locali sau căutare în rețeaua mesh. Raza de livrare offline scade. SimpleX rămâne disponibil.',
   'relayOnly': 'Solicită TURN prin TLS',
   'relayOnlyHint':
-      'Cere un releu TURN cu TLS pentru apeluri WebRTC și transferuri directe prin internet. Configurează-l în profilul fiecărui contact. Fără releu, acestea nu se conectează. Furnizorul vede IP-ul tău.',
+      'Cere un releu TURN cu TLS pentru apeluri WebRTC și transferuri directe prin internet. Fără releu, acestea nu se conectează. Furnizorul vede IP-ul tău.',
   'privateMediaError':
       'Nu am putut elimina metadatele. Poți trimite explicit originalul ca fișier, cu metadatele sale.',
   'originalWarning':
@@ -1964,19 +1964,19 @@ const Map<String, String> _ro = {
       'Dacă se pierde legătura Wi-Fi, Wi-Fi Direct sau Bluetooth, ambele telefoane trebuie să permită trecerea la internet. Se pot aplica tarife de date.',
   'callWifiHandover': 'Se trece la internet…',
   'rtcEnabled': 'Apeluri WebRTC activate',
-  'rtcIntro': 'Apelurile WebRTC prin internet necesită TURN. Configurează un releu pentru acest contact.',
+  'rtcIntro': 'Apelurile WebRTC prin internet necesită TURN. Messenger alege automat releul.',
   'rtcUser': 'Utilizator TURN',
   'rtcPassword': 'Parolă TURN',
   'rtcInvalid': 'Verifică gazda, portul, utilizatorul și parola TURN.',
   'streamTurn': 'Prin releul tău TURN. Datele pot fi taxate.',
-  'rtcTurn': 'Folosește doar TURN',
+  'rtcTurn': 'Releu TURN automat',
   'rtcRelayHint':
       'Folosește turns:gazdă:port pentru TLS sau turn:gazdă:port pentru UDP și TCP fără TLS. Apelul rămâne criptat. Introdu datele de acces de la furnizor. Se pot aplica tarife.',
   'rtcCheck': 'Testează releul TURN',
   'rtcChecking': 'Se verifică releul…',
   'rtcVerified': 'Releul a alocat o adresă. Testul nu apelează contactul.',
   'rtcUnverified':
-      'TURN nu a alocat o adresă. Verifică adresa, portul și datele de acces.',
+      'Releu indisponibil. Verifică rețeaua și reîncearcă.',
   'rtcEngineFailed':
       'WebRTC nu a putut porni. Verifică versiunea aplicației pe ambele telefoane.',
   'rtcGatherFailed':
@@ -1999,8 +1999,8 @@ const Map<String, String> _ro = {
   'rtcVideoRetry':
       'Video s-a oprit. Atinge camera pentru a reîncerca. Apelul audio continuă.',
   'rtcStop': 'Dezactivează și uită setările de apel',
-  'rtcOff': 'Configurează apelurile audio și video',
-  'callSetupHint': 'Verifică asocierea SimpleX și setările TURN pe ambele telefoane.',
+  'rtcOff': 'Releu de apel indisponibil',
+  'callSetupHint': 'Verifică asocierea SimpleX și conexiunea ambelor telefoane.',
   'callValidating': 'Android verifică accesul la internet',
   'smpRouteCount': 'SimpleX · {n} rute asociate',
   'smpRelays': 'Relee SimpleX',
@@ -2062,7 +2062,7 @@ const Map<String, String> _ro = {
   'net_retry': 'Releu indisponibil · se reîncearcă',
   'netFailed': 'Nu am putut salva. Verifică datele contactului și reîncearcă.',
   'netDelivered': 'Livrat prin internet',
-  'netSettings': 'Configurează TURN în profilul contactului.',
+  'netSettings': 'Releul de apel este indisponibil. Reîncearcă mai târziu.',
   'outTitle': 'Mesaje în așteptare',
   'outInfo':
       'Messenger reîncearcă atunci când contactul revine în rețea. Pauza oprește retrimiterea automată. Atinge o conversație pentru a o deschide.',

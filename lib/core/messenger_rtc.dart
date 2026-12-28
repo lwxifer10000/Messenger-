@@ -27,7 +27,7 @@ class SimplexCalls {
   SimplexCalls._(this._core, this._create);
   final _Base _core;
   final RtcLink Function()? _create;
-  // No record, disabled or unreadable all mean no internet media.
+  final _automatic = <String, RtcOptions>{};
   final _options = <String, RtcOptions?>{};
   final _ended = <String, int>{};
   _RtcSession? _session;
@@ -36,7 +36,13 @@ class SimplexCalls {
   bool get supported => _create != null && _core.mobile.supported;
   RtcOptions? options(String id) {
     if (!supported || _core.state.insecureStorage) return null;
-    // Existing direct profiles and newly paired contacts require TURN setup.
+    if (ManagedTurn.validEndpoint(turnBroker)) {
+      if (!_core.mobile._known(id)) return null;
+      return _automatic.putIfAbsent(
+        id, () => RtcOptions.managed(ManagedTurn(turnBroker)),
+      );
+    }
+    // A build without an operator endpoint can still use existing saved relays.
     final value = _options[id];
     if (requireRelay && value?.plainTurn == true) return null;
     return value;
@@ -101,6 +107,7 @@ class SimplexCalls {
     _cancel(peer);
     await _core.db.del('kv', '$_root/$peer');
     _checks.remove(peer);
+    _automatic.remove(peer)?.clearLease();
     _options.remove(peer);
   }
 

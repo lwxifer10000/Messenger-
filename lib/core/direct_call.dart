@@ -16,7 +16,8 @@ class DirectStarts {
 }
 
 class DirectConfig {
-  const DirectConfig({required this.lan, this.ice = const {}});
+  const DirectConfig({required this.lan, this.ice = const {}, this.resolveIce});
+  final Future<Map<String, Object>> Function()? resolveIce;
   final bool lan;
   final Map<String, Object> ice;
 }
@@ -170,6 +171,16 @@ class DirectCall {
   Future<void> start() async {
     if (closed || _started) return;
     _started = true;
+    var ice = config.ice;
+    if (!config.lan && config.resolveIce != null) {
+      try {
+        ice = await config.resolveIce!();
+      } catch (_) {
+        if (!closed) fail();
+        return;
+      }
+      if (closed) return;
+    }
     channel.setMethodCallHandler(onNative);
     if (localOnDemand && !caller && _session == null) {
       _wakeCaller();
@@ -179,7 +190,7 @@ class DirectCall {
     if (!await _invoke('start', {
       'caller': caller,
       'lan': config.lan,
-      if (!config.lan) ...config.ice,
+      if (!config.lan) ...ice,
     })) {
       fail();
     }
@@ -201,9 +212,8 @@ class DirectCall {
       return;
     }
     unawaited(
-      send(
-        Uint8List.fromList([directTag, _requestVideo]),
-      ).catchError((_) => false),
+      send(Uint8List.fromList([directTag, _requestVideo]))
+          .catchError((_) => false),
     );
   }
 

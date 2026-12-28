@@ -8,8 +8,8 @@ import 'package:ripplo/ui/components/add_contact_sheet.dart';
 import 'package:ripplo/ui/components/rtc_settings.dart';
 import 'package:ripplo/ui/shared_widgets.dart';
 import 'package:ripplo/ui/theme.dart';
-import 'package:ripplo/simplex/rtc.dart';
 import 'package:ripplo/services/app_updater.dart';
+
 import 'crypto_test.dart' show makeLink;
 import 'support/pump_screen.dart';
 import 'support/fixtures.dart';
@@ -115,29 +115,16 @@ void main() {
     },
   );
 
-  testWidgets(
-    'forgetting call settings requires confirmation and can be cancelled',
-    (tester) async {
-      int calls = 0;
-      await pumpScreen(
-        tester,
-        RtcSettings(
-          initial: RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
-          apply: (options) async {
-            calls++;
-          },
-        ),
-        theme: Brightness.dark,
-      );
-      await tester.ensureVisible(find.text(t('rtcStop')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(t('rtcStop')));
-      await tester.pumpAndSettle();
-      expect(find.text(t('rtcForgetHint')), findsOneWidget);
-      await tester.tap(find.text(t('cancel')));
-      await tester.pumpAndSettle();
-      expect(calls, 0);
-      expect(find.text(t('rtcStop')), findsOneWidget);
-    },
-  );
+  testWidgets('unavailable relay cannot be mistaken for an active call route', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      const RtcSettings(options: null),
+      theme: Brightness.dark,
+    );
+    expect(find.text(t('rtcOff')), findsOneWidget);
+    expect(find.text(t('rtcStop')), findsNothing);
+    expect(find.text(t('rtcCheck')), findsNothing);
+  });
 }

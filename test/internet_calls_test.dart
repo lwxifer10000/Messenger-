@@ -387,9 +387,16 @@ void main() {
         18000,
       );
       for (final (u, other) in [(a, b), (b, a)]) {
-        expect(u.core.rtc.options(other.id), isNull);
-        expect(u.core.rtc.available(other.id), false);
-        await u.core.rtc.configure(other.id, RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'));
+        if (const String.fromEnvironment('MESSENGER_TURN_BROKER').isEmpty) {
+          expect(u.core.rtc.options(other.id), isNull);
+          expect(u.core.rtc.available(other.id), false);
+          await u.core.rtc.configure(other.id, RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'));
+        } else {
+          expect(u.core.rtc.options(other.id)?.automatic, isTrue);
+          expect(u.core.rtc.options(other.id)?.relayOnly, isTrue);
+          await u.core.rtc.configure(other.id, null);
+          expect(u.core.rtc.options(other.id)?.automatic, isTrue);
+        }
         expect(u.core.rtc.available(other.id), true);
         u.mesh.offline = true;
         u.mesh.emit('neighbor', {'node': other.mesh.node, 'up': false});

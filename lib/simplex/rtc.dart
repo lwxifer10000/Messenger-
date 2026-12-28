@@ -1,17 +1,35 @@
+import 'managed_turn.dart';
+
 import 'dart:convert';
 import 'dart:async';
+
 import 'package:flutter/services.dart';
+
 import '../util/byte_encoding.dart' show hex, random;
 
 class RtcOptions {
   static const defaultWifiHandover = true;
+
+  RtcOptions.managed(ManagedTurn broker)
+    : _managed = broker,
+      server = 'turn.cloudflare.com:443',
+      user = '',
+      password = '',
+      wifiHandover = true,
+      plainTurn = false;
+  final ManagedTurn? _managed;
+  bool get automatic => _managed != null;
+  void clearLease() => _managed?.clear();
+  Future<Map<String, Object>> resolve() async =>
+      _managed == null ? values : await _managed.resolve();
 
   RtcOptions.turn(
     String address,
     this.user,
     this.password, {
     this.wifiHandover = defaultWifiHandover,
-  }) : plainTurn = address.startsWith('turn:'),
+  }) : _managed = null,
+       plainTurn = address.startsWith('turn:'),
        server = address.replaceFirst(RegExp(r'^turns?:'), '') {
     final parts = server.split(':');
     final port = parts.length == 2 ? int.tryParse(parts.last) : null;
@@ -24,9 +42,9 @@ class RtcOptions {
         parts.first
             .split('.')
             .any(
-              (l) => !RegExp(
-                r'^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$',
-              ).hasMatch(l),
+              (l) =>
+                  !RegExp(r'^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$')
+                      .hasMatch(l),
             ) ||
         user.isEmpty ||
         password.isEmpty ||
@@ -48,7 +66,8 @@ class RtcOptions {
     // profile has no relay credentials and must be configured again.
     final mode = row['mode'];
     if ((mode != 'turn' && mode != 'auto') ||
-        (row.containsKey('relayOnly') && row['relayOnly'] != (mode == 'turn')) ||
+        (row.containsKey('relayOnly') &&
+            row['relayOnly'] != (mode == 'turn')) ||
         row['server'] is! String ||
         row['user'] is! String ||
         row['password'] is! String) {
@@ -73,15 +92,17 @@ class RtcOptions {
   final bool wifiHandover, plainTurn;
   bool get relayOnly => true;
   String get address => plainTurn ? 'turn:$server' : server;
-  Map<String, Object> get values => {
-    if (server.isNotEmpty) ...{
-      'server': server,
-      'user': user,
-      'password': password,
-      'relayOnly': relayOnly,
-      if (plainTurn) 'plainTurn': true,
-    },
-  };
+  Map<String, Object> get values => automatic
+      ? throw StateError('ephemeral TURN')
+      : {
+          if (server.isNotEmpty) ...{
+            'server': server,
+            'user': user,
+            'password': password,
+            'relayOnly': relayOnly,
+            if (plainTurn) 'plainTurn': true,
+          },
+        };
 }
 
 abstract interface class RtcLink {
@@ -127,11 +148,9 @@ class AndroidRtcLink implements RtcLink {
   /// Allocate a relay candidate without sending an offer or starting media.
   static Future<bool> checkRelay(RtcOptions options) async {
     if (options.server.isEmpty) return false;
-    final forced = RtcOptions.turn(
-      options.address,
-      options.user,
-      options.password,
-    );
+    final forced = options.automatic
+        ? options
+        : RtcOptions.turn(options.address, options.user, options.password);
     final probe = AndroidRtcLink._probe();
     try {
       final sdp = await probe
@@ -163,6 +182,8 @@ class AndroidRtcLink implements RtcLink {
     void Function(bool) connection,
   ) async {
     if (_closed) throw StateError('closed');
+    final ice = await config.resolve();
+    if (_closed) throw StateError('closed');
     if (_events.isEmpty) {
       _channel.setMethodCallHandler((call) async {
         final args = call.arguments;
@@ -182,13 +203,7 @@ class AndroidRtcLink implements RtcLink {
           connection(true);
         case 'failed':
           failureStage =
-              const {
-                'turn',
-                'gather',
-                'ice',
-                'engine',
-                'sdp',
-              }.contains(value)
+              const {'turn', 'gather', 'ice', 'engine', 'sdp'}.contains(value)
               ? value as String
               : 'engine';
           if (!_description.isCompleted) _description.complete('');
@@ -200,7 +215,7 @@ class AndroidRtcLink implements RtcLink {
     await _channel.invokeMethod<bool>('start', {
       'token': _token,
       'offer': offer,
-      ...config.values,
+      ...ice,
       if (file != null) 'file': file,
       if (_probe) 'probe': true,
       if (onFinalIce != null) 'incremental': true,
@@ -276,7 +291,6 @@ bool validRtcSdp(Object? sdp) {
       .convert(sdp)
       .where((e) => e.startsWith('m='));
   return lines.length == 1 &&
-      RegExp(
-        r'^m=application [0-9]+ UDP/DTLS/SCTP webrtc-datachannel$',
-      ).hasMatch(lines.single);
+      RegExp(r'^m=application [0-9]+ UDP/DTLS/SCTP webrtc-datachannel$')
+          .hasMatch(lines.single);
 }
