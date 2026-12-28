@@ -1,0 +1,35 @@
+name: Private call transport verification
+on:
+  push:
+    branches: ['tools/call-192-native']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Native QUIC in an isolated namespace
+        run: |
+          flutter pub get --enforce-lockfile
+          dart run iroh_quic:setup
+          mkdir -p build/check
+          sed 's@package:iroh_flutter/iroh_flutter.dart@package:iroh_quic/iroh_quic.dart@' lib/simplex/call_quic.dart >build/check/link.dart
+          cp tool/iroh/session.dart.in build/check/session.dart
+          sudo unshare -n bash -ec 'ip link set lo up; ip link add test0 type dummy; ip addr add 11.12.13.14/24 dev test0; ip link set test0 up; exec runuser -u "$1" -- env PATH="$2" HOME="$3" FLUTTER_ROOT="$4" CI=true timeout 50 dart run build/check/session.dart' _ "$(id -un)" "$PATH" "$HOME" "$FLUTTER_ROOT"
+      - name: Offline Tor ADD_ONION and DEL_ONION
+        if: always()
+        run: |
+          sudo apt-get update -qq
+          apt-get download tor
+          dpkg-deb -x tor_*.deb build/tor
+          sed -i 's/NEW:BEST/NEW:ED25519-V3/' tool/simplex/check_tor_offline.py
+          PYTHONPATH=tool/simplex python3 -c 'from check_tor_offline import check;check("build/tor/usr/bin/tor","webtunnel",["webtunnel [2001:db8::1]:443 "+"A"*40+" url=https://example.org/path ver=0.0.1"])'
