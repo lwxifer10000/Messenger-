@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
@@ -134,7 +133,9 @@ class OnionAudio {
 
   Future<void> dial(Object? id, Object? key) async {
     if (_started || !_live || id is! String || !_id.hasMatch(id) ||
-        key is! String || key.length != 44) return;
+        key is! String || key.length != 44) {
+      return;
+    }
     try {
       final token = base64Decode(key);
       if (token.length != 32) return;
@@ -195,7 +196,9 @@ class OnionAudio {
   Future<bool> send(Uint8List data) async {
     final wire = _wire;
     if (wire == null || !_live || _writing || data.length < 29 ||
-        data.length > 4096 || data.first != frameTag) return false;
+        data.length > 4096 || data.first != frameTag) {
+      return false;
+    }
     _writing = true;
     try {
       wire.socket.add([data.length >> 8, data.length & 255, ...data]);

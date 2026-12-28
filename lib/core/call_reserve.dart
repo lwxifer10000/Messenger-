@@ -24,7 +24,16 @@ extension _ReserveCalls on SimplexCalls {
     s.deadline?.cancel();
     s.quicLimit?.cancel();
     s.reserve = false;
-    s.onion?.close();
+    if (s.onion != null) {
+      s.onion!.close();
+      // Leave shared message circuits and existing bootstrap ownership alone.
+      final mobile = _core.mobile;
+      final gateway = _core.torGateway;
+      if (audioControl == null && gateway is AndroidTor &&
+          !mobile.briarTor && !mobile._requestedTor && !mobile._warmingBriar) {
+        fire(gateway.stop());
+      }
+    }
     s.onion = null;
     final quic = s.quic;
     s.quic = null;
@@ -33,7 +42,9 @@ extension _ReserveCalls on SimplexCalls {
 
   void _propose(_RtcSession s) {
     if (s.caller || !_eligible(s) || !s.capable || s.ready.isCompleted ||
-        s.reserve || s.proposed || s.accept == null) return;
+        s.reserve || s.proposed || s.accept == null) {
+      return;
+    }
     s.proposed = true;
     fire(_post(s.peer, {
       ...s.accept!,
@@ -115,7 +126,9 @@ extension _ReserveCalls on SimplexCalls {
 
   void _quic(_RtcSession s) {
     if (!_eligible(s) || !s.reserve || s.ready.isCompleted ||
-        s.onion != null || s.quic != null) return;
+        s.onion != null || s.quic != null) {
+      return;
+    }
     _routeLabel(s, 'Iroh · QUIC');
     late final IrohSession session;
     bool valid() => identical(s.quic, session) && s.reserve && _eligible(s);

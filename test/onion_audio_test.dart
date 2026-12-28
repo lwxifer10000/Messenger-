@@ -1,0 +1,66 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ripplo/simplex/onion_audio.dart';
+import 'support/audio_proxy.dart';
+
+void main() {
+  test('Onion refuses arbitrary domains and malformed secrets before bootstrap', () async {
+    final proxy = AudioProxy();
+    final audio = OnionAudio(proxy, () => true, () => fail('opened'),
+        (_) => fail('packet'), () => fail('lost'));
+    await audio.dial('127.0.0.1', base64Encode(Uint8List(32)));
+    await audio.dial(proxy.id, 'bad');
+    expect(proxy.polls, 0);
+    audio.close();
+  });
+
+  test('unauthenticated loopback socket never activates audio', () async {
+    final proxy = AudioProxy();
+    await proxy.start();
+    addTearDown(proxy.close);
+    var opened = false;
+    final host = OnionAudio(proxy, () => true, () => opened = true,
+        (_) => fail('packet'), () => fail('lost'));
+    await host.host((id, token) async {
+      expect(id, proxy.id);
+      expect(base64Decode(token), hasLength(32));
+    });
+    final invalid = await Socket.connect(InternetAddress.loopbackIPv4, proxy.port!);
+    invalid.add(Uint8List(64));
+    await invalid.drain<void>().timeout(const Duration(seconds: 4));
+    invalid.destroy();
+    expect(opened, isFalse);
+    host.close();
+    host.close();
+    expect(proxy.removed, 1);
+  });
+
+  test('Onion accepts only audio and stops on revoked consent', () async {
+    final proxy = AudioProxy();
+    await proxy.start();
+    addTearDown(proxy.close);
+    var allowed = true;
+    final connected = Completer<void>();
+    final got = Completer<Uint8List>();
+    final host = OnionAudio(proxy, () => allowed, () => connected.complete(),
+        got.complete, () {});
+    final client = OnionAudio(proxy, () => allowed, () {}, (_) {}, () {});
+    try {
+      await host.host(client.dial);
+      await connected.future.timeout(const Duration(seconds: 4));
+      final data = Uint8List(80)..first = 1;
+      expect(await client.send(Uint8List(80)), isFalse);
+      expect(await client.send(data), isTrue);
+      expect(await got.future, data);
+      allowed = false;
+      expect(await client.send(data), isFalse);
+    } finally {
+      host.close();
+      client.close();
+    }
+  });
+}
