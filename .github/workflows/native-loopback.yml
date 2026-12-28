@@ -2,7 +2,7 @@ name: Native SMP and XFTP loopback
 on:
   workflow_dispatch:
   push:
-    branches: ['lab/messenger-loopback-182', 'lab/messenger-test-185']
+    branches: ['lab/messenger-loopback-188-preset-quota', 'lab/messenger-loopback-182', 'lab/messenger-test-185']
 permissions:
   contents: read
 jobs:
