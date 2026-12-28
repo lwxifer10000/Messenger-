@@ -1,0 +1,86 @@
+name: Publish signed Messenger Stable 0.66.195
+on:
+  push:
+    branches: ['distribution/stable-195-verified']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'lwxifer10000/Messenger-' && github.event.created && github.event.head_commit.message == 'Publish verified Messenger Stable v0.66.195 ARM64'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_REPO: lwxifer10000/Messenger-
+      SOURCE: 4e2bb1370575dc3e0522369b2c2aeb360aac8a4e
+      APK: Messenger-v0.66.195-arm64-v8a.apk
+      DIGEST: 14a29f310962f16273a99ea4922763d02bdb30b06617bedc1eac5fc2e351c92a
+      CERT: f6d714cb0b52c2a824499845d665474109b6acb271736b3e58ee4e62e6d82cf5
+    steps:
+      - name: Require exact green source revision and download verified build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for run in 52360291479 52360291400 52360291391; do
+            test "$(gh api "repos/$GH_REPO/actions/runs/$run" --jq '.head_sha + ":" + .conclusion')" = "$SOURCE:success"
+          done
+          gh api "repos/$GH_REPO/actions/artifacts/18078007091/zip" > build.zip
+          echo "8f58585a164cfab26ab78bd8878ca7a5fcb6c311142d45d9bab7b0fabfd75a28  build.zip" | sha256sum -c -
+          unzip -p build.zip app-full-release.apk > unsigned.apk
+          echo "5289502a835eef79a9a5661fe235f3c26edd5c5f72965d1eb4ca6b471ce1ffe9  unsigned.apk" | sha256sum -c -
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/distribution/stable-195.b64?ref=$GITHUB_SHA" > signed-data
+      - name: Restore offline-signed APK and verify its digest and Android signing certificate
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64,json,os,zlib
+          from pathlib import Path
+          parts=json.loads(zlib.decompress(base64.b64decode(Path('signed-data').read_bytes(),validate=True)))
+          with open('unsigned.apk','rb') as src, open(os.environ['APK'],'xb') as out:
+              for header,offset,length in parts:
+                  out.write(base64.b64decode(header,validate=True))
+                  src.seek(offset)
+                  out.write(src.read(length))
+          PY
+          echo "$DIGEST  $APK" > SHA256SUMS-0.66.195.txt
+          sha256sum -c SHA256SUMS-0.66.195.txt
+          export PATH="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1):$PATH"
+          apksigner verify --verbose --print-certs "$APK" > signer.txt
+          grep -Fx 'Number of signers: 1' signer.txt
+          grep -F "certificate SHA-256 digest: $CERT" signer.txt
+          zipalign -c -P 16 4 "$APK"
+          aapt2 dump badging "$APK" > info
+          grep -F "package: name='org.meshchat.messenger.stable' versionCode='6795' versionName='0.66.195'" info
+          grep -Fx "native-code: 'arm64-v8a'" info
+          if grep -q 'application-debuggable' info; then exit 1; fi
+          cat > notes.md <<'END'
+          <!-- messenger-abi -->
+          **Android 12 sau mai nou · ARM64 · 0.66.195 (6795)**
+
+          Actualizare pentru Messenger Stable 0.66.194 cu același pachet și certificat. Instalați actualizarea pe ambele telefoane.
+
+          - În Balanced și Performance, apăsați telefonul sau camera pentru a apela direct un contact verificat. Apelurile directe pot dezvălui adresa IP interlocutorului.
+          - Pentru o legătură în curs de reconectare, aplicația poate relua automat apelul selectat în următoarele șase secunde. Apăsați × pentru anulare.
+          - Asocierea SimpleX pornește automat printr-o legătură autentificată disponibilă. Cu SimpleX activ și online, invitația obișnuită de contact include asocierea. Dacă telefoanele nu au nicio rută comună, este necesar un schimb inițial de invitații.
+          - Maximum Privacy păstrează mesajele prin Tor și acordul explicit pentru fiecare apel direct. Blocările configurate anterior rămân active.
+          - Verificări automate pe telefoane simulate și teste native în rețea izolată. Rețelele restrictive pot limita în continuare conexiunile.
+
+          END
+          printf 'APK SHA-256: `%s`\n\nCertificat SHA-256: `%s`\n\nSursă: %s\n' "$DIGEST" "$CERT" "$SOURCE" >> notes.md
+      - name: Publish Stable release and compare public download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v0.66.195
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = v0.66.194
+          gh release create "$tag" "$APK" SHA256SUMS-0.66.195.txt --target "$SOURCE" --title "Messenger Stable 0.66.195 · Android ARM64" --notes-file notes.md --latest
+          mkdir public-check
+          gh release download "$tag" --dir public-check --pattern "$APK"
+          cmp "$APK" "public-check/$APK"
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = "$tag"
