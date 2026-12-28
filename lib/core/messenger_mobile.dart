@@ -1597,6 +1597,22 @@ class MobileFallback {
 
   Future<SxPolicy> policy() async => (await _engine()).prepare();
 
+  // Accept revised terms without replacing the existing contact selection.
+  Future<void> renewTerms(SxPolicy policy) async {
+    if (!enabled || _closed || _core.internet.radioOnly) {
+      throw StateError('unavailable');
+    }
+    final intent = _intent;
+    final engine = await _engine();
+    if (intent != _intent || !enabled || _closed || _core.internet.radioOnly) {
+      return;
+    }
+    await engine.accept(policy);
+    if (intent != _intent || !enabled || _closed) return;
+    _hosts = null;
+    await sync();
+  }
+
   // A contact-level opt-in must never enroll unrelated contacts.
   int _intent = 0;
   int _nextReceiptWake = 0;

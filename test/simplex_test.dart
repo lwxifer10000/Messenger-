@@ -546,6 +546,9 @@ Future<void> offline(SimplexChat one, SimplexChat two, {bool legacy = true}) asy
 }
 
 class _Local implements SimplexTransport {
+  String acceptance = 'required';
+  bool rejectInvite = false;
+  List<Map> groups = [];
   final calls = <String>[];
   static const invitation = 'simplex:/invitation#/?v=6-8&smp=test';
   bool known = false;
@@ -564,6 +567,13 @@ class _Local implements SimplexTransport {
         },
       };
     }
+    if (cmd == '/_servers 7') {
+      return ok('userServers', {'userServers': groups});
+    }
+    if (cmd.startsWith('/_servers 7 ')) {
+      groups = (jsonDecode(cmd.substring(12)) as List).cast<Map>();
+      return ok('cmdOk');
+    }
     if (cmd == '/_operators') {
       return ok('serverOperatorConditions', {
         'conditions': {
@@ -573,7 +583,7 @@ class _Local implements SimplexTransport {
                 'operatorId': i,
                 'enabled': true,
                 'tradeName': i == 1 ? 'SimpleX Chat' : 'Flux',
-                'conditionsAcceptance': {'type': 'required'},
+                'conditionsAcceptance': {'type': acceptance},
               },
             {'enabled': false, 'operatorId': 3},
           ],
@@ -617,6 +627,7 @@ class _Local implements SimplexTransport {
       });
     }
     if (cmd == '/_connect 7 incognito=on') {
+      if (rejectInvite) return ok('error');
       return ok('invitation', {
         'connLinkInvitation': {'connFullLink': invitation},
       });
@@ -878,6 +889,7 @@ void main() {
     final current = makeCore();
     addTearDown(current.close);
     await current.init();
+    await current.mobile.renewTerms(await current.mobile.policy());
     expect(current.mobile.selected('selected'), true);
     expect(current.mobile.selected('excluded'), false);
     expect(current.mobile.selected('stranger'), false);
@@ -909,6 +921,82 @@ void main() {
     await client.accept(rules);
     expect(local.calls.last, '/_accept_conditions 2 1,2');
   });
+  test('unknown acceptance states never grant access', () async {
+    local.acceptance = 'unknown';
+    await expectLater(client.prepare(), throwsA(isA<SxException>()));
+    expect(local.calls.any((c) => c.startsWith('/_accept_conditions')), isFalse);
+    expect(client.running, isFalse);
+  });
+
+  test('standby selection respects current roles and disabled servers', () async {
+    await client.create('Ana');
+    Map server(int n, {bool enabled = true, bool deleted = false}) => {
+      'preset': true,
+      'server': 'smp://test@smp$n.simplex.im',
+      'enabled': enabled,
+      'deleted': deleted,
+    };
+    Map group(bool storage, List<Map> servers) => {
+      'operator': {
+        'enabled': true,
+        'smpRoles': {'storage': storage},
+      },
+      'smpServers': servers,
+    };
+    final primary = server(8);
+    local.groups = [
+      group(true, [
+        primary,
+        server(4),
+        server(5, enabled: false),
+        server(9, enabled: false),
+        server(10, deleted: true),
+      ]),
+      group(false, [server(11)]),
+      group(true, [server(12)])..['operator']['enabled'] = false,
+    ];
+    expect(await client.relayHosts(), ['smp8.simplex.im']);
+    primary['enabled'] = false;
+    await expectLater(
+      client.invite(host: 'smp8.simplex.im'),
+      throwsA(isA<SxException>()),
+    );
+    expect(local.calls.where((c) => c.startsWith('/_servers 7 ')), isEmpty);
+    local.groups.add({
+      'operator': null,
+      'smpServers': [
+        {'enabled': true, 'preset': false, 'server': 'smp://test@custom.test'},
+      ],
+    });
+    primary['enabled'] = true;
+    expect(await client.relayHosts(), ['custom.test']);
+    final original = jsonEncode(local.groups);
+    local.rejectInvite = true;
+    await expectLater(
+      client.invite(host: 'custom.test'),
+      throwsA(isA<SxException>()),
+    );
+    expect(jsonEncode(local.groups), original);
+    expect(local.calls.where((c) => c.startsWith('/_servers 7 ')), hasLength(2));
+  });
+
+  test('oversized encrypted XFTP file never reaches native send', () async {
+    final dir = await Directory.systemTemp.createTemp('sx-limit-');
+    addTearDown(() => dir.delete(recursive: true));
+    final chat = SimplexChat(local, filesFolder: dir.path)
+      ..running = true
+      ..filesReady = true;
+    final name = '${'a' * 32}.mxf';
+    final file = await File('${dir.path}/$name').open(mode: FileMode.write);
+    try {
+      await file.truncate(xftpWireSize(xftpLimit) + 1);
+    } finally {
+      await file.close();
+    }
+    await expectLater(chat.sendFile(1, name, 'X1.test'), throwsA(isA<SxException>()));
+    expect(local.calls, isEmpty);
+  });
+
   test('only one-time links with a valid plan can connect', () async {
     await client.create('Ana');
     for (final input in [
@@ -936,6 +1024,8 @@ void main() {
     final data = jsonDecode(local.calls.single.split(' json ').last);
     expect(data.single['msgContent']['text'], body);
     expect(local.calls.single, isNot(contains('\n')));
+    await expectLater(client.send(5, 'ț' * 6001), throwsA(isA<SxException>()));
+    await expectLater(client.send(5, '\n' * 6001), throwsA(isA<SxException>()));
     await expectLater(client.send(5, 'a' * 12001), throwsA(isA<SxException>()));
     expect(local.calls.length, 1);
   });

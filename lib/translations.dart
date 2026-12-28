@@ -458,6 +458,9 @@ const Map<String, String> _en = {
   'mobileDisclosure':
       'Messenger is an independent client for the SimpleX network. Pair by invitation or nearby. Messenger selects an eligible route using recent delivery times. Local routes remain available. Online calls require TURN. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
   'sourceCodeLink': 'Source code on GitHub',
+  'simplexRules':
+      'Minimum age 13. Local rules may require parental approval. Use only for lawful communication. No spam, tracking or resale of relay access. Standard file limit of 1 GB. No emergency calls.',
+  'simplexRenew': 'Accept updated terms',
   'mobileTerms': 'Relay terms',
   'mobileOn': 'Enable',
   'mobileAgree': 'Accept terms and enable',
@@ -2044,6 +2047,9 @@ const Map<String, String> _ro = {
   'mobileDisclosure':
       'Messenger este un client independent pentru rețeaua SimpleX. Asociere prin invitație sau în apropiere. Messenger alege o rută permisă în funcție de timpii recenți de livrare. Legăturile locale rămân disponibile. Apelurile online necesită TURN. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
   'sourceCodeLink': 'Cod sursă pe GitHub',
+  'simplexRules':
+      'Vârsta minimă este de 13 ani. Regulile locale pot cere acordul părinților. Folosește rețeaua doar pentru comunicări legale. Fără spam, urmărire sau revânzarea accesului la relee. Limita standard este de 1 GB pe fișier. Fără apeluri de urgență.',
+  'simplexRenew': 'Accept termenii actualizați',
   'mobileTerms': 'Termenii releelor',
   'mobileOn': 'Activează',
   'mobileAgree': 'Accept termenii și activez',

@@ -71,7 +71,17 @@ class SimplexChat {
         .where((o) => o['enabled'] == true)
         .toList();
     final text = rules['conditionsText'] as String;
-    if (enabled.isEmpty || text.isEmpty) {
+    final ids = <int>{};
+    if (enabled.isEmpty ||
+        text.trim().isEmpty ||
+        enabled.any((op) =>
+            op['operatorId'] is! int ||
+            !ids.add(op['operatorId'] as int) ||
+            op['tradeName'] is! String ||
+            (op['tradeName'] as String).trim().isEmpty ||
+            !const {'accepted', 'required'}.contains(
+              op['conditionsAcceptance']?['type'],
+            ))) {
       throw const SxException('sxUnavailable');
     }
     return (
@@ -170,11 +180,11 @@ class SimplexChat {
 
   Future<bool> changed() => _transport.drain();
 
-  _RelayPool? _pool;
   Future<void> _config = Future.value();
 
   Future<List<String>> relayHosts() async {
-    final pool = _pool ??= await _RelayPool.load(this);
+    await _config;
+    final pool = await _RelayPool.load(this);
     return pool.hosts.toList();
   }
 
@@ -224,7 +234,7 @@ class SimplexChat {
   Future<T> _openOn<T>(String? host, Future<T> Function() open) {
     final result = _config.then((_) async {
       if (host == null) return open();
-      final pool = _pool ??= await _RelayPool.load(this);
+      final pool = await _RelayPool.load(this);
       return pool.onServer(this, host, open);
     });
     _config = result.then<void>((_) {}, onError: (Object _) {});
@@ -529,8 +539,13 @@ class SimplexChat {
     return (cursor: cursor, frames: out);
   }
 
+  // Reserve space for the SimpleX message envelope. Count escaped UTF-8
+  // bytes, not UTF-16 code units. The native engine checks the final frame.
+  static bool _fitsMessage(String text) =>
+      text.length <= 12000 && utf8.encode(jsonEncode(text)).length <= 12002;
+
   Future<int> send(int id, String text) async {
-    if (text.trim().isEmpty || text.length > 12000) {
+    if (text.trim().isEmpty || !_fitsMessage(text)) {
       throw const SxException('sxInvalidText');
     }
     final msg = jsonEncode([

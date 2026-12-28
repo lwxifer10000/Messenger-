@@ -32,24 +32,22 @@ class _RelayPool {
     final custom = servers.any(
       (s) => s['preset'] != true && s['enabled'] == true,
     );
+    // Reading the pool must never opt a user into disabled servers. The
+    // v7.1.7 presets reserve SMP 4/5/6 for chat relays and old short links.
+    // Earlier Messenger builds enabled them for standby queues as well.
     final hosts = <String>{};
-    bool change = false;
-    for (final s in servers) {
+    for (final s in servers.where((s) => s['enabled'] == true)) {
       final host = _host(s['server']);
       if (custom) {
-        if (s['preset'] != true && s['enabled'] == true) hosts.add(host);
+        if (s['preset'] != true) hosts.add(host);
       } else if (s['preset'] == true &&
-          RegExp(r'^smp[0-9]+\.simplex\.im(:[0-9]+)?$').hasMatch(host)) {
+          RegExp(
+            r'^smp(8|9|10|11|12|14|15|16|17|18|19)\.simplex\.im(:[0-9]+)?$',
+          ).hasMatch(host)) {
         hosts.add(host);
-        if (s['enabled'] != true) {
-          s['enabled'] = true;
-          change = true;
-        }
       }
     }
-    final pool = _RelayPool(groups, hosts);
-    if (change) await pool._apply(chat, groups);
-    return pool;
+    return _RelayPool(groups, hosts);
   }
 
   Future<void> _apply(SimplexChat chat, List list) async {

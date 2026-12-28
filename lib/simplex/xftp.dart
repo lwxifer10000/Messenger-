@@ -83,8 +83,17 @@ extension SimplexFiles on SimplexChat {
         lane <= 0 ||
         !RegExp(r'^[a-f0-9]{32}\.mxf$').hasMatch(name) ||
         !caption.startsWith('X1.') ||
-        caption.length > 12000) {
+        !SimplexChat._fitsMessage(caption)) {
       throw const SxException('sxRequestFailed');
+    }
+    // Check the actual sealed file before submitting it to the native SDK.
+    final path = '$filesFolder/$name';
+    final stat = await FileStat.stat(path);
+    if (!running ||
+        stat.type != FileSystemEntityType.file ||
+        stat.size <= 16 ||
+        stat.size > xftpWireSize(xftpLimit)) {
+      throw const SxException('xftpLimit');
     }
     final msg = jsonEncode([
       {

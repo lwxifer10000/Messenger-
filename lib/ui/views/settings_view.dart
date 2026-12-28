@@ -15,6 +15,7 @@ import '../components/connection_diagnostics.dart';
 import '../components/portraits.dart';
 import '../components/radio_survey.dart';
 import '../components/radio_layout.dart';
+import '../components/relay_consent.dart';
 import '../components/radio_atlas.dart';
 import '../components/offline_atlas.dart' show AtlasSettings;
 import '../components/radio_health.dart';
@@ -1992,6 +1993,12 @@ class _SettingsViewState extends State<SettingsView> {
             _twoLine(context, 'Messenger', t('tagline')),
           ],
         ),
+        if (_state.ready && identical(_state, api.state) && api.core.mobile.supported)
+          REntry(
+            LucideIcons.shieldCheck,
+            'SimpleX · ${t('mobileTerms')}',
+            onTap: () => enableSimplexRelay(context, review: true),
+          ),
         RRow(
           onTap: () => _open(sourceUrl),
           children: [

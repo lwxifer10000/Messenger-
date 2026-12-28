@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+import '../../simplex/chat.dart' show SxPolicy;
 import '../../services/app_updater.dart' show sourceUrl;
 import '../../core/app_instances.dart' as api;
 import '../../translations.dart';
@@ -11,15 +13,22 @@ Future<void> enableSimplexRelay(
   BuildContext context, {
   String? contact,
   bool invitation = false,
+  bool review = false,
 }) async {
   final relay = api.core.mobile;
   if (api.core.internet.radioOnly) {
     toast(t('mobileRadio'));
     return;
   }
-  final policy = await relay.policy();
+  final SxPolicy policy;
+  try {
+    policy = await relay.policy();
+  } catch (_) {
+    if (context.mounted) toast(t('mobileError'));
+    return;
+  }
   if (!context.mounted || relay != api.core.mobile) return;
-  var reveal = false;
+  var reveal = review;
   var consent = false;
   ui.hideTabs = true;
   try {
@@ -38,6 +47,7 @@ Future<void> enableSimplexRelay(
           builder: (ctx, update) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              RHint(t('simplexRules')),
               RBtn(
                 text: t('mobileTerms'),
                 kind: RBtnKind.ghost,
@@ -58,16 +68,23 @@ Future<void> enableSimplexRelay(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   child: RHint(policy.text),
                 ),
-              const SizedBox(height: 12),
-              RBtn(
-                text: t(
-                  policy.requiredIds.isEmpty ? 'mobileOn' : 'mobileAgree',
+              if (!review ||
+                  (relay.enabled && policy.requiredIds.isNotEmpty)) ...[
+                const SizedBox(height: 12),
+                RBtn(
+                  text: t(
+                    review
+                        ? 'simplexRenew'
+                        : policy.requiredIds.isEmpty
+                        ? 'mobileOn'
+                        : 'mobileAgree',
+                  ),
+                  onTap: () {
+                    consent = true;
+                    Navigator.of(ctx).pop();
+                  },
                 ),
-                onTap: () {
-                  consent = true;
-                  Navigator.of(ctx).pop();
-                },
-              ),
+              ],
             ],
           ),
         ),
@@ -77,6 +94,14 @@ Future<void> enableSimplexRelay(
     ui.hideTabs = false;
   }
   if (consent && context.mounted && relay == api.core.mobile) {
-    await relay.enable(policy, only: contact, invitation: invitation);
+    try {
+      if (review) {
+        await relay.renewTerms(policy);
+      } else {
+        await relay.enable(policy, only: contact, invitation: invitation);
+      }
+    } catch (_) {
+      if (context.mounted) toast(t('mobileError'));
+    }
   }
 }
