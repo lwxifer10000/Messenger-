@@ -70,6 +70,7 @@ extension _RemotePairing on MobileFallback {
     await sync();
     final engine = _client;
     if (engine == null ||
+        (_tor && !torReady) ||
         !engine.running ||
         !_allowed ||
         offline ||

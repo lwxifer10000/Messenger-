@@ -2753,7 +2753,8 @@ abstract class _Base {
     final local = simplex != SimplexCallStatus.ready && calls.hasNeighbor(id, null);
     final recoverable = !local && !mobile.offline && !rtc.owns(id) &&
         rtc.options(id) != null && mobile._known(id) &&
-        (mobile.paired(id) || mobile._canSignal(id) || mobile._joining(id));
+        (mobile.paired(id) || mobile._canSignal(id) || mobile._joining(id) ||
+            (mobile._privateKnown(id) && mobile._configuredPrivate(id)));
     return CallAccess(
       simplex,
       local: local,

@@ -880,6 +880,7 @@ mixin _Msgs on _Base {
     if (!radio && !q.closed) {
       _resumeRosters(id);
       _resumeModeration(id);
+      if (mobile.supported) mobile._probeContact(id);
     }
     if (!radio && state.settings.readReceipts) _wakeReads(id);
     if (!radio && q.radioAttempts.isNotEmpty) _resumeRadioAttempts();

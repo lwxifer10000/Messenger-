@@ -15,6 +15,7 @@ import '../ui_request_state.dart';
 import '../shared_widgets.dart';
 import '../../util/qr_multipart_codec.dart';
 import 'qr_scanner.dart';
+import 'relay_consent.dart';
 
 typedef ScannerBuilder =
     Widget Function(ValueChanged<String> onCode, VoidCallback onError);
@@ -183,7 +184,23 @@ class _AddContactSheetState extends State<AddContactSheet>
         }
         _close();
       } else {
-        if (parseRemoteInvite(text) != null) throw RipploError('bad_link');
+        // A scanned online link needs the same explicit Add as a deep link.
+        final remote = parseRemoteInvite(text);
+        if (remote != null && _tab != 'paste') {
+          _pasted.text = text;
+          _setTab('paste');
+          return;
+        }
+        if (remote != null && !api.core.mobile.enabled) {
+          final request = _seen;
+          final existing = _state.contact(remote.id);
+          await enableSimplexRelay(context, invitation: existing == null,
+              contact: existing?.id);
+          if (!mounted || !identical(request, ui.add) || !api.core.mobile.enabled) {
+            _busy = false;
+            return;
+          }
+        }
         final c = await api.addContactFromLink(text, via);
         unawaited(HapticFeedback.lightImpact());
         toast(t('added'));
@@ -225,8 +242,13 @@ class _AddContactSheetState extends State<AddContactSheet>
       if (install) {
         text = 'Messenger · Android 12+ ARM64\n$projectUrl/releases';
       } else {
-        text =
-            '${t("inviteShareText")}\n${shareInviteLink(widget.inviteLink?.call() ?? api.myInviteLink())}';
+        final request = _seen;
+        final local = widget.inviteLink;
+        final link = local != null
+            ? shareInviteLink(local())
+            : await api.core.mobile.contactInvitation();
+        if (!mounted || !identical(request, ui.add) || _verify) return;
+        text = '${t("inviteShareText")}\n$link';
       }
       final result = await SharePlus.instance.share(
         ShareParams(title: 'Messenger', text: text),

@@ -1330,12 +1330,10 @@ class ChatViewState extends State<ChatView> {
   }
 
   Object? _dialAttempt;
+  bool _startingCall = false;
 
   Future<void> call({bool video = false}) async {
-    if (_dialAttempt != null) {
-      setState(() => _dialAttempt = null);
-      return;
-    }
+    if (_dialAttempt != null || _startingCall) return;
     final peer = id;
     final core = _callCore;
     final attempt = Object();
@@ -1370,6 +1368,7 @@ class ChatViewState extends State<ChatView> {
           if (offerCallRoutes('err_call_no_link', video: video)) return;
         }
       }
+      _startingCall = true;
       if (video) {
         await _callCore.startVideoCall(peer);
       } else {
@@ -1384,6 +1383,9 @@ class ChatViewState extends State<ChatView> {
       }
       toast(t('err_$code'));
     } finally {
+      if (_dialAttempt == null || identical(_dialAttempt, attempt)) {
+        _startingCall = false;
+      }
       if (mounted && identical(_dialAttempt, attempt)) {
         setState(() => _dialAttempt = null);
       }
@@ -3062,7 +3064,7 @@ class ChatViewState extends State<ChatView> {
           label: t('groupMenu'),
           onTap: () => showTool('group'),
         ),
-      if (_dialAttempt != null)
+      if (_dialAttempt != null && !_startingCall)
         RIconBtn(
           icon: LucideIcons.x,
           label: t('cancel'),

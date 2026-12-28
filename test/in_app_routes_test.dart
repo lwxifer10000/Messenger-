@@ -177,6 +177,23 @@ void main() {
     expect(calls, isEmpty);
   });
 
+  testWidgets('195 cancellation prevents delayed call after link recovery', (tester) async {
+    await chat(tester);
+    tester.binding.handleAppLifecycleStateChanged(platform.AppLifecycleState.resumed);
+    core.access = CallAccess(SimplexCallStatus.connecting, recover: () {});
+    await tester.tap(find.byWidgetPredicate(
+      (w) => w is RIconBtn && w.icon == LucideIcons.phone,
+    ).first);
+    await tester.pump();
+    await tester.tap(find.byWidgetPredicate(
+      (w) => w is RIconBtn && w.label == t('cancel'),
+    ).first);
+    core.access = const CallAccess(SimplexCallStatus.ready);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(core.called, isNull);
+    expect(core.videoPeer, isNull);
+  });
+
   for (final video in [false, true]) {
     testWidgets('one tap resumes recovered route video=$video', (tester) async {
       await chat(tester);

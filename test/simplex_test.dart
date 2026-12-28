@@ -702,6 +702,29 @@ void main() {
       await remotePair(a, b);
     },
   );
+  test('195 sharing an ordinary invitation pairs both phones without LAN', () async {
+    final x = Mailbox(), y = Mailbox();
+    x.other = y;
+    y.other = x;
+    final a = await phone('Ana', x), b = await phone('Mara', y);
+    a.mesh.offline = b.mesh.offline = true;
+    final local = await a.core.mobile.contactInvitation();
+    expect(parseLink(local).id, a.id);
+    expect(x.running, false);
+    for (final u in [a, b]) {
+      await u.core.mobile.enable(localPolicy, invitation: true);
+    }
+    final link = await a.core.mobile.contactInvitation();
+    expect(parseRemoteInvite(link)?.id, a.id);
+    expect(a.state.contacts, isEmpty);
+    await b.core.addContactFromLink('Messenger\n$link');
+    await waitFor(() => a.core.mobile.available(b.id) &&
+        b.core.mobile.available(a.id), 18000);
+    final msg = await b.core.sendText(a.id, 'paired');
+    await waitFor(() => msg.status == 'delivered', 10000);
+    expect(a.state.msgs(b.id)!.where((m) => m.text == 'paired'), hasLength(1));
+  }, timeout: const Timeout(Duration(seconds: 45)));
+
   Future<(User, User)> invited(Mailbox one, Mailbox two) async {
     one.other = two;
     two.other = one;

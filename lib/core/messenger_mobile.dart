@@ -1411,6 +1411,24 @@ class MobileFallback {
 
   bool get supported => _open != null;
   Future<String> createInvite() => _createInvite();
+
+  // Sharing a contact is the only trigger for a new single-use invitation.
+  // Never start a disabled transport or create tickets while rendering QR.
+  Future<String> contactInvitation() async {
+    if (!_allowed || offline || _core.state.insecureStorage) {
+      return shareInviteLink(_core.myInviteLink());
+    }
+    final epoch = _epoch;
+    final profile = _core.state.settings.profile;
+    final link = await _createInvite();
+    if (_closed || !_allowed || epoch != _epoch ||
+        profile != _core.state.settings.profile || (_tor && !torReady)) {
+      final offer = parseRemoteInvite(link);
+      if (offer != null) await _revokeInvites(offer.ticket);
+      throw RipploError('invite_network');
+    }
+    return link;
+  }
   int get pendingInvites => _unusedInvites.length;
   Future<void> revokeInvites({String? ticket}) => _revokeInvites(ticket);
   bool joining(String id) => enabled && _joining(id);
@@ -2977,21 +2995,7 @@ class MobileFallback {
           _loaded.add(id);
           if (row is Map && row['conn'] is int) _slots[id] = row['conn'] as int;
         }
-        // Only one endpoint asks for a channel. Neither endpoint has to
-        // display, paste or scan a SimpleX invitation.
-        if (!paired(id) &&
-            !_joining(id) &&
-            _canSignal(id) &&
-            (!_lastProbe.containsKey(id) || time - _lastProbe[id]! >= 30000)) {
-          _lastProbe[id] = time;
-          fire(
-            _control(id, {
-              't': 'smpRoute',
-              'v': 1,
-              if (_core.me.id.compareTo(id) < 0) 'ready': true,
-            }),
-          );
-        }
+        _probeContact(id);
       }
       if (!current() ||
           !(changed ||
@@ -3332,12 +3336,31 @@ class MobileFallback {
   bool _canSignal(String id) =>
       !_tor && (_core._direct(id) || _core._onlinePeer(id));
 
+  // A freshly authenticated neighbor can arrive between two SMP sweeps.
+  // All wakeups share a per-peer deadline, including explicit call recovery.
+  void _probeContact(String id) {
+    if (!_allowed || offline || !_known(id) || paired(id) ||
+        _joining(id) || _busy.contains(id) || !_canSignal(id)) {
+      return;
+    }
+    final time = now();
+    final last = _lastProbe[id];
+    if (last != null && time >= last && time - last < 30000) return;
+    _lastProbe[id] = time;
+    fire(_control(id, {
+      't': 'smpRoute',
+      'v': 1,
+      if (_core.me.id.compareTo(id) < 0) 'ready': true,
+    }));
+  }
+
   void repair(String id) {
     if (!_allowed || !_known(id)) return;
     _lastProbe.remove(id);
     _readyReply.remove(id);
     _lastSync = _lastProbeScan = 0;
     _core._wakeReads(id);
+    _probeContact(id);
     if (!offline && !paired(id) && !_joining(id) && !_canSignal(id) &&
         _privateKnown(id) && _configuredPrivate(id)) {
       fire(_control(id, {
@@ -3388,8 +3411,10 @@ class MobileFallback {
       return;
     }
     final peer = _core.contactOf(id);
+    final epoch = _epoch;
     bool active() =>
-        _allowed && identical(peer, _core.contactOf(id)) && _known(id);
+        _allowed && epoch == _epoch && !paired(id) &&
+        identical(peer, _core.contactOf(id)) && _known(id);
     try {
       if (_client?.running != true) await sync();
       final engine = _client;
