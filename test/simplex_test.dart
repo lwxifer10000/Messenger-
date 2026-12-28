@@ -8,6 +8,7 @@ import 'package:ripplo/core/direct_document.dart' show documentChannel;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/messenger_core.dart';
+import 'package:ripplo/core/app_state.dart' show Msg;
 import 'package:ripplo/crypto/contact_card_codec.dart';
 import 'package:ripplo/util/js_compat.dart' as clock;
 import 'package:ripplo/data/app_database.dart';
@@ -567,6 +568,21 @@ class _Local implements SimplexTransport {
         },
       };
     }
+    if (cmd == '/_get item info @7 42') {
+      return ok('chatItemInfo', {
+        'chatItem': {
+          'chatItem': {
+            'meta': {
+              'itemId': 42,
+              'itemStatus': {
+                'type': 'sndWarning',
+                'agentError': {'type': 'quota'},
+              },
+            },
+          },
+        },
+      });
+    }
     if (cmd == '/_servers 7') {
       return ok('userServers', {'userServers': groups});
     }
@@ -877,6 +893,8 @@ void main() {
     final old = makeCore();
     await old.init();
     await old.createProfile('Ana');
+    expect(old.state.settings.autoUpdate, isFalse);
+    await old.db.put('kv', 'settings', {'autoUpdate': true});
     final key = 'smpFallback/${old.state.profile!.ripploId}';
     await old.db.put('kv', key, {
       'all': false,
@@ -889,6 +907,11 @@ void main() {
     final current = makeCore();
     addTearDown(current.close);
     await current.init();
+    expect(current.state.settings.autoUpdate, isFalse);
+    await current.saveSettings({'autoUpdate': true});
+    expect(current.state.settings.autoUpdate, isTrue);
+    final saved = await current.db.get('kv', 'settings') as Map;
+    expect(saved['githubUpdateOptIn'], true);
     await current.mobile.renewTerms(await current.mobile.policy());
     expect(current.mobile.selected('selected'), true);
     expect(current.mobile.selected('excluded'), false);
@@ -1083,6 +1106,42 @@ void main() {
       expect(y.frames, hasLength(2));
     },
   );
+  test('quota warnings are distinct from transport errors', () async {
+    expect(await client.submission(7, 42), 'sndQuota');
+  });
+
+  test('128 pending SMP messages hold the next message locally', () async {
+    final x = Mailbox(), y = Mailbox();
+    x.other = y;
+    y.other = x;
+    final (a, b) = await pair(x, y);
+    a.mesh.offline = b.mesh.offline = true;
+    path(b, 'none', 2);
+    await waitFor(() => !y.running);
+    for (var i = 0; i < 128; i++) {
+      final mid = 'pending-$i';
+      a.state.outbox[mid] = Msg(a.state.map({
+        'id': mid,
+        'chatId': b.id,
+        'from': 'me',
+        'retryPaused': true,
+        'undelivered': [b.id],
+        'smpItems': {b.id: 0},
+        'smpVia': {b.id: i.isEven ? 3 : 4},
+      }));
+    }
+    final m = await a.core.sendText(b.id, 'mesaj în așteptare');
+    await waitFor(() => m.waiting);
+    expect(y.frames, isEmpty);
+    expect(a.state.outbox.containsKey(m.id), isTrue);
+    a.state.outbox.remove('pending-0');
+    a.core.resendFor(b.id);
+    await waitFor(() => y.frames.isNotEmpty);
+    expect(y.frames, hasLength(1));
+    expect(m.status, isNot('delivered'));
+    a.state.outbox.removeWhere((k, _) => k.startsWith('pending-'));
+  });
+
   test('Offline outbox drains automatically on cellular recovery', () async {
     final x = Mailbox(), y = Mailbox();
     x.other = y;

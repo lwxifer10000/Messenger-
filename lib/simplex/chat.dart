@@ -172,7 +172,9 @@ class SimplexChat {
     });
     final saved = reply['chatItem']['chatItem']['meta'];
     if (saved['itemId'] != item) throw const SxException('sxRequestFailed');
-    return saved['itemStatus']['type'] as String;
+    final status = saved['itemStatus'] as Map;
+    if (status['agentError']?['type'] == 'quota') return 'sndQuota';
+    return status['type'] as String;
   }
 
   Stream<void>? get activity =>

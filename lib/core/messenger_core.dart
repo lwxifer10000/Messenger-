@@ -1859,6 +1859,11 @@ abstract class _Base {
         }
       }
     }
+    // Older builds stored the default "on" even without a user choice.
+    // Do not contact GitHub automatically until the user opts in.
+    if (mobile.supported && state.settings['githubUpdateOptIn'] != true) {
+      state.settings.autoUpdate = false;
+    }
     if (mesh.isNative &&
         !mobile.supported &&
         settings is Map &&
@@ -3383,6 +3388,9 @@ abstract class _Base {
       'dev',
     ]) {
       if (patch[k] is bool) state.settings[k] = patch[k];
+    }
+    if (mobile.supported && patch['autoUpdate'] is bool) {
+      state.settings['githubUpdateOptIn'] = patch['autoUpdate'];
     }
     if (patch['readReceipts'] == false) {
       _delivery.readRevision++;

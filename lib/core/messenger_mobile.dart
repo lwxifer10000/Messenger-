@@ -3462,6 +3462,15 @@ class MobileFallback {
         continue;
       }
       final stranded = _stranded[(id, m.id)];
+      if (status == 'sndQuota') {
+        // A full queue is not a broken route. Keep the original native
+        // submission and let the agent observe recovery instead of rotating.
+        final until = min(time, at) + const Duration(hours: 1).inMilliseconds;
+        if (time < until) {
+          _quotaUntil[id] = max(_quotaUntil[id] ?? 0, until);
+        }
+        continue;
+      }
       if (status == 'sndSent' || status == 'sndRcvd') {
         (m['smpItems'] as Map)[id] = 0;
         await _core.persistMsg(m);
@@ -3724,7 +3733,63 @@ class MobileFallback {
     );
   }
 
+  // The preset operators publish a fair-use limit per recipient, not per
+  // standby lane. The native agent remains authoritative for wire quotas.
+  final _quotaUntil = <String, int>{};
+  final _submitting = <String, Set<String>>{};
+
+  bool _roomFor(String peer, String mid) {
+    if (_core.state.outbox[mid] case final existing?) {
+      if (_value(existing, 'smpItems', peer) != null) return true;
+    }
+    final ids = {...?_submitting[peer]};
+    for (final m in _core.state.outbox.values) {
+      if (!m.unsent &&
+          _value(m, 'smpItems', peer) != null &&
+          (m.undelivered?.contains(peer) ?? false)) {
+        ids.add(m.id);
+        if (ids.length >= 128) return false;
+      }
+    }
+    return ids.length < 128;
+  }
+
   Future<void> _post(
+    String id,
+    Map<String, Object?> body, {
+    Msg? message,
+    bool Function()? needed,
+    int? lane,
+    void Function(int via, int item)? submitted,
+  }) async {
+    if ((_quotaUntil[id] ?? 0) > now()) {
+      throw const SxException('sxRequestFailed');
+    }
+    if (message != null) {
+      if (!_roomFor(id, message.id) ||
+          !(_submitting[id] ??= <String>{}).add(message.id)) {
+        throw const SxException('sxRequestFailed');
+      }
+    }
+    try {
+      await _postFrame(
+        id,
+        body,
+        message: message,
+        needed: needed,
+        lane: lane,
+        submitted: submitted,
+      );
+    } finally {
+      if (message != null) {
+        final active = _submitting[id];
+        active?.remove(message.id);
+        if (active?.isEmpty == true) _submitting.remove(id);
+      }
+    }
+  }
+
+  Future<void> _postFrame(
     String id,
     Map<String, Object?> body, {
     Msg? message,
@@ -3953,6 +4018,17 @@ class MobileFallback {
           .submission(r.lane!, r.item!)
           .timeout(Duration(milliseconds: _core.tm('smpHandoff')));
       if (!current()) return;
+      if (status == 'sndQuota') {
+        final until = r.sent + const Duration(hours: 1).inMilliseconds;
+        if (now() < until) {
+          _quotaUntil[id] = max(_quotaUntil[id] ?? 0, until);
+          r.next = min(until, now() + 60000);
+        } else {
+          r.item = null;
+          r.next = now() + 60000;
+        }
+        return;
+      }
       if (status == 'sndSent' || status == 'sndRcvd') {
         await _core.db.del('kv', '$_receiptRoot/$id/$mid');
         if (identical(_receipts[k], r)) {
@@ -4006,6 +4082,7 @@ class MobileFallback {
     final via = _value(m, 'smpVia', id);
     final sentAt = _value(m, 'smpAt', id);
     if (privateRoute == null && !onion && via != null && sentAt != null) {
+      _quotaUntil.remove(id);
       _confirmed(id, via, sentAt);
     }
     final path = switch (privateRoute) {

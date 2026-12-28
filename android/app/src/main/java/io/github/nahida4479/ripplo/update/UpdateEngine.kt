@@ -27,6 +27,8 @@ import org.json.JSONObject
 internal object UpdateEngine {
     const val ACTION_INSTALL = "io.github.nahida4479.ripplo.INSTALL_RESULT"
     const val PREFS = "ripplo_update"
+    // A scheduled job may wake before Flutter first runs after upgrading.
+    const val AUTO_OPT_IN = "githubUpdateOptIn"
     val busy = AtomicBoolean()
     private const val RELEASES = "https://api.github.com/repos/lwxifer10000/Messenger-/releases"
     private const val LATEST = "$RELEASES/latest"
@@ -46,7 +48,7 @@ internal object UpdateEngine {
     class Release(val tag: String, val apkUrl: String, val sha: String, val build: Long = 0L, val preview: Boolean = false)
 
     fun autoEnabled(ctx: Context): Boolean =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("auto", true)
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(AUTO_OPT_IN, false)
 
     fun canInstall(ctx: Context): Boolean =
         ctx.packageManager.canRequestPackageInstalls()
