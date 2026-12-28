@@ -1,0 +1,30 @@
+name: Promote Messenger 0.66.189 to Stable
+on:
+  push:
+    branches: ['distribution/stable-189-promote']
+permissions:
+  contents: write
+jobs:
+  promote:
+    if: github.repository == 'lwxifer10000/Messenger-' && github.event.created && github.event.head_commit.message == 'Promote signed Messenger 0.66.189 to Stable and Latest'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify the original release and promote it in place
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=repos/lwxifer10000/Messenger-
+          test "$(gh api "$repo/git/ref/tags/v0.66.189" --jq .object.sha)" = "10f5ee5ef11181976265a59096912d6427a7543a"
+          test "$(gh api "$repo/releases/latest" --jq .tag_name)" = v0.66.188
+          gh api "$repo/releases/500677905" > before.json
+          python3 - <<'PY'
+          import json
+          r=json.load(open("before.json"))
+          assert r["tag_name"]=="v0.66.189" and r["prerelease"] and not r["draft"]
+          assert {a["id"]:a["digest"] for a in r["assets"]} == {957702181:"sha256:eff11d8ea0e23d47fe91a4b1ad792aa81d525a049d21d4a41cc36124db62d670",957702182:"sha256:15a995b20610594716c96c6489cb6d9af2f470662fa6a59033e411249bfdfdb9"}
+          assert r["body"].replace("\r\n","\n").strip()=="<!-- messenger-abi -->\n**Android 12 sau mai nou · ARM64 · 0.66.189 (6789)**\n\nVersiune de test pentru Messenger Stable 0.66.188. Folosește același pachet și certificat. Fă o copie de siguranță înainte de instalare. Revenirea la un cod de versiune inferior poate necesita dezinstalarea.\n\n- Mesaje directe WebRTC opționale pentru contacte verificate. SimpleX rămâne disponibil pentru livrare.\n- În Maximum Privacy mesajele necesită Tor. Mesajele protejate rămân în așteptare dacă schimbi profilul.\n- Apelurile directe pot dezvălui adresa IP interlocutorilor. Conectarea poate eșua pe rețele cu CGNAT.\n- Teste automate și simulări. Funcționarea pe două telefoane fizice nu a fost verificată.\n\nAPK SHA-256: `eff11d8ea0e23d47fe91a4b1ad792aa81d525a049d21d4a41cc36124db62d670`\n\nCertificat SHA-256: `f6d714cb0b52c2a824499845d665474109b6acb271736b3e58ee4e62e6d82cf5`\n\nSursă: 10f5ee5ef11181976265a59096912d6427a7543a"
+          json.dump(dict(name="Messenger Stable 0.66.189 · Android ARM64",body="<!-- messenger-abi -->\n**Android 12 sau mai nou · ARM64 · 0.66.189 (6789)**\n\nActualizare pentru Messenger Stable 0.66.188. Folosește același pachet și certificat. Fă o copie de siguranță înainte de instalare. Revenirea la un cod de versiune inferior poate necesita dezinstalarea.\n\n- Mesaje directe WebRTC opționale pentru contacte verificate. SimpleX rămâne disponibil pentru livrare.\n- În Maximum Privacy mesajele necesită Tor. Mesajele protejate rămân în așteptare dacă schimbi profilul.\n- Apelurile directe pot dezvălui adresa IP interlocutorilor. Conectarea poate eșua pe rețele cu CGNAT.\n- Teste automate și simulări. Funcționarea pe două telefoane fizice nu a fost verificată.\n\nAPK SHA-256: `eff11d8ea0e23d47fe91a4b1ad792aa81d525a049d21d4a41cc36124db62d670`\n\nCertificat SHA-256: `f6d714cb0b52c2a824499845d665474109b6acb271736b3e58ee4e62e6d82cf5`\n\nSursă: 10f5ee5ef11181976265a59096912d6427a7543a\n",prerelease=False,make_latest="true"),open("change.json","w"))
+          PY
+          gh api -X PATCH "$repo/releases/500677905" --input change.json --jq '[.id,.name,.prerelease]'
