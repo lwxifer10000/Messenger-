@@ -141,6 +141,8 @@ class _Monitor extends StatelessWidget {
     final smp = online && !incomplete && core.mobile.supported;
     final selected = smp ? ids.where(core.mobile.selected).length : 0;
     final paired = smp ? ids.where(core.mobile.paired).length : 0;
+    final invite = smp && !group && selected > 0 &&
+        core.rtc.connectionHint(id) == 'rtcInvite';
     final viaSmp = smp ? ids.where(core.mobile.available).length : 0;
     final viaMqtt = online && !incomplete
         ? ids.where(core.relayConnected).length
@@ -364,15 +366,20 @@ class _Monitor extends StatelessWidget {
         if (online) ...[
           if (smp && !group && selected > 0 && viaSmp == 0) ...[
             RHint(t(core.rtc.connectionHint(id))),
-            RBtn(
-              text: t('rtcRepair'),
-              block: true,
-              onTap: () {
-                core.mobile.repair(id);
-                toast(t(core.rtc.connectionHint(id)));
-              },
-            ),
+            if (invite)
+              RBtn(
+                text: t('rtcPairNow'),
+                block: true,
+                onTap: () => showRtcSettings(context, core.rtc, id),
+              )
+            else
+              _RouteRetry(core, id),
           ],
+          if (smp && !group && known == 1 && (!evidence.both || !evidence.single))
+            RHint([
+              if (!evidence.both) t(evidence.missing ? 'trMissing' : 'trWaiting'),
+              if (!evidence.single) t('pqSinglePending'),
+            ].join(' ')),
           RSection(t('diagTitle')),
           RHint(t('diagPrivacy')),
           RBtn(
@@ -382,7 +389,7 @@ class _Monitor extends StatelessWidget {
             onTap: () async {
               try {
                 await copySensitive(
-                  'SMP $viaSmp · selected $selected · paired $paired · Tor ${smp && core.mobile.torReady} · reads ${prefs.readReceipts} · MQTT $viaMqtt · Wi-Fi $wifi · Bluetooth $bluetooth · LoRa $radio · ${t("peerWaiting")} $queued',
+                  'SMP $viaSmp · selected $selected · paired $paired · Tor ${smp && core.mobile.torReady} · reads ${prefs.readReceipts} · sessions $known · SPQR ${flags.where((v) => v & 47 == 35).length} · PQXDH ${flags.where((v) => v & 16 != 0).length} · MQTT $viaMqtt · Wi-Fi $wifi · Bluetooth $bluetooth · LoRa $radio · ${t("peerWaiting")} $queued',
                 );
                 if (context.mounted) toast(t('diagCopied'));
               } catch (_) {
@@ -416,6 +423,37 @@ class _Monitor extends StatelessWidget {
       ],
     );
   }
+}
+
+class _RouteRetry extends StatefulWidget {
+  const _RouteRetry(this.core, this.id);
+  final Core core;
+  final String id;
+
+  @override
+  State<_RouteRetry> createState() => _RouteRetryState();
+}
+
+class _RouteRetryState extends State<_RouteRetry> {
+  bool busy = false;
+
+  Future<void> retry() async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await widget.core.mobile.prepareCallRoute(widget.id, tapped: true);
+      if (mounted) await Future<void>.delayed(const Duration(seconds: 2));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => RBtn(
+    text: t(busy ? 'mobileBusy' : 'rtcRepair'),
+    block: true,
+    onTap: busy ? null : retry,
+  );
 }
 
 class _PrivacySection extends StatefulWidget {

@@ -254,7 +254,7 @@ class SimplexCalls {
     }
     if (_core.state.settings.maximum && !mobile.torReady) return 'torHint';
     if (!mobile.paired(id)) {
-      return mobile._canSignal(id) || mobile._joining(id)
+      return mobile.canBootstrap(id)
           ? 'rtcPairing' : 'rtcInvite';
     }
     return mobile.available(id) ? 'mobileReady' : 'mobileReconnect';

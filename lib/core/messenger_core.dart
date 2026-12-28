@@ -2730,9 +2730,10 @@ abstract class _Base {
   // checks, including during Android's Wi-Fi to cellular handover.
   CallAccess? callAccess(String id) {
     final peer = contactOf(id);
-    if (_delivery.closed ||
-        !canCall(peer) ||
-        peer!.conflict ||
+    // Waiting for Tor or an authenticated invitation is allowed here.
+    // _startCall still requires canCall and the per-call consent gate.
+    if (_delivery.closed || _suspendTraffic || peer == null ||
+        !consented(peer) || peer.conflict ||
         internet.radioOnly ||
         internet.path == InternetPath.none) {
       return null;
@@ -2750,16 +2751,18 @@ abstract class _Base {
         : mobile.failed
         ? SimplexCallStatus.failed
         : SimplexCallStatus.connecting;
-    final local = simplex != SimplexCallStatus.ready && calls.hasNeighbor(id, null);
+    final local = !state.settings.maximum && simplex != SimplexCallStatus.ready &&
+        calls.hasNeighbor(id, null);
     final recoverable = !local && !mobile.offline && !rtc.owns(id) &&
         rtc.options(id) != null && mobile._known(id) &&
-        (mobile.paired(id) || mobile._canSignal(id) || mobile._joining(id) ||
-            (mobile._privateKnown(id) && mobile._configuredPrivate(id)));
+        (mobile.paired(id) || mobile.canBootstrap(id) ||
+            mobile.canRefreshNearby(id) ||
+            (state.settings.maximum && !mobile.torReady));
     return CallAccess(
       simplex,
       local: local,
       recover: recoverable && simplex != SimplexCallStatus.ready
-          ? () => mobile.repair(id) : null,
+          ? () => fire(mobile.prepareCallRoute(id, tapped: true)) : null,
       hint: !local && rtc.supported && mobile._known(id) &&
           (simplex == SimplexCallStatus.unpaired || simplex == SimplexCallStatus.disabled)
           ? (simplex == SimplexCallStatus.disabled &&

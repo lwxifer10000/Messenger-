@@ -164,7 +164,7 @@ extension AutomaticRoutes on MobileFallback {
     required bool Function() needed,
   }) async {
     if (!needed()) return;
-    if (available(id)) {
+    if (frame['t'] != 'smpRoute' && available(id)) {
       try {
         await _post(id, frame, needed: needed);
         return;

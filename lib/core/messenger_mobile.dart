@@ -29,6 +29,8 @@ class MobileFallback {
   final _accepting = <int>{};
   final _busy = <String>{};
   final _lastProbe = <String, int>{};
+  final _missingRoute = <String>{};
+  static const _repairLane = '@repair';
   final _readyReply = <String, int>{};
   Timer? _timer;
   int _interval = 0;
@@ -1063,6 +1065,7 @@ class MobileFallback {
           .toList();
       String? target, link;
       for (final e in extras.entries) {
+        if (e.key == _repairLane) continue;
         final row = await _core.db.get('kv', '${_key(id)}/${e.value}');
         if (row is Map &&
             row['offer'] is String &&
@@ -2597,6 +2600,8 @@ class MobileFallback {
     }
     _localChecks.removeWhere((k, _) => k.$1 == id);
     _retryReply.remove(_slots[id]);
+    _missingRoute.remove(id);
+    _lastBootstrap.remove(id);
     _slots.remove(id);
     _spares.remove(id);
     _lanes.remove(id);
@@ -2625,6 +2630,7 @@ class MobileFallback {
   // The Android default may change directly from Wi-Fi to cellular without
   // an intermediate offline callback. A stored contact is not a live socket.
   void _network() {
+    _missingRoute.clear();
     _nostrDue = _quietPolls = _extraPages = _idleSweeps = 0;
     if ((!enabled && !_autoConsent) || _closed) return;
     _onion?.networkChanged();
@@ -2995,7 +3001,7 @@ class MobileFallback {
           _loaded.add(id);
           if (row is Map && row['conn'] is int) _slots[id] = row['conn'] as int;
         }
-        _probeContact(id);
+        if (!_slots.containsKey(id)) _probeContact(id);
       }
       if (!current() ||
           !(changed ||
@@ -3025,7 +3031,18 @@ class MobileFallback {
         if (open.isEmpty || !_known(id)) {
           if (_ready.remove(id) != null) _core.state.touch();
           _lanes.remove(id);
+          if (_known(id) && current()) {
+            _missingRoute.add(id);
+            _probeContact(id);
+          }
           continue;
+        }
+        _missingRoute.remove(id);
+        final recovered = _spares[id]?[_repairLane];
+        if (recovered != null && links.containsKey(recovered)) {
+          final lane = links[recovered]!;
+          open.remove(lane);
+          open.insert(0, lane);
         }
         final fresh =
             _ready[id] != open.first.id || _lanes[id]?.length != open.length;
@@ -3236,6 +3253,7 @@ class MobileFallback {
                 if (row['reply'] != null && (row['until'] as int) > now())
                   ...row,
                 'conn': slot,
+                if (row['created'] is int) 'created': row['created'],
                 'cursor': page.cursor,
                 'latest': peer.latest,
               });
@@ -3334,12 +3352,31 @@ class MobileFallback {
   // A restored store-and-forward mailbox is not evidence that the peer
   // is online. Respect its retry deadline until an explicit repair.
   bool _canSignal(String id) =>
-      !_tor && (_core._direct(id) || _core._onlinePeer(id));
+      !_tor && ((!_core.state.settings.nearbyOff && _core._direct(id)) ||
+          _core._onlinePeer(id));
+
+  bool canBootstrap(String id) =>
+      _allowed && !offline && _known(id) && (!_tor || torReady) &&
+      (_canSignal(id) || _joining(id) ||
+          (_privateKnown(id) && _configuredPrivate(id)));
+
+  bool _verifiedForRepair(String id) =>
+      _core.contactOf(id)?.identityVerified == true && _known(id) &&
+      !_core.state.insecureStorage && !_core._suspendTraffic &&
+      (!_tor || torReady);
+
+  Map<String, Object?> _routeRequest(String id) => {
+    't': 'smpRoute',
+    'v': 1,
+    if (_verifiedForRepair(id)) 'recover': true,
+    if (_core.me.id.compareTo(id) < 0) 'ready': true,
+  };
 
   // A freshly authenticated neighbor can arrive between two SMP sweeps.
   // All wakeups share a per-peer deadline, including explicit call recovery.
   void _probeContact(String id) {
     if (!_allowed || offline || !_known(id) || paired(id) ||
+        !_loaded.contains(id) || (_slots.containsKey(id) && !_missingRoute.contains(id)) ||
         _joining(id) || _busy.contains(id) || !_canSignal(id)) {
       return;
     }
@@ -3347,11 +3384,47 @@ class MobileFallback {
     final last = _lastProbe[id];
     if (last != null && time >= last && time - last < 30000) return;
     _lastProbe[id] = time;
-    fire(_control(id, {
-      't': 'smpRoute',
-      'v': 1,
-      if (_core.me.id.compareTo(id) < 0) 'ready': true,
-    }));
+    fire(_control(id, _routeRequest(id)));
+  }
+
+  final _lastBootstrap = <String, int>{};
+
+  bool canRefreshNearby(String id) =>
+      !_tor && !_core.state.settings.nearbyOff && _verifiedForRepair(id) &&
+      _allowed && !offline;
+
+  Future<void> prepareCallRoute(String id, {bool tapped = false}) async {
+    if (!_allowed || !_known(id) || _core._suspendTraffic) return;
+    if (available(id)) return;
+    final time = _retryClock.elapsedMilliseconds;
+    if (!tapped && time - (_lastBootstrap[id] ?? -30000) < 30000) return;
+    _lastBootstrap[id] = time;
+    final epoch = _epoch;
+    final contact = _core.contactOf(id);
+    final identity = contact?.ik;
+    bool valid() => epoch == _epoch && _allowed && _known(id) &&
+        !_core._suspendTraffic && identical(contact, _core.contactOf(id)) &&
+        identity == contact?.ik && !_core.state.lockedCall;
+    if (!valid()) return;
+    if (!paired(id) && canRefreshNearby(id) && !_canSignal(id)) {
+      try {
+        final links = await _core.mesh.getNeighbors().timeout(
+          const Duration(milliseconds: 900),
+        );
+        for (final n in links) {
+          if (!valid() || !canRefreshNearby(id)) return;
+          final node = n['node'];
+          if (node is! String || n['medium'] == 'lora' ||
+              _core.state.neighbors.any((item) => item.node == node)) {
+            continue;
+          }
+          _core.onNeighbor({...n, 'up': true});
+        }
+      } catch (_) {
+        // A missing local snapshot must never disable the online path.
+      }
+    }
+    if (valid() && !available(id)) repair(id);
   }
 
   void repair(String id) {
@@ -3363,13 +3436,9 @@ class MobileFallback {
     _probeContact(id);
     if (!offline && !paired(id) && !_joining(id) && !_canSignal(id) &&
         _privateKnown(id) && _configuredPrivate(id)) {
-      fire(_control(id, {
-        't': 'smpRoute',
-        'v': 1,
-        if (_core.me.id.compareTo(id) < 0) 'ready': true,
-      }));
+      fire(_control(id, _routeRequest(id)));
     }
-    if (failed || offline) {
+    if (failed || offline || (_tor && !torReady)) {
       reconnect();
     } else {
       fire(sync());
@@ -3381,7 +3450,8 @@ class MobileFallback {
     final peer = _core.contactOf(id)!;
     final epoch = _epoch;
     bool current() => epoch == _epoch && _allowed && _known(id) &&
-        identical(peer, _core.contactOf(id)) && !paired(id);
+        identical(peer, _core.contactOf(id)) && (!_tor || torReady) &&
+        (!paired(id) || (msg['recover'] == true && _verifiedForRepair(id)));
     if (!current()) return;
     if (!_tor && _core._direct(id)) {
       final packet = await _core.buildPacket(peer, msg, true);
@@ -3400,12 +3470,67 @@ class MobileFallback {
     if (private()) await _pairFrame(id, msg, needed: private);
   }
 
+  // A verified peer can lose its half of a channel after a restore.
+  // Keep the original cursor and all working lanes. Only the authenticated
+  // Signal control exchange can provision this bounded replacement lane.
+  Future<void> _repairPair(String id, Map msg, SimplexChat engine,
+      bool Function() current) async {
+    bool active() => current() && _verifiedForRepair(id) &&
+        identical(engine, _client) && engine.running;
+    final owner = _core.me.id.compareTo(id) < 0;
+    if (!active()) return;
+    if (!owner && msg['ready'] == true) {
+      if (now() - (_readyReply[id] ?? 0) > 1000) {
+        _readyReply[id] = now();
+        await _control(id, _routeRequest(id));
+      }
+      return;
+    }
+    if (owner && (msg['ready'] == true || msg.containsKey('offer'))) return;
+    final link = msg['offer'];
+    if (!owner && (link is! String || !SimplexChat.validLink(link))) return;
+    final key = _key(id);
+    final old = _spares[id]?[_repairLane];
+    final row = old == null ? null : await _core.db.get('kv', '$key/$old');
+    if (!active()) return;
+    if (row is Map && row['created'] is int) {
+      final age = now() - (row['created'] as int);
+      if (age >= 0 && age < 120000) {
+        if (owner && row['pendingLink'] is String) {
+          await _control(id, {'t': 'smpRoute', 'v': 1,
+            'recover': true, 'offer': row['pendingLink']});
+        }
+        return;
+      }
+    }
+    final pending = owner ? await engine.invite() : null;
+    final slot = pending?.connection ?? await engine.join(link as String);
+    if (!active() || slot == _slots[id] ||
+        (_spares[id]?.containsValue(slot) ?? false)) {
+      return;
+    }
+    await _core.db.put('kv', '$key/$slot', {
+      'conn': slot, 'created': now(), if (pending != null) 'pendingLink': pending.link,
+    });
+    if (!active()) return;
+    final lanes = {...?_spares[id], _repairLane: slot};
+    await _core.db.put('kv', '$key/spares', lanes);
+    if (!active()) return;
+    _spares[id] = lanes;
+    _lastSync = 0;
+    if (pending != null) {
+      await _control(id, {'t': 'smpRoute', 'v': 1,
+        'recover': true, 'offer': pending.link});
+    }
+  }
+
   Future<void> _pair(String id, Map msg) async {
+    final recover = msg['recover'] == true && _verifiedForRepair(id);
     if (!_allowed ||
         offline ||
         !_known(id) ||
         msg['v'] != 1 ||
-        paired(id) ||
+        (paired(id) && !recover) ||
         _joining(id) ||
         !_busy.add(id)) {
       return;
@@ -3413,7 +3538,8 @@ class MobileFallback {
     final peer = _core.contactOf(id);
     final epoch = _epoch;
     bool active() =>
-        _allowed && epoch == _epoch && !paired(id) &&
+        _allowed && epoch == _epoch && (!paired(id) || recover) &&
+        (!_tor || torReady) &&
         identical(peer, _core.contactOf(id)) && _known(id);
     try {
       if (_client?.running != true) await sync();
@@ -3421,6 +3547,15 @@ class MobileFallback {
       if (engine == null || !engine.running || !active()) return;
       final saved = await _core.db.get('kv', _key(id));
       if (!active()) return;
+      if (recover && saved is Map && saved['conn'] is int &&
+          (saved['offer'] == null ||
+              (saved['created'] is int && now() - (saved['created'] as int) > 120000)) &&
+          (saved['replyPending'] != true ||
+              (saved['until'] is int && (saved['until'] as int) <= now())) &&
+          _loaded.contains(id) && _slots[id] == saved['conn']) {
+        await _repairPair(id, msg, engine, active);
+        return;
+      }
       if (_core.me.id.compareTo(id) < 0) {
         if (msg.containsKey('offer') || msg['ready'] == true) return;
         String link;
@@ -3433,12 +3568,14 @@ class MobileFallback {
           link = pending.link;
           await _core.db.put('kv', _key(id), {
             'conn': pending.connection,
+            'created': now(),
             'offer': link,
           });
           _slots[id] = pending.connection;
         }
         if (active()) {
-          await _control(id, {'t': 'smpRoute', 'v': 1, 'offer': link});
+          await _control(id, {'t': 'smpRoute', 'v': 1, 'offer': link,
+            if (recover) 'recover': true});
         }
       } else {
         if (saved == null && msg['ready'] == true) {
@@ -3446,7 +3583,7 @@ class MobileFallback {
           // peer's own readiness announcement even if our probe was recent.
           if (now() - (_readyReply[id] ?? 0) > 1000) {
             _readyReply[id] = _lastProbe[id] = now();
-            fire(_control(id, {'t': 'smpRoute', 'v': 1}));
+            fire(_control(id, _routeRequest(id)));
           }
           return;
         }

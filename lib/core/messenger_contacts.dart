@@ -605,7 +605,12 @@ mixin _Contacts on _Base {
     String via = 'link',
   ]) async {
     final remote = parseRemoteInvite(text);
-    if (remote != null) return mobile._joinInvite(remote);
+    if (remote != null) {
+      final existing = contactOf(remote.id);
+      final recover = existing?.identityVerified == true &&
+          existing?.ik == b64(remote.ik) && mobile._missingRoute.contains(remote.id);
+      return mobile._joinInvite(remote, repair: recover);
+    }
     final v = parseLink(text);
     if (v.id == me.id) throw RipploError('self');
     return addCard(v.card, via, v.token);

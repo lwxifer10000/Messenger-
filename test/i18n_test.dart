@@ -389,6 +389,7 @@ void main() {
       'chatLiveWait',
       'chatLiveWaiting',
       'chatLiveUnconfirmed',
+      'rtcPairNow',
       'rtcRepair',
       'rtcEnableDirect',
       'rtcLocked',

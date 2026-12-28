@@ -859,6 +859,13 @@ class ChatViewState extends State<ChatView> {
     _toBottom();
     if (widget.live) {
       widget.lock?.addListener(_lockChanged);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _onTop && !isGroup && widget.lock?.locked != true &&
+            !st.lockedCall && contact?.identityVerified == true &&
+            _callCore.dbOrNull != null && _callCore.mobile.supported) {
+          fire(_callCore.mobile.prepareCallRoute(id));
+        }
+      });
       ui.addListener(_refreshVisibility);
       _lifecycle = AppLifecycleListener(
         onResume: _refreshVisibility,
@@ -1338,7 +1345,7 @@ class ChatViewState extends State<ChatView> {
     final core = _callCore;
     final attempt = Object();
     try {
-      if (canShowCallRoutes && _neighborHit() == null) {
+      if (canShowCallRoutes && (_neighborHit() == null || st.settings.relayOnly)) {
         var access = core.callAccess(peer);
         final recover = access?.recover;
         if (access?.ready != true && recover != null) {
@@ -1352,7 +1359,8 @@ class ChatViewState extends State<ChatView> {
               contact?.conflict == false && tool == null;
           setState(() => _dialAttempt = attempt);
           recover();
-          for (var i = 0; i < 40; i++) {
+          final limit = access?.simplex == SimplexCallStatus.unpaired ? 100 : 40;
+          for (var i = 0; i < limit; i++) {
             await Future<void>.delayed(const Duration(milliseconds: 150));
             if (!current()) return;
             access = core.callAccess(peer);
@@ -1361,6 +1369,10 @@ class ChatViewState extends State<ChatView> {
           if (!current()) return;
         }
         if (access?.ready != true) {
+          if (access?.hint == 'rtcInvite' && widget.live && mounted) {
+            await showRtcSettings(context, core.rtc, peer);
+            return;
+          }
           if (access?.hint != null) {
             toast(t(access!.hint!));
             return;

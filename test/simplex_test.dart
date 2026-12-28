@@ -190,6 +190,20 @@ class Mailbox implements SimplexChat {
 
 // Two independent authenticated conversations. The first can lose the
 // return path even when its uploads appear successful to the relay.
+class _PartiallyRestored extends Mailbox {
+  @override
+  Future<List<SxContact>> contacts() async => [
+    (id: 77, connection: 77, latest: 0, name: '', unread: 0),
+    ...await super.contacts(),
+  ];
+
+  @override
+  Future<({int cursor, List<String> frames})> packets(int id, int after) async {
+    if (id == 77) return (cursor: after, frames: <String>[]);
+    return super.packets(id, after);
+  }
+}
+
 class DualMailbox extends Mailbox {
   final spare = <String>[];
   @override
@@ -702,6 +716,43 @@ void main() {
       await remotePair(a, b);
     },
   );
+  for (final asymmetric in [false, true]) {
+    test('196 verified peers rebuild missing SMP routes asymmetric=$asymmetric', () async {
+      final x = asymmetric ? _PartiallyRestored() : Mailbox();
+      final y = Mailbox();
+      x.other = y;
+      y.other = x;
+      final a = await phone('Ada', x, legacy: false);
+      final b = await phone('Ana', y, legacy: false);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      for (final (u, other) in [(a, b), (b, a)]) {
+        await u.core.setVerified(other.id, 'manual');
+        await u.core.db.put('kv', 'smpFallback/${u.id}/${other.id}', {
+          'conn': 77, 'cursor': 42, 'latest': 0,
+        });
+        await u.core.mobile.enable(localPolicy);
+      }
+      expect(b.core.mobile.available(a.id), false);
+      connect(a.mesh, b.mesh);
+      await waitFor(() => x.linked && y.linked &&
+          a.core.mobile.available(b.id) && b.core.mobile.available(a.id) &&
+          a.core.mobile.routeCount(b.id) == (asymmetric ? 2 : 1), 20000);
+      for (final (u, other) in [(a, b), (b, a)]) {
+        final row = await u.core.db.get('kv', 'smpFallback/${u.id}/${other.id}') as Map;
+        expect(row['conn'], 77);
+        expect(row['cursor'], 42);
+        expect(u.state.contact(other.id)!.identityVerified, true);
+        u.mesh.offline = true;
+        u.mesh.emit('neighbor', {'node': other.mesh.node, 'up': false});
+      }
+      await waitFor(() => a.state.neighbors.isEmpty && b.state.neighbors.isEmpty);
+      final sent = await a.core.sendText(b.id, 'recovered 196');
+      await waitFor(() => sent.status == 'delivered', 10000);
+      expect(b.state.msgs(a.id)!.where((m) => m.text == 'recovered 196'), hasLength(1));
+    }, timeout: const Timeout(Duration(seconds: 45)));
+  }
+
   test('195 sharing an ordinary invitation pairs both phones without LAN', () async {
     final x = Mailbox(), y = Mailbox();
     x.other = y;
