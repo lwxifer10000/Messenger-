@@ -157,6 +157,12 @@ extension _Internet on _Base {
           accepted = true;
           return;
         }
+        if (decoded['t'] == 'smpRoute' && mobile._known(id) &&
+            mobile._configuredPrivate(id) && enabled()) {
+          fire(mobile._pair(id, decoded));
+          accepted = true;
+          return;
+        }
         if (decoded['t'] == 'autoRoutes1') {
           mobile._receiveAuto(id, decoded);
           accepted = true;
@@ -279,8 +285,23 @@ extension _Internet on _Base {
         }
         return;
       }
-      if (body['t'] == 'readV1') {
-        await _acceptReads(id, body['ids']);
+      if (body['t'] == 'readV1' || body['t'] == 'readAckV1') {
+        final rev = session.readRevision;
+        bool current() => enabled() && _readsAllowed(id) &&
+            !_suspendTraffic && rev == session.readRevision &&
+            (!state.settings.maximum || (lane != null && mobile.torReady));
+        final ids = body['ids'];
+        if (current() && body['t'] == 'readAckV1') {
+          await _ackReads(id, ids);
+        } else if (current()) {
+          await _acceptReads(id, ids);
+          if (body['ack'] == true && lane != null && ids is List &&
+              ids.isNotEmpty && ids.length <= _Reads._batch &&
+              ids.every(_msgWireId) && current()) {
+            fire(mobile._post(id, {'t': 'readAckV1', 'ids': ids},
+                lane: lane, needed: current));
+          }
+        }
         accepted = true;
         return;
       }

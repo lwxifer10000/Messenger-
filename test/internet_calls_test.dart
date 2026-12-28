@@ -488,10 +488,18 @@ void main() {
       await waitFor(() => voiceB.played.contains(7));
       a.core.calls.video!.toggle();
       await waitFor(() => b.core.calls.video!.remote.value != null);
+      for (final u in [a, b]) {
+        expect(u.state.settings.readReceipts, isFalse);
+        await u.core.saveSettings({'torReadReceipts': true});
+      }
       final msg = await a.core.sendText(b.id, 'Tor only while talking');
       await waitFor(() => msg.status == 'delivered', 10000);
       expect(msg['deliveredViaTor'], true);
       expect(msg['deliveryRoute'], isNot('p2p'));
+      expect(msg['readByPeer'], isNot(true));
+      b.core.markRead(a.id, visibleIds: {'${a.id}.${msg.id}'});
+      await waitFor(() => msg['readByPeer'] == true, 10000);
+      await waitFor(() => b.core.chatOf(a.id)!['pendingReads'] == null, 10000);
       expect(x.port(), 9150);
       expect(y.port(), 9150);
       a.core.hangUp();
@@ -559,6 +567,22 @@ void main() {
             a.core.rtc.available(b.id) &&
             b.core.rtc.available(a.id),
       );
+    });
+
+    test('194 re-enable calls without overriding relay lock or starting ICE', () async {
+      final rtc = a.core.rtc;
+      await rtc.configure(b.id, null);
+      expect(rtc.options(b.id), isNull);
+      await a.core.saveSettings({'relayOnly': true});
+      await expectLater(rtc.enableDirect(b.id), throwsStateError);
+      expect(rtc.options(b.id), isNull);
+      await a.core.saveSettings({'relayOnly': false});
+      await rtc.enableDirect(b.id);
+      expect(rtc.options(b.id)?.direct, true);
+      expect(left.started, false);
+      expect(a.state.settings.readReceipts, true);
+      await a.core.saveSettings({'readReceipts': false});
+      expect(a.state.settings.readReceipts, false);
     });
 
     test('live position over authenticated SMP leaves no chat rows', () async {

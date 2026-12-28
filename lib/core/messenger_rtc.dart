@@ -238,6 +238,57 @@ class SimplexCalls {
         options(peer) != null;
   }
 
+  bool canEnable(String id) =>
+      supported && !_core.state.insecureStorage && _core.mobile._known(id) &&
+      _core.state.settings['relayOnly'] != true && _options[id] == null &&
+      !_core._suspendTraffic && !_core._delivery.closed && !owns(id);
+
+  String connectionHint(String id) {
+    final mobile = _core.mobile;
+    if (!mobile._known(id)) return 'smpGuide';
+    if (_core.state.settings['relayOnly'] == true && options(id) == null) {
+      return 'rtcLocked';
+    }
+    if (mobile.offline || _core.internet.radioOnly) return 'rtcOffline';
+    if (_core.state.settings.maximum && !mobile.torReady) return 'torHint';
+    if (!mobile.paired(id)) {
+      return mobile._canSignal(id) || mobile._joining(id)
+          ? 'rtcPairing' : 'rtcInvite';
+    }
+    return mobile.available(id) ? 'mobileReady' : 'mobileReconnect';
+  }
+
+  void repair(String id) => _core.mobile.repair(id);
+
+  bool needsPairing(String id) =>
+      _core.mobile._known(id) && !_core.mobile.paired(id);
+
+  Future<String> invitation(String id) {
+    if (!needsPairing(id)) throw RipploError('invite_network');
+    return _core.mobile._createInvite(target: id);
+  }
+
+  Future<void> acceptInvitation(String id, String text) async {
+    if (!needsPairing(id) || text.length > 16384) throw RipploError('bad_link');
+    final invite = parseRemoteInvite(text.trim());
+    if (invite == null || invite.id != id ||
+        b64(invite.ik) != _core.contactOf(id)?.ik) {
+      throw RipploError('bad_link');
+    }
+    await _core.mobile._joinInvite(invite, repair: true);
+  }
+
+  Future<void> enableDirect(String id) async {
+    if (!canEnable(id)) throw StateError('unavailable');
+    final peer = _core.contactOf(id);
+    await _core.db.del('kv', '$_root/$id');
+    if (!canEnable(id) || !identical(peer, _core.contactOf(id))) return;
+    _options.remove(id);
+    _checks.remove(id);
+    _core.state.touch();
+    repair(id);
+  }
+
   Future<void> configure(String peer, RtcOptions? value) async {
     _checks.remove(peer);
     if (value == null) {

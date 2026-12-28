@@ -158,7 +158,9 @@ class _ContactInternetState extends State<ContactInternet> {
           REntry(
             LucideIcons.phone,
             t('rtcTitle'),
-            subtitle: !widget.rtcEnabled
+            subtitle: !widget.smpPaired
+                ? RHint(t('rtcRepair'))
+                : !widget.rtcEnabled
                 ? RHint(t('rtcOff'))
                 : widget.relayOnly
                 ? RHint(t('rtcTurn'), color: c.ok)

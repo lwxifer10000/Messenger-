@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart' show Clipboard;
+import 'package:share_plus/share_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../simplex/rtc.dart';
@@ -21,6 +23,8 @@ Future<void> showRtcSettings(
       transitionDuration: Duration.zero,
       pageBuilder: (context, _, _) => RtcSettings(
         options: rtc.options(id),
+        rtc: rtc,
+        peer: id,
         networkRevision: () => rtc.networkRevision,
         remember: (revision) => rtc.rememberRelay(id, revision),
       ),
@@ -34,10 +38,14 @@ class RtcSettings extends StatefulWidget {
   const RtcSettings({
     super.key,
     required this.options,
+    this.rtc,
+    this.peer,
     this.networkRevision,
     this.remember,
   });
   final RtcOptions? options;
+  final SimplexCalls? rtc;
+  final String? peer;
   final int Function()? networkRevision;
   final ValueChanged<int>? remember;
   @override
@@ -47,6 +55,71 @@ class RtcSettings extends StatefulWidget {
 class _RtcSettingsState extends State<RtcSettings> {
   bool busy = false;
   bool? verified;
+  String? notice;
+
+  Future<void> run(Future<void> Function() task, String done) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await task();
+      notice = done;
+    } catch (_) {
+      notice = 'inviteFailed';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  List<Widget> recovery(SimplexCalls rtc, String id) {
+    final config = rtc.options(id);
+    return [
+      RSheetText(t(rtc.connectionHint(id))),
+      if (config == null && rtc.canEnable(id)) ...[
+        RSheetText(t('directCallExplain')),
+        RBtn(
+          block: true,
+          text: t('rtcEnableDirect'),
+          onTap: busy ? null : () => run(() => rtc.enableDirect(id), 'directCallShort'),
+        ),
+      ],
+      if (!rtc.available(id))
+        RBtn(
+          block: true,
+          text: t('rtcRepair'),
+          onTap: busy ? null : () {
+            rtc.repair(id);
+            setState(() => notice = rtc.connectionHint(id));
+          },
+        ),
+      if (rtc.needsPairing(id)) ...[
+        RSheetText(t('rtcPrivateHelp')),
+        RBtn(
+          block: true,
+          text: t('rtcShare'),
+          onTap: busy ? null : () => run(() async {
+            final link = await rtc.invitation(id);
+            if (!mounted) return;
+            final result = await SharePlus.instance.share(ShareParams(text: link));
+            if (result.status == ShareResultStatus.unavailable) {
+              throw StateError('share');
+            }
+          }, 'rtcPairing'),
+        ),
+        RBtn(
+          block: true,
+          text: t('rtcPaste'),
+          onTap: busy ? null : () => run(() async {
+            final data = await Clipboard.getData(Clipboard.kTextPlain);
+            if (!mounted) return;
+            await rtc.acceptInvitation(id, data?.text ?? '');
+          }, 'rtcPairing'),
+        ),
+      ],
+      if (notice != null && notice != rtc.connectionHint(id))
+        RSheetText(t(notice!)),
+    ];
+  }
+
   Future<void> check() async {
     final config = widget.options;
     if (busy || config == null) return;
@@ -73,13 +146,15 @@ class _RtcSettingsState extends State<RtcSettings> {
       RSheetTitle(t('rtcTitle')),
       RSheetText(
         t(
-          widget.options == null
+          (widget.rtc == null ? widget.options : widget.rtc!.options(widget.peer!)) == null
               ? 'rtcOff'
-              : widget.options!.direct
+              : (widget.rtc?.options(widget.peer!) ?? widget.options)!.direct
               ? 'directCallShort'
               : 'rtcEnabled',
         ),
       ),
+      if (widget.rtc != null && widget.peer != null)
+        ...recovery(widget.rtc!, widget.peer!),
       if (widget.options?.direct == true)
         RSheetText(t('directCallExplain'))
       else if (widget.options != null)

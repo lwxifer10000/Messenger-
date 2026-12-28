@@ -61,6 +61,7 @@ class _DeliveryQueue {
   final upgradeAttempts = <(String, String), int>{};
   final readTimers = <String, Timer>{};
   final reading = <String>{};
+  final readAttempts = <(String, String), int>{};
   int readRevision = 0;
   final wake = <String>{};
   final timers = <String, Timer>{};

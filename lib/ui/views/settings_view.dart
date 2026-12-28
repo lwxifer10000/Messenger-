@@ -1763,6 +1763,11 @@ class _SettingsViewState extends State<SettingsView> {
   );
 
   Future<void> _saveOption(String key, bool on) async {
+    if (key == 'readReceipts' && _state.settings.maximum) {
+      if (on && !await confirmPrivacy(context, 'torReadWarning')) return;
+      if (!mounted || !_state.settings.maximum) return;
+      key = 'torReadReceipts';
+    }
     if (_state.settings.maximum &&
         const {
           'privateAlerts',
@@ -2594,7 +2599,7 @@ class _SettingsViewState extends State<SettingsView> {
       ],
       SectionHead(t('setCommunication')),
       RCard(children: [
-        _toggle(t('readReceipts'), t('readReceiptsHint'), s.settings.readReceipts,
+        _toggle(t('readReceipts'), t(s.settings.maximum ? 'torReadWarning' : 'readReceiptsHint'), s.settings.readReceipts,
           (on) => _saveOption('readReceipts', on), leading: const RIconFrame(LucideIcons.checkCheck)),
         _privacyOption(s, 'relayOnly', LucideIcons.phone, s.settings.relayOnly),
         _menuItem(_Panel.files, _tr('Galerie și descărcări', 'Gallery and downloads')),

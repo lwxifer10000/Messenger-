@@ -2975,9 +2975,9 @@ class MobileFallback {
         }
         // Only one endpoint asks for a channel. Neither endpoint has to
         // display, paste or scan a SimpleX invitation.
-        if (!_slots.containsKey(id) &&
+        if (!paired(id) &&
             !_joining(id) &&
-            _core._direct(id) &&
+            _canSignal(id) &&
             (!_lastProbe.containsKey(id) || time - _lastProbe[id]! >= 30000)) {
           _lastProbe[id] = time;
           fire(
@@ -3026,6 +3026,9 @@ class MobileFallback {
         if (!current()) return;
         if (fresh || sweep) fire(_reserve(id, open.first.id));
         if (fresh) _flushReceipts();
+        if ((fresh || changed || sweep) && available(id)) {
+          _core._wakeReads(id);
+        }
         if ((fresh || sweep) &&
             _core.unsends.any((u) => (u['to'] as List).contains(id))) {
           fire(_core.flushUnsends());
@@ -3320,16 +3323,44 @@ class MobileFallback {
     }
   }
 
+  bool _canSignal(String id) =>
+      (!_tor && (_core._direct(id) || _core._peer(id) != null ||
+          _core._relayFor(id) != null)) ||
+      (_privateKnown(id) && _configuredPrivate(id));
+
+  void repair(String id) {
+    if (!_allowed || !_known(id)) return;
+    _lastProbe.remove(id);
+    _readyReply.remove(id);
+    _lastSync = _lastProbeScan = 0;
+    _core._wakeReads(id);
+    if (failed || offline) {
+      reconnect();
+    } else {
+      fire(sync());
+    }
+  }
+
   Future<void> _control(String id, Map<String, Object?> msg) async {
     if (!_allowed || offline || !_known(id)) return;
     final peer = _core.contactOf(id)!;
-    final packet = await _core.buildPacket(peer, msg, true);
-    if (!_allowed || !_known(id) || !identical(peer, _core.contactOf(id))) {
-      return;
-    }
-    if (_core._direct(id)) {
+    final epoch = _epoch;
+    bool current() => epoch == _epoch && _allowed && _known(id) &&
+        identical(peer, _core.contactOf(id)) && !paired(id);
+    if (!current()) return;
+    if (!_tor && _core._direct(id)) {
+      final packet = await _core.buildPacket(peer, msg, true);
+      if (!current() || _tor) return;
       if ((await _core.transmit(packet, null, 'local')).ok) return;
     }
+    if (!_tor && current()) {
+      if (await _core._peerSend(peer, msg, current)) return;
+      final relay = _core._relayFor(id);
+      if (relay != null &&
+          await _core._peerSend(peer, msg, current, selected: relay)) return;
+    }
+    bool private() => current() && _privateKnown(id) && _configuredPrivate(id);
+    if (private()) await _pairFrame(id, msg, needed: private);
   }
 
   Future<void> _pair(String id, Map msg) async {
@@ -3337,6 +3368,7 @@ class MobileFallback {
         offline ||
         !_known(id) ||
         msg['v'] != 1 ||
+        paired(id) ||
         _joining(id) ||
         !_busy.add(id)) {
       return;

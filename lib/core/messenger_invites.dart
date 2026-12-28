@@ -79,7 +79,8 @@ extension _RemotePairing on MobileFallback {
     return engine;
   }
 
-  Future<String> _createInvite() async {
+  Future<String> _createInvite({String? target}) async {
+    final identity = target == null ? null : _core.contactOf(target)?.ik;
     final engine = await _inviteEngine();
     final pending = await engine.invite();
     final url = encodeRemoteInvite(
@@ -89,6 +90,7 @@ extension _RemotePairing on MobileFallback {
     );
     final offer = parseRemoteInvite(url)!;
     await _recordInvite(pending.connection, {
+      if (target != null) ...{'target': target, 'expectedKey': identity},
       'ticket': offer.ticket,
       'singleUse': offer.singleUse,
       'expires': offer.expires,
@@ -146,7 +148,7 @@ extension _RemotePairing on MobileFallback {
     }
   }
 
-  Future<Contact> _joinInvite(RemoteInvite offer) async {
+  Future<Contact> _joinInvite(RemoteInvite offer, {bool repair = false}) async {
     final id = offer.id;
     if (id == _core.me.id) throw RipploError('self');
     if (!_busy.add(id)) throw RipploError('invite_network');
@@ -161,7 +163,9 @@ extension _RemotePairing on MobileFallback {
         return existing;
       }
       final row = await _core.db.get('kv', _key(id));
-      if (row != null || _joining(id)) throw RipploError('invite_used');
+      if ((row != null && !repair) || _joining(id)) {
+        throw RipploError('invite_used');
+      }
       final engine = await _inviteEngine();
       final singleUse = offer.singleUse && _preKeys != null;
       final frame = await _proof(
@@ -182,6 +186,7 @@ extension _RemotePairing on MobileFallback {
         'ticket': offer.ticket,
         'expires': offer.expires,
         'peer': id,
+        if (repair) 'repair': true,
         'ik': b64(offer.ik),
         'frame': frame,
         'singleUse': singleUse,
@@ -269,6 +274,9 @@ extension _RemotePairing on MobileFallback {
                 (row['ik'] != b64(card.ik) || row['peer'] != card.id)) {
               continue;
             }
+            if (row['target'] != null &&
+                (row['target'] != card.id || row['expectedKey'] != b64(card.ik) ||
+                    !_known(card.id))) continue;
             if (!_eligible(card.id, card.ik)) continue;
             final expected = await _mac(
               type,
@@ -351,7 +359,10 @@ extension _RemotePairing on MobileFallback {
     final key = _key(id);
     final prior = await _core.db.get('kv', key);
     if (!active() || !_eligible(id, card.ik)) return;
-    if (prior != null && (prior is! Map || prior['conn'] != conn)) {
+    final replacing = (row['target'] == id || row['repair'] == true) &&
+        _known(id) && !paired(id) && prior is Map &&
+        prior['conn'] is int && prior['replyPending'] != true;
+    if (!replacing && prior != null && (prior is! Map || prior['conn'] != conn)) {
       await _discardInvite(conn);
       return;
     }
@@ -385,7 +396,7 @@ extension _RemotePairing on MobileFallback {
     } else {
       await _core.learnCard(card, 'link');
     }
-    if (!active() || !_known(id)) return;
+    if (!active() || !_known(id) || (replacing && paired(id))) return;
     await _core.db.put('kv', key, {
       'conn': conn,
       if (reply != null) ...{

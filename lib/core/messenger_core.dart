@@ -2833,6 +2833,11 @@ abstract class _Base {
   Future<void> createProfile(String name) async {
     final clean = cleanName(name);
     if (clean.isEmpty) throw RipploError('bad_name');
+    if (mobile.supported && state.needsOnboarding && !state.settings.maximum &&
+        !state.settings.containsKey('readReceipts') &&
+        await db.get('kv', 'profile') == null) {
+      await saveSettings({'readReceipts': true});
+    }
     await db.put('kv', 'profile', {'name': clean});
     loadMe(clean);
     state.needsOnboarding = false;
@@ -3305,6 +3310,9 @@ abstract class _Base {
     final previous = prefs['securityProfile'];
     try {
       mobile._intent++;
+      if (wasMaximum && profile != SecurityProfile.maximum) {
+        await saveSettings({'torReadReceipts': false});
+      }
       if (wasMaximum) await _pinTorOutbox();
       if (wasMaximum || !tor) await mobile._pauseForPrivacy();
       // Do not reopen an online path before the less restrictive choice is durable.
@@ -3394,6 +3402,10 @@ abstract class _Base {
   }
 
   Future<void> saveSettings(Map<String, Object?> patch) async {
+    if (patch['torReadReceipts'] == true &&
+        (!state.settings.maximum || _suspendTraffic || torGateway == null)) {
+      throw RipploError('privacyBusy');
+    }
     if (state.settings.maximum) {
       for (final key in [
         'hidden',
@@ -3441,6 +3453,7 @@ abstract class _Base {
       'autoAttachments',
       'autoVideoPreview',
       'readReceipts',
+      'torReadReceipts',
       'appLock',
       'hidden',
       'dev',
@@ -3450,8 +3463,9 @@ abstract class _Base {
     if (mobile.supported && patch['autoUpdate'] is bool) {
       state.settings['githubUpdateOptIn'] = patch['autoUpdate'];
     }
-    if (patch['readReceipts'] == false) {
+    if (patch['readReceipts'] == false || patch['torReadReceipts'] == false) {
       _delivery.readRevision++;
+      _delivery.readAttempts.clear();
       documents.current?.askRead = false;
       for (final timer in _delivery.readTimers.values) {
         timer.cancel();

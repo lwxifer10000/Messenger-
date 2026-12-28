@@ -176,7 +176,7 @@ mixin _Contacts on _Base {
       return;
     }
     if (m?['t'] == 'readV1') {
-      if (!fromLora && contactOf(f)?.ik == b64(r.ik)) {
+      if (!fromLora && !state.settings.maximum && contactOf(f)?.ik == b64(r.ik)) {
         await _acceptReads(f, m!['ids']);
       }
       return;
@@ -209,7 +209,10 @@ mixin _Contacts on _Base {
     }
     if (m?['t'] == 'smpRoute') {
       final peer = contactOf(f);
-      if (mobile.enabled && peer?.ik == b64(r.ik)) fire(mobile._pair(f, m!));
+      if (!fromLora && !state.settings.maximum && mobile.enabled &&
+          peer?.ik == b64(r.ik)) {
+        fire(mobile._pair(f, m!));
+      }
       return;
     }
     if (m?['t'] == 'fileOffer' || m?['t'] == 'fileStop') {

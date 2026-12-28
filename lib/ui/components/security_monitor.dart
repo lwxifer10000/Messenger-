@@ -139,6 +139,8 @@ class _Monitor extends StatelessWidget {
     final known = flags.where((v) => v & 32 != 0).length;
     final online = core.dbOrNull != null && state.ready;
     final smp = online && !incomplete && core.mobile.supported;
+    final selected = smp ? ids.where(core.mobile.selected).length : 0;
+    final paired = smp ? ids.where(core.mobile.paired).length : 0;
     final viaSmp = smp ? ids.where(core.mobile.available).length : 0;
     final viaMqtt = online && !incomplete
         ? ids.where(core.relayConnected).length
@@ -289,7 +291,8 @@ class _Monitor extends StatelessWidget {
                 LucideIcons.shieldCheck,
                 viaMqtt > 0 ? 'MQTT' : 'SimpleX SMP',
                 count(viaMqtt > 0 ? viaMqtt : viaSmp),
-                t(viaMqtt > 0 ? 'encryptedRelay' : 'smpGuide'),
+                viaMqtt > 0 ? t('encryptedRelay') : group ? t('smpGuide')
+                    : t(core.rtc.connectionHint(id)),
                 viaSmp + viaMqtt > 0 ? info : c.text2,
               ),
             if (tor)
@@ -359,6 +362,17 @@ class _Monitor extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         if (online) ...[
+          if (smp && !group && selected > 0 && viaSmp == 0) ...[
+            RHint(t(core.rtc.connectionHint(id))),
+            RBtn(
+              text: t('rtcRepair'),
+              block: true,
+              onTap: () {
+                core.mobile.repair(id);
+                toast(t(core.rtc.connectionHint(id)));
+              },
+            ),
+          ],
           RSection(t('diagTitle')),
           RHint(t('diagPrivacy')),
           RBtn(
@@ -368,7 +382,7 @@ class _Monitor extends StatelessWidget {
             onTap: () async {
               try {
                 await copySensitive(
-                  'SMP $viaSmp · MQTT $viaMqtt · Wi-Fi $wifi · Bluetooth $bluetooth · LoRa $radio · ${t("peerWaiting")} $queued',
+                  'SMP $viaSmp · selected $selected · paired $paired · Tor ${smp && core.mobile.torReady} · reads ${prefs.readReceipts} · MQTT $viaMqtt · Wi-Fi $wifi · Bluetooth $bluetooth · LoRa $radio · ${t("peerWaiting")} $queued',
                 );
                 if (context.mounted) toast(t('diagCopied'));
               } catch (_) {

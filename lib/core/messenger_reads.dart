@@ -89,6 +89,19 @@ extension _Reads on _Base {
     });
   }
 
+  Future<void> _ackReads(String peer, Object? ids) async {
+    final chat = chatOf(peer);
+    if (chat == null || !_readsAllowed(peer) || ids is! List ||
+        ids.length > _batch || !ids.every(_msgWireId)) return;
+    final left = _ids(chat, 'pendingReads');
+    final before = left.length;
+    left.removeWhere((id) =>
+        ids.contains(id) && _delivery.readAttempts.remove((peer, id)) != null);
+    if (before == left.length) return;
+    chat.put('pendingReads', left.isEmpty ? null : left);
+    await persistChat(chat);
+  }
+
   Future<void> _sendReads(String peer) async {
     final session = _delivery;
     final chat = chatOf(peer);
@@ -99,40 +112,58 @@ extension _Reads on _Base {
         !session.reading.add(peer)) {
       return;
     }
+    final tor = state.settings.maximum;
     final rev = session.readRevision;
     bool active() =>
         !session.closed &&
         rev == session.readRevision &&
+        !_suspendTraffic &&
+        tor == state.settings.maximum &&
+        (!tor || mobile.torReady) &&
         identical(chatOf(peer), chat) &&
         identical(contactOf(peer), c) &&
         _readsAllowed(peer) &&
         !internet.radioOnly;
     try {
       while (active()) {
-        final ids = _ids(chat, 'pendingReads').take(_batch).toList();
+        final pending = _ids(chat, 'pendingReads');
+        final time = now();
+        final attempts = session.readAttempts;
+        attempts.removeWhere((key, _) => key.$1 == peer && !pending.contains(key.$2));
+        final ids = pending.where((id) => (attempts[(peer, id)] ?? 0) <= time)
+            .take(_batch).toList();
         if (ids.isEmpty) return;
         bool current() =>
             active() && _ids(chat, 'pendingReads').toSet().containsAll(ids);
         final body = <String, Object?>{'t': 'readV1', 'ids': ids};
-        var sent = await _peerSend(c, body, current);
+        var sent = !tor && await _peerSend(c, body, current);
         // A peer reachable over BLE can have no Internet at all. Use the
         // authenticated direct path before queueing a read on its SMP inbox.
         final link = _localLink(peer);
-        if (!sent && link != null && current()) {
+        if (!tor && !sent && link != null && current()) {
           final pkt = await buildPacket(c, body, true);
           if (current() && _localLink(peer)?.node == link.node) {
             sent = (await transmit(pkt, 5000, link.node)).ok;
           }
         }
         final relay = _relayFor(peer);
-        if (!sent && current() && relay != null) {
+        if (!tor && !sent && current() && relay != null) {
           sent = await _peerSend(c, body, current, selected: relay);
         }
+        var waitForAck = false;
         if (!sent && current() && mobile.available(peer)) {
+          // A successful submission is not proof of receipt. Keep one
+          // bounded replay for an interrupted SMP session or an older peer.
+          waitForAck = ids.every((id) => !attempts.containsKey((peer, id)));
+          if (waitForAck) {
+            for (final id in ids) {
+              attempts[(peer, id)] = time + 15000;
+            }
+          }
           try {
             await mobile._post(
               peer,
-              body,
+              {...body, if (waitForAck) 'ack': true},
               needed: current,
               submitted: (_, _) => sent = true,
             );
@@ -141,6 +172,10 @@ extension _Reads on _Base {
           }
         }
         if (!sent || !current()) return;
+        if (waitForAck) continue;
+        for (final id in ids) {
+          attempts.remove((peer, id));
+        }
         final left = _ids(chat, 'pendingReads')..removeWhere(ids.contains);
         chat.put('pendingReads', left.isEmpty ? null : left);
         await persistChat(chat);
@@ -199,7 +234,13 @@ extension _Reads on _Base {
       if (!current()) return;
       final open = live();
       if (open != null && !open.unsent && !identical(open, msg)) {
-        open['readByPeer'] = true;
+        open.addAll({
+          'readByPeer': true,
+          'status': 'delivered',
+          'undelivered': <String>[],
+          'delivered': 1,
+        });
+        state.touch();
       }
     }
   }
