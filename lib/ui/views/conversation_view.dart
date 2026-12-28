@@ -44,8 +44,6 @@ import '../components/contact_internet.dart' show routeName;
 import '../components/chat_document.dart';
 import '../components/chat_links.dart';
 import '../../services/chat_links.dart';
-import '../components/call_routes.dart';
-import '../components/rtc_settings.dart';
 import '../components/chat_video.dart';
 import '../components/chat_media_viewer.dart';
 import '../components/chat_tools.dart';
@@ -344,9 +342,7 @@ class ChatViewState extends State<ChatView> {
   }
 
   String? tool;
-  String? callReason;
-  bool videoRoute = false;
-  String? lastCallOffer;
+  bool _dialVideo = false;
   bool get canShowCallRoutes =>
       (Platform.isAndroid || widget.callCore != null) &&
       !isGroup &&
@@ -354,21 +350,6 @@ class ChatViewState extends State<ChatView> {
       contact?.request == null;
 
   Core get _callCore => widget.callCore ?? api.core;
-
-  bool offerCallRoutes(String reason, {bool video = false}) {
-    if (!mounted ||
-        !canShowCallRoutes ||
-        contact?.conflict == true ||
-        tool != null ||
-        viewer != null ||
-        tiny != null) {
-      return false;
-    }
-    callReason = reason;
-    videoRoute = video;
-    showTool('callRoutes');
-    return true;
-  }
 
   String query = '';
   Timer? _draftSave;
@@ -701,9 +682,6 @@ class ChatViewState extends State<ChatView> {
       choosingAttachment = false;
       tool = value;
       _scanTool();
-      if (value != 'callRoutes') {
-        callReason = null;
-      }
     });
   }
 
@@ -1101,22 +1079,6 @@ class ChatViewState extends State<ChatView> {
     if (_voice?.unsent == true) {
       fire(stopAudio());
     }
-    final info = st.call;
-    if (canShowCallRoutes &&
-        info != null &&
-        info.peer == id &&
-        info.dir == 'out' &&
-        info.status == 'ended' &&
-        info.id != null &&
-        info.id != lastCallOffer &&
-        (info.reason == 'lost' || info.reason == 'unreachable')) {
-      lastCallOffer = info.id;
-      offerCallRoutes(
-        info['simplexCall'] == true
-            ? 'callDirectFailed'
-            : 'call_${info.reason}',
-      );
-    }
     final latest = _latestMessageId;
     final k = typers.length;
     final tail = msgs.lastOrNull?.id;
@@ -1347,8 +1309,10 @@ class ChatViewState extends State<ChatView> {
     try {
       if (canShowCallRoutes && (_neighborHit() == null || st.settings.relayOnly)) {
         var access = core.callAccess(peer);
-        final recover = access?.recover;
-        if (access?.ready != true && recover != null) {
+        if (access != null && !access.ready &&
+            (access.recover != null || access.simplex == SimplexCallStatus.unpaired ||
+             access.simplex == SimplexCallStatus.connecting ||
+             access.simplex == SimplexCallStatus.validating)) {
           final identity = contact?.ik;
           final profile = st.settings.profile;
           bool current() => mounted && identical(_dialAttempt, attempt) &&
@@ -1357,27 +1321,34 @@ class ChatViewState extends State<ChatView> {
               id == peer && identical(core, _callCore) && st.call == null &&
               st.settings.profile == profile && contact?.ik == identity &&
               contact?.conflict == false && tool == null;
-          setState(() => _dialAttempt = attempt);
-          recover();
-          final limit = access?.simplex == SimplexCallStatus.unpaired ? 100 : 40;
+          focus.unfocus();
+          setState(() {
+            _dialVideo = video;
+            _dialAttempt = attempt;
+          });
+          void Function()? recovery;
+          void tryRecovery() {
+            final next = access?.recover;
+            if (next != null && recovery == null) {
+              recovery = next;
+              next();
+            }
+          }
+          tryRecovery();
+          final limit = access.simplex == SimplexCallStatus.unpaired ? 100 : 40;
           for (var i = 0; i < limit; i++) {
             await Future<void>.delayed(const Duration(milliseconds: 150));
             if (!current()) return;
             access = core.callAccess(peer);
-            if (access?.ready == true || access?.recover == null) break;
+            if (access == null || access.ready) break;
+            tryRecovery();
           }
           if (!current()) return;
         }
         if (access?.ready != true) {
-          if (access?.hint == 'rtcInvite' && widget.live && mounted) {
-            await showRtcSettings(context, core.rtc, peer);
-            return;
-          }
-          if (access?.hint != null) {
-            toast(t(access!.hint!));
-            return;
-          }
-          if (offerCallRoutes('err_call_no_link', video: video)) return;
+          toast(t(access?.simplex == SimplexCallStatus.disabled
+              ? 'rtcOff' : 'call_unreachable'));
+          return;
         }
       }
       _startingCall = true;
@@ -1389,10 +1360,6 @@ class ChatViewState extends State<ChatView> {
     } catch (e) {
       if (!mounted || id != peer) return;
       final code = e is RipploError ? e.code : 'call_unsupported';
-      if (code == 'call_no_link' &&
-          offerCallRoutes('err_call_no_link', video: video)) {
-        return;
-      }
       toast(t('err_$code'));
     } finally {
       if (_dialAttempt == null || identical(_dialAttempt, attempt)) {
@@ -2679,14 +2646,42 @@ class ChatViewState extends State<ChatView> {
       ],
     );
     return PopScope(
-      canPop: !_hasOverlay,
+      canPop: !_hasOverlay && _dialAttempt == null,
       onPopInvokedWithResult: (popped, _) {
+        if (!popped && _dialAttempt != null) {
+          setState(() => _dialAttempt = null);
+          return;
+        }
         if (!popped && !ui.hasSheet && viewer == null) _dismissComposer();
       },
       child: Stack(
         fit: StackFit.expand,
         children: [
           page,
+          if (_dialAttempt != null && st.call == null && !st.lockedCall &&
+              widget.lock?.locked != true)
+            ColoredBox(
+              color: const Color(0xff17191f),
+              child: SafeArea(
+                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  CallGlyph(_dialVideo ? CallSymbol.video : CallSymbol.mic,
+                      const Color(0xff93b8ff), size: 46),
+                  const SizedBox(height: 24),
+                  Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 26, color: Color(0xffffffff))),
+                  const SizedBox(height: 10),
+                  Text(t('callConnecting'),
+                      style: const TextStyle(fontSize: 17, color: Color(0xffbfcae2))),
+                  const SizedBox(height: 48),
+                  DecoratedBox(
+                    decoration: const BoxDecoration(
+                        shape: BoxShape.circle, color: Color(0xffc93642)),
+                    child: RIconBtn(icon: LucideIcons.x, label: t('cancel'),
+                        onTap: () => setState(() => _dialAttempt = null)),
+                  ),
+                ]),
+              ),
+            ),
           if (tool == 'message') _actionOverlay(),
           if (tool == 'forward') _forwardSheet(),
           if (tool == 'reactionDetails') _reactionDetails(_actionMessage!),
@@ -2799,27 +2794,6 @@ class ChatViewState extends State<ChatView> {
               onShared: () => showTool('shared'),
               onToggle: _option,
               onAlerts: (value) => _option('alerts', mode: value),
-            ),
-          if (tool == 'callRoutes' &&
-              canShowCallRoutes &&
-              contact?.conflict != true)
-            CallRoutes(
-              access: _callCore.callAccess(id),
-              reason: callReason!,
-              video: videoRoute,
-              configure: () => showRtcSettings(context, _callCore.rtc, id),
-              profile: () {
-                showTool(null);
-                widget.onOpenContact?.call(id);
-              },
-              reconnect: () => _callCore.mobile.reconnect(),
-              call: st.call == null
-                  ? () {
-                      showTool(null);
-                      fire(call(video: videoRoute));
-                    }
-                  : null,
-              close: () => showTool(null),
             ),
           if (tiny != null)
             RSheet(
@@ -3076,13 +3050,7 @@ class ChatViewState extends State<ChatView> {
           label: t('groupMenu'),
           onTap: () => showTool('group'),
         ),
-      if (_dialAttempt != null && !_startingCall)
-        RIconBtn(
-          icon: LucideIcons.x,
-          label: t('cancel'),
-          onTap: () => setState(() => _dialAttempt = null),
-        )
-      else if (canCall) ...[
+      if (canCall) ...[
         RIconBtn(
           icon: LucideIcons.phone,
           size: 24,

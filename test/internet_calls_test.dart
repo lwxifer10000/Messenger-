@@ -7,7 +7,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter/services.dart' show MethodCall, StandardMethodCodec;
+import 'package:flutter/services.dart' show MethodCall, MethodChannel, StandardMethodCodec;
 import 'package:ripplo/core/app_state.dart' show Msg, SecurityProfile;
 import 'package:ripplo/simplex/tor.dart' show TorGateway;
 import 'automatic_routes_test.dart' show torCallHarness;
@@ -82,6 +82,19 @@ class _LoopRtc implements RtcLink {
   Future<void> close() async {
     closed = true;
   }
+}
+
+class _VerifiedAlertMesh extends _AlertMesh {
+  @override
+  bool get devCrypto => false;
+  @override
+  Future<Uint8List> signalSeal(String tag, Uint8List plaintext) async {
+    final bytes = await super.signalSeal(tag, plaintext);
+    return bytes..[0] = 1;
+  }
+  @override
+  Future<({String tag, Uint8List ik, Uint8List plaintext})> signalOpen(
+      Uint8List payload) => super.signalOpen(Uint8List.fromList(payload)..[0] = 0xee);
 }
 
 class _AlertMesh extends StableMesh implements RelayCallAlerts {
@@ -229,8 +242,9 @@ void main() {
     SimplexChat? client,
     RtcLink Function()? rtc,
     TorGateway? gateway,
+    bool verified = false,
   }) async {
-    final mesh = _AlertMesh();
+    final mesh = verified ? _VerifiedAlertMesh() : _AlertMesh();
     final core = Core(
       mesh: mesh,
       raw: raw ?? MemoryRawStore(),
@@ -366,6 +380,68 @@ void main() {
       expect(IrohSession.publicSocket('$ip:12000'), isFalse);
     }
     expect(IrohSession.publicSocket('[2606:4700:4700::1111]:56000'), isTrue);
+  });
+
+  test('197 verified private route rings and connects video without SMP pairing', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const channel = MethodChannel('messenger/nativeRoutes');
+      final binary =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final slots = <String, String>{};
+      final opened = <Map>[];
+      final boxes = <String, List<Uint8List>>{};
+      final targets = <String, String>{};
+      binary.setMockMethodCallHandler(channel, (call) async {
+        final args = call.arguments as Map;
+        if (call.method == 'public') {
+          return slots.putIfAbsent(
+            args['slot'],
+            () => (slots.isEmpty ? 'a' : 'b') * 64,
+          );
+        }
+        if (call.method == 'open') {
+          opened.add(args);
+          targets[args['own']] = args['peer'];
+          boxes[args['own']] = [];
+          return args['own'];
+        }
+        final handle = args['handle'];
+        if (call.method == 'send') {
+          boxes[targets[handle]]!.add(args['frame']);
+        }
+        if (call.method == 'read') return boxes[handle]!.toList();
+        if (call.method == 'consume') boxes[handle]!.removeAt(0);
+        return true;
+      });
+      addTearDown(() => binary.setMockMethodCallHandler(channel, null));
+
+      final left = _LoopRtc(), right = _LoopRtc();
+      left.other = right;
+      right.other = left;
+      a = await make('Ada', voiceA, cameraA, verified: true, client: Mailbox(), rtc: () => left);
+      b = await make('Ana', voiceB, cameraB, verified: true, client: Mailbox(), rtc: () => right);
+      network(a, 'wifi', 1);
+      network(b, 'wifi', 1);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      for (final (u, other) in [(a, b), (b, a)]) {
+        u.mesh.offline = true;
+        await u.core.setVerified(other.id, 'manual');
+        await u.core.mobile.enable(await u.core.mobile.policy());
+        u.core.rtc.approveDirectCall = (peers) async => peers.single == other.id;
+        await u.core.mobile.connectNostr(other.id, (u == a ? 'a' : 'b') * 64,
+            'wss://relay.invalid', (u == a ? 'b' : 'a') * 64, false, () => true);
+        expect(u.core.mobile.paired(other.id), false);
+        expect(u.core.callAccess(other.id)?.privateReady, true);
+      }
+      await a.core.startVideoCall(b.id);
+      await waitFor(() => b.state.call?.status == 'ringing', 6500);
+      expect(b.state.call!.dir, 'in');
+      await b.core.acceptCall();
+      await waitFor(() => a.state.call?.status == 'active' &&
+          b.state.call?.status == 'active', 10000);
+      expect(a.core.mobile.paired(b.id), false);
+      a.core.hangUp();
   });
 
   test('194 existing contacts pair without LAN, recover audio and confirm a visible message', () async {

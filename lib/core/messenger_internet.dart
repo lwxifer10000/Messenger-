@@ -157,6 +157,13 @@ extension _Internet on _Base {
           accepted = true;
           return;
         }
+        if (decoded['t'] == 'rtcCall') {
+          if (enabled() && rtc._privateSignal(id, privateRoute)) {
+            await rtc._receive(id, decoded);
+          }
+          accepted = true;
+          return;
+        }
         if (decoded['t'] == 'smpRoute' && mobile._known(id) &&
             mobile._configuredPrivate(id) && enabled()) {
           fire(mobile._pair(id, decoded));

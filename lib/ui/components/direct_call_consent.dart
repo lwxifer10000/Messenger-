@@ -60,7 +60,7 @@ class _DirectCallConsentState extends State<DirectCallConsent> {
     // Only the foreground caller's own tap on a verified one-to-one
     // conversation counts. Keep incoming, group and Maximum prompts.
     final call = core.state.call;
-    if (!core.state.settings.relayOnly &&
+    if (!core.state.settings.maximum && !core.state.settings.relayOnly &&
         peers.length == 1 &&
         contacts[peers.single]?.identityVerified == true &&
         call != null && call.dir == 'out' && call.status == 'ringing' &&

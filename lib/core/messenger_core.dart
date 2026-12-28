@@ -2761,6 +2761,7 @@ abstract class _Base {
     return CallAccess(
       simplex,
       local: local,
+      privateReady: rtc.available(id) && !mobile.available(id),
       recover: recoverable && simplex != SimplexCallStatus.ready
           ? () => fire(mobile.prepareCallRoute(id, tapped: true)) : null,
       hint: !local && rtc.supported && mobile._known(id) &&

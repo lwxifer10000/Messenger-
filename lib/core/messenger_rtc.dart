@@ -151,10 +151,46 @@ class SimplexCalls {
       !_core.internet.radioOnly &&
       _core.mobile._known(id) &&
       _core.canCall(_core.contactOf(id));
+  // Only an already authenticated, authorized private link can replace
+  // SMP signaling. Never initiate discovery or change the media policy.
+  bool _privateSignal(String id, [PrivateRoute? via]) {
+    final mobile = _core.mobile;
+    if (_core.state.settings.maximum || mobile._tor || !mobile._allowed ||
+        _core._suspendTraffic || !mobile._known(id) ||
+        !mobile._configuredPrivate(id)) return false;
+    bool usable(PrivateRoute route) =>
+        (via == null || route == via) && route != PrivateRoute.session &&
+        mobile._routeReady(id, route) && mobile.eligible(id,
+            route == PrivateRoute.nostr ? DeliveryPath.nostr : DeliveryPath.briar);
+    return mobile._private[id]!.link.routes.any(usable);
+  }
+
+  Future<bool> _postPrivate(String id, Map<String, Object?> frame,
+      bool Function()? needed) async {
+    final mobile = _core.mobile;
+    final epoch = mobile._epoch;
+    final peer = _core.contactOf(id);
+    final link = mobile._private[id]?.link;
+    if (peer == null || link == null) return false;
+    bool valid() => epoch == mobile._epoch && identical(peer, _core.contactOf(id)) &&
+        identical(link, mobile._private[id]?.link) && allowed(id) &&
+        _privateSignal(id) && (needed == null || needed());
+    if (!valid()) return false;
+    final packet = await _core.buildPacket(peer, frame, true);
+    for (final route in link.routes) {
+      bool current() => valid() && _privateSignal(id, route);
+      if (!current()) continue;
+      if (await link.submit(decodePacket(packet).payload, current, reply: route) != null) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   bool available(String id) =>
       allowed(id) &&
       (!_core.state.settings.maximum || _core.mobile.torReady) &&
-      _core.mobile.available(id);
+      (_core.mobile.available(id) || _privateSignal(id));
   bool owns(String peer) => _session?.peer == peer;
   bool active(String peer) => owns(peer) && allowed(peer);
   bool get connected => _session?.connected == true;
@@ -380,11 +416,15 @@ class SimplexCalls {
     bool Function()? needed,
   }) async {
     if (!available(peer)) return false;
+    final frame = {...msg, 't': 'rtcCall', 'v': 1, 'ts': now()};
     try {
+      if (!_core.mobile.available(peer)) {
+        return await _postPrivate(peer, frame, needed);
+      }
       var submitted = false;
       await _core.mobile._post(
         peer,
-        {...msg, 't': 'rtcCall', 'v': 1, 'ts': now()},
+        frame,
         needed: needed,
         submitted: (_, _) => submitted = true,
       );
@@ -875,7 +915,7 @@ class SimplexCalls {
     // socket while opening it must not discard an end/decline or strand
     // an accepted call. Keep consent and the paired identity mandatory.
     if (!allowed(peer) ||
-        !_core.mobile.paired(peer) ||
+        (!_core.mobile.paired(peer) && !_privateSignal(peer)) ||
         msg['v'] != 1 ||
         id is! String ||
         id.length > 24 ||
@@ -1045,10 +1085,10 @@ enum SimplexCallStatus {
 }
 
 class CallAccess {
-  const CallAccess(this.simplex, {this.local = false, this.recover, this.hint});
+  const CallAccess(this.simplex, {this.local = false, this.privateReady = false, this.recover, this.hint});
   final void Function()? recover;
   final String? hint;
   final SimplexCallStatus simplex;
-  final bool local;
-  bool get ready => local || simplex == SimplexCallStatus.ready;
+  final bool local, privateReady;
+  bool get ready => local || privateReady || simplex == SimplexCallStatus.ready;
 }

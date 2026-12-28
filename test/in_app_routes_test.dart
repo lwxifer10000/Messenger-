@@ -115,12 +115,6 @@ void main() {
     );
   }
 
-  Future<void> tap(WidgetTester tester, String text) async {
-    await tester.ensureVisible(find.text(text).last);
-    await tester.tap(find.text(text).last);
-    await tester.pumpAndSettle();
-  }
-
   testWidgets('a saved legacy number exposes no carrier actions', (
     tester,
   ) async {
@@ -173,7 +167,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text(t('netCalls')), findsOneWidget);
+    expect(find.text(t('netCalls')), findsNothing);
+    expect(core.called, isNull);
     expect(calls, isEmpty);
   });
 
@@ -211,65 +206,54 @@ void main() {
       expect(calls, isEmpty);
     });
   }
-  testWidgets(
-    'paired chat offers setup, then calls over a recovered link without SIM',
-    (tester) async {
+  for (final video in [false, true]) {
+    testWidgets('197 unpaired auto-dials once without a setup sheet video=$video', (tester) async {
       await chat(tester);
-      core.access = const CallAccess(SimplexCallStatus.disabled);
-      await tester.tap(
-        find.byWidgetPredicate(
-          (w) => w is RIconBtn && w.icon == LucideIcons.phone,
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text(t('rtcOff')), findsOneWidget);
-      expect(find.text(t('netCalls')), findsOneWidget);
-      expect(find.textContaining('SIM'), findsNothing);
-      core.access = const CallAccess(SimplexCallStatus.connecting);
-      core.state.touch();
-      await tester.pumpAndSettle();
-      expect(find.text(t('net_switching')), findsOneWidget);
-      core.access = const CallAccess(SimplexCallStatus.ready);
-      core.state.touch();
-      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(platform.AppLifecycleState.resumed);
+      core.access = const CallAccess(SimplexCallStatus.unpaired, hint: 'rtcInvite');
+      await tester.tap(find.byWidgetPredicate(
+        (w) => w is RIconBtn && w.label == t(video ? 'videoCall' : 'callAction'),
+      ).first);
+      await tester.pump();
+      expect(find.text(t('callConnecting')), findsOneWidget);
+      expect(find.text(t('rtcShare')), findsNothing);
+      expect(find.text(t('netCalls')), findsNothing);
       expect(core.called, isNull);
-      await tap(tester, t('callAction'));
-      expect(core.called, peer.id);
-      expect(core.videoPeer, isNull);
-      core.access = const CallAccess(SimplexCallStatus.connecting);
-      await tester.tap(
-        find.byWidgetPredicate(
-          (w) => w is RIconBtn && w.label == t('videoCall'),
-        ),
-      );
-      await tester.pumpAndSettle();
       expect(core.videoPeer, isNull);
       core.access = const CallAccess(SimplexCallStatus.ready);
-      core.state.touch();
+      await tester.pump(const Duration(milliseconds: 200));
       await tester.pumpAndSettle();
-      await tap(tester, t('videoCall'));
-      expect(core.videoPeer, peer.id);
+      expect(video ? core.videoPeer : core.called, peer.id);
+      expect(find.text(t('callConnecting')), findsNothing);
       expect(calls, isEmpty);
-    },
-  );
+    });
+  }
 
-  testWidgets('cellular data offers in-app routes only', (tester) async {
-    await chat(tester);
-    core.access = const CallAccess(SimplexCallStatus.validating);
-    await tester.tap(
-      find.byWidgetPredicate(
+  for (final status in [SimplexCallStatus.validating, SimplexCallStatus.disabled,
+      SimplexCallStatus.unpaired]) {
+    testWidgets('197 $status never opens setup or dials after timeout', (tester) async {
+      await chat(tester);
+      tester.binding.handleAppLifecycleStateChanged(platform.AppLifecycleState.resumed);
+      core.access = CallAccess(status);
+      await tester.tap(find.byWidgetPredicate(
         (w) => w is RIconBtn && w.icon == LucideIcons.phone,
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text(t('callValidating')), findsOneWidget);
-    expect(find.textContaining('SIM'), findsNothing);
-    expect(calls, isEmpty);
-    expect(core.called, isNull);
-  });
+      ).first);
+      await tester.pump();
+      for (int i = 0; i < 101; i++) {
+        await tester.pump(const Duration(milliseconds: 151));
+      }
+      core.access = const CallAccess(SimplexCallStatus.ready);
+      await tester.pumpAndSettle();
+      expect(find.text(t('netCalls')), findsNothing);
+      expect(find.text(t('rtcShare')), findsNothing);
+      expect(find.text(t('callConnecting')), findsNothing);
+      expect(core.called, isNull);
+      expect(calls, isEmpty);
+    });
+  }
 
   testWidgets(
-    'failed outbound calls show network help once without opening a dialer',
+    'failed outbound calls stay in chat without opening a dialer',
     (tester) async {
       await chat(tester);
       Future<void> finish(String dir, String reason) async {
@@ -288,8 +272,7 @@ void main() {
       expect(find.text(t('netCalls')), findsNothing);
       for (final reason in ['lost', 'unreachable']) {
         await finish('out', reason);
-        expect(find.text(t('netCalls')), findsOneWidget);
-        await tap(tester, t('cancel'));
+        expect(find.text(t('netCalls')), findsNothing);
         core.state.touch();
         await tester.pumpAndSettle();
         expect(find.text(t('netCalls')), findsNothing);
