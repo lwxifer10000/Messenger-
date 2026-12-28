@@ -3327,10 +3327,10 @@ class MobileFallback {
     }
   }
 
+  // A restored store-and-forward mailbox is not evidence that the peer
+  // is online. Respect its retry deadline until an explicit repair.
   bool _canSignal(String id) =>
-      (!_tor && (_core._direct(id) || _core._peer(id) != null ||
-          _core._relayFor(id) != null)) ||
-      (_privateKnown(id) && _configuredPrivate(id));
+      !_tor && (_core._direct(id) || _core._onlinePeer(id));
 
   void repair(String id) {
     if (!_allowed || !_known(id)) return;
@@ -3338,6 +3338,14 @@ class MobileFallback {
     _readyReply.remove(id);
     _lastSync = _lastProbeScan = 0;
     _core._wakeReads(id);
+    if (!offline && !paired(id) && !_joining(id) && !_canSignal(id) &&
+        _privateKnown(id) && _configuredPrivate(id)) {
+      fire(_control(id, {
+        't': 'smpRoute',
+        'v': 1,
+        if (_core.me.id.compareTo(id) < 0) 'ready': true,
+      }));
+    }
     if (failed || offline) {
       reconnect();
     } else {

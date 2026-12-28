@@ -389,6 +389,16 @@ void main() {
       'chatLiveWait',
       'chatLiveWaiting',
       'chatLiveUnconfirmed',
+      'rtcRepair',
+      'rtcEnableDirect',
+      'rtcLocked',
+      'rtcOffline',
+      'rtcPairing',
+      'rtcInvite',
+      'rtcPrivateHelp',
+      'rtcShare',
+      'rtcPaste',
+      'torReadWarning',
     };
     // The title Moderator has the same spelling in both languages.
     expect(en['role_moderator'], 'Moderator');
