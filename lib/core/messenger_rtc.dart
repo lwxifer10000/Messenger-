@@ -1045,7 +1045,9 @@ enum SimplexCallStatus {
 }
 
 class CallAccess {
-  const CallAccess(this.simplex, {this.local = false});
+  const CallAccess(this.simplex, {this.local = false, this.recover, this.hint});
+  final void Function()? recover;
+  final String? hint;
   final SimplexCallStatus simplex;
   final bool local;
   bool get ready => local || simplex == SimplexCallStatus.ready;

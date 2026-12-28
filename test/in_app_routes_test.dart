@@ -1,3 +1,4 @@
+import 'dart:ui' as platform show AppLifecycleState;
 import 'package:ripplo/ui/components/message_receipt.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -176,6 +177,23 @@ void main() {
     expect(calls, isEmpty);
   });
 
+  for (final video in [false, true]) {
+    testWidgets('one tap resumes recovered route video=$video', (tester) async {
+      await chat(tester);
+      tester.binding.handleAppLifecycleStateChanged(platform.AppLifecycleState.resumed);
+      core.access = CallAccess(SimplexCallStatus.connecting, recover: () {
+        core.access = const CallAccess(SimplexCallStatus.ready);
+      });
+      await tester.tap(find.byWidgetPredicate(
+        (w) => w is RIconBtn && w.label == t(video ? 'videoCall' : 'callAction'),
+      ).first);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(video ? core.videoPeer : core.called, peer.id);
+      expect(find.text(t('netCalls')), findsNothing);
+      expect(calls, isEmpty);
+    });
+  }
   testWidgets(
     'paired chat offers setup, then calls over a recovered link without SIM',
     (tester) async {

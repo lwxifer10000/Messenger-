@@ -43,6 +43,29 @@ class _Core extends Fake implements Core {
 
 void main() {
   setUpAll(setUpGoldens);
+  testWidgets('One tap only for unlocked verified outgoing individual calls', (tester) async {
+    final core = _Core();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    core.state.contact('a')!.verification = 'qr';
+    core.state.call = {'peer': 'a', 'id': 'test', 'dir': 'out', 'status': 'ringing'};
+    await pumpScreen(tester, DirectCallConsent(core: core, rtc: core.rtc),
+        theme: Brightness.dark);
+    final ask = core.rtc.approveDirectCall!;
+    for (final profile in ['balanced', 'performance']) {
+      core.state.settings['securityProfile'] = profile;
+      expect(await ask(['a']), isTrue);
+      expect(find.text(t('directCallAllow')), findsNothing);
+    }
+    core.mesh.locked = true;
+    expect(await ask(['a']), isFalse);
+    core.mesh.locked = false;
+    core.state.settings['securityProfile'] = 'maximum';
+    final answer = ask(['a']);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t('cancel')));
+    await tester.pumpAndSettle();
+    expect(await answer, isFalse);
+  });
   testWidgets(
     'Maximum asks the named peers for this call only and closes on lock',
     (tester) async {

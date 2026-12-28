@@ -1329,27 +1329,64 @@ class ChatViewState extends State<ChatView> {
     return c.identityVerified ? null : 'amber';
   }
 
+  Object? _dialAttempt;
+
   Future<void> call({bool video = false}) async {
-    if (canShowCallRoutes &&
-        _neighborHit() == null &&
-        _callCore.callAccess(id)?.ready != true &&
-        offerCallRoutes('err_call_no_link', video: video)) {
+    if (_dialAttempt != null) {
+      setState(() => _dialAttempt = null);
       return;
     }
+    final peer = id;
+    final core = _callCore;
+    final attempt = Object();
     try {
-      final peer = id;
+      if (canShowCallRoutes && _neighborHit() == null) {
+        var access = core.callAccess(peer);
+        final recover = access?.recover;
+        if (access?.ready != true && recover != null) {
+          final identity = contact?.ik;
+          final profile = st.settings.profile;
+          bool current() => mounted && identical(_dialAttempt, attempt) &&
+              _onTop && widget.lock?.locked != true && !st.lockedCall &&
+              WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+              id == peer && identical(core, _callCore) && st.call == null &&
+              st.settings.profile == profile && contact?.ik == identity &&
+              contact?.conflict == false && tool == null;
+          setState(() => _dialAttempt = attempt);
+          recover();
+          for (var i = 0; i < 40; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 150));
+            if (!current()) return;
+            access = core.callAccess(peer);
+            if (access?.ready == true || access?.recover == null) break;
+          }
+          if (!current()) return;
+        }
+        if (access?.ready != true) {
+          if (access?.hint != null) {
+            toast(t(access!.hint!));
+            return;
+          }
+          if (offerCallRoutes('err_call_no_link', video: video)) return;
+        }
+      }
       if (video) {
         await _callCore.startVideoCall(peer);
       } else {
         await _callCore.startCall(peer);
       }
     } catch (e) {
+      if (!mounted || id != peer) return;
       final code = e is RipploError ? e.code : 'call_unsupported';
       if (code == 'call_no_link' &&
           offerCallRoutes('err_call_no_link', video: video)) {
         return;
       }
       toast(t('err_$code'));
+    } finally {
+      if (mounted && identical(_dialAttempt, attempt)) {
+        setState(() => _dialAttempt = null);
+      }
     }
   }
 
@@ -3025,7 +3062,13 @@ class ChatViewState extends State<ChatView> {
           label: t('groupMenu'),
           onTap: () => showTool('group'),
         ),
-      if (canCall) ...[
+      if (_dialAttempt != null)
+        RIconBtn(
+          icon: LucideIcons.x,
+          label: t('cancel'),
+          onTap: () => setState(() => _dialAttempt = null),
+        )
+      else if (canCall) ...[
         RIconBtn(
           icon: LucideIcons.phone,
           size: 24,

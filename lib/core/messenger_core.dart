@@ -2750,9 +2750,20 @@ abstract class _Base {
         : mobile.failed
         ? SimplexCallStatus.failed
         : SimplexCallStatus.connecting;
+    final local = simplex != SimplexCallStatus.ready && calls.hasNeighbor(id, null);
+    final recoverable = !local && !mobile.offline && !rtc.owns(id) &&
+        rtc.options(id) != null && mobile._known(id) &&
+        (mobile.paired(id) || mobile._canSignal(id) || mobile._joining(id));
     return CallAccess(
       simplex,
-      local: simplex != SimplexCallStatus.ready && calls.hasNeighbor(id, null),
+      local: local,
+      recover: recoverable && simplex != SimplexCallStatus.ready
+          ? () => mobile.repair(id) : null,
+      hint: !local && rtc.supported && mobile._known(id) &&
+          (simplex == SimplexCallStatus.unpaired || simplex == SimplexCallStatus.disabled)
+          ? (simplex == SimplexCallStatus.disabled &&
+              state.settings['relayOnly'] != true ? 'rtcOff' : rtc.connectionHint(id))
+          : null,
     );
   }
 
