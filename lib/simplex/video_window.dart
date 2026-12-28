@@ -1,0 +1,63 @@
+import 'dart:typed_data';
+import '../util/byte_encoding.dart' show hex;
+
+// A successful TCP write says nothing about delivery. Limit outstanding
+// video by the tags of frames actually opened at the other phone.
+class VideoWindow {
+  VideoWindow({int Function()? clock}) : _now = clock ?? _monotonic();
+  static int Function() _monotonic() {
+    final watch = Stopwatch()..start();
+    return () => watch.elapsedMilliseconds;
+  }
+
+  final int Function() _now;
+  final _inFlight = <String, int>{};
+  static const sizes = [144, 240, 360, 480, 720];
+  int _tier = 1, _good = 0, _pause = 0, _last = -10000, _rtt = 0;
+  int get height => sizes[_tier];
+  int get rtt => _now() - _last < 4000 ? _rtt : 0;
+  String _tag(Uint8List frame) => hex(Uint8List.sublistView(frame, frame.length - 16));
+
+  void congested({bool audio = false}) {
+    _tier = audio || _tier == 0 ? 0 : _tier - 1;
+    _good = 0;
+    if (audio) _pause = _now() + 1800;
+  }
+
+  bool admit(Uint8List frame) {
+    final now = _now();
+    if (frame.length < 31 || frame.length > 60030) return false;
+    if (frame.length == 31) return true;
+    if (now < _pause) return false;
+    if (_inFlight.isNotEmpty && now - _inFlight.values.first > 1600) {
+      congested();
+      // One low-rate probe after feedback loss, never a backlog of frames.
+      if (now - _inFlight.values.first < 4500) return false;
+      _inFlight.clear();
+    }
+    if (_inFlight.length >= 3) return false;
+    _inFlight[_tag(frame)] = now;
+    return true;
+  }
+
+  void discard(Uint8List frame) {
+    _inFlight.remove(_tag(frame));
+    congested();
+  }
+
+  void receipt(Uint8List data) {
+    if (data.length != 17 || data.first != 5) return;
+    final start = _inFlight.remove(_tag(data));
+    if (start == null) return;
+    _last = _now();
+    _rtt = (_last - start).clamp(1, 60000);
+    if (_rtt > 650) {
+      congested();
+    } else if (_rtt < 300 && ++_good >= 12) {
+      _good = 0;
+      if (_tier < sizes.length - 1) _tier++;
+    } else if (_rtt >= 300) {
+      _good = 0;
+    }
+  }
+}

@@ -15,7 +15,16 @@ class _RtcSession {
   Map<String, Object?>? accept;
   Timer? deadline, quicLimit;
   IrohSession? quic;
-  OnionAudio? onion;
+  OnionAudio? onion, visual;
+  bool enhanced = false, visualReady = false;
+  Map<String, dynamic>? earlyVideo;
+  final window = VideoWindow();
+  Timer? retryDirect, trialTimeout, videoDeadline;
+  RtcLink? trial;
+  String? trialId;
+  int trialGeneration = -1;
+  final trialClock = Stopwatch();
+  int lastTrial = -60000;
   String? pendingIce;
   Timer? retry;
   int revision = 0, generation = -1, setupRequests = 0;
@@ -300,6 +309,7 @@ class SimplexCalls {
     if (s.reserve) {
       if (!_eligible(s)) return false;
       final onion = s.onion;
+      if (onion != null && s.enhanced) return _onionSend(s, packet);
       if (onion != null) return onion.send(packet);
       final quic = s.quic?.link;
       return quic != null && await quic.send(packet);
@@ -443,6 +453,12 @@ class SimplexCalls {
       s = _attach(peer, id, role);
     }
     if (s.peer != peer || s.id != id || !_canResume(s)) return false;
+    if (s.reserve && s.connected && s.enhanced && silenceMs < 6000) {
+      if (!s.caller && s.trialGeneration != _core.internet.generation) {
+        _tryDirect(s);
+      }
+      return false;
+    }
     if (s.moving &&
         s.revision == 0 &&
         silenceMs < 1250 &&
@@ -774,6 +790,7 @@ class SimplexCalls {
       final sent = await _post(peer, {
         ...msg,
         if (s.capable) 'reserve192': 1,
+        if (s.capable) 'enhanced193': 1,
         'resume': 1,
         'iceRetry': 1,
         'incremental': 1,
@@ -831,6 +848,7 @@ class SimplexCalls {
           'accept',
           'answer',
           'iceFinal',
+          'video193', 'direct193', 'reply193',
           'reserve192', 'ack192', 'retry192', 'path192',
           'end',
           'decline',
@@ -885,6 +903,7 @@ class SimplexCalls {
       }
       _session = _RtcSession(peer, id, false)
         ..capable = msg['reserve192'] == 1
+        ..enhanced = msg['enhanced193'] == 1
         ..video = msg['wantVideo'] == 1
         ..incremental = msg['incremental'] == 1
         ..resumable = msg['resume'] == 1
@@ -898,6 +917,10 @@ class SimplexCalls {
       return;
     }
     if (s == null || s.peer != peer || s.id != id) return;
+    if (kind == 'video193' || kind == 'direct193' || kind == 'reply193') {
+      _enhancedSignal(s, msg);
+      return;
+    }
     if (const {'reserve192','ack192','retry192','path192'}.contains(kind)) {
       _reserveSignal(s, msg);
       return;

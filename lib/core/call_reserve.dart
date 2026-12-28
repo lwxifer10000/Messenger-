@@ -24,6 +24,12 @@ extension _ReserveCalls on SimplexCalls {
     s.deadline?.cancel();
     s.quicLimit?.cancel();
     s.reserve = false;
+    s.retryDirect?.cancel();
+    _discardTrial(s);
+    s.videoDeadline?.cancel();
+    s.visual?.close();
+    s.visual = null;
+    s.visualReady = false;
     if (s.onion != null) {
       s.onion!.close();
       // Leave shared message circuits and existing bootstrap ownership alone.
@@ -49,7 +55,8 @@ extension _ReserveCalls on SimplexCalls {
     fire(_post(s.peer, {
       ...s.accept!,
       'k': 'reserve192',
-      'voice': _core.state.settings.maximum && !s.video,
+      if (s.enhanced) 'enhanced193': 1,
+      'voice': _core.state.settings.maximum && (!s.video || s.enhanced),
     }, needed: () => _eligible(s) && !s.ready.isCompleted && !s.reserve));
   }
 
@@ -85,6 +92,7 @@ extension _ReserveCalls on SimplexCalls {
     s.connected = true;
     s.generation = _core.internet.generation;
     _routeLabel(s, label);
+    if (s.enhanced) _enableExtras(s);
     s.ready.complete(true);
   }
 
@@ -118,7 +126,8 @@ extension _ReserveCalls on SimplexCalls {
     final channel = s.onion = OnionAudio(audioControl ?? NativeAudioControl(),
         () => _eligible(s) && s.reserve,
         () => _openedReserve(s, 'Tor · Onion Audio'),
-        (data) => _packet(s, data), () => _lostReserve(s));
+        (data) => s.enhanced ? _onionPacket(s, data, false) : _packet(s, data),
+        () => _lostReserve(s), feedback: s.enhanced);
     if (!s.caller) {
       fire(channel.host((id, key) => _announce(s, {'onion': id, 'token': key})));
     }
@@ -163,7 +172,9 @@ extension _ReserveCalls on SimplexCalls {
       case 'reserve192':
         if (!s.caller || s.reserve) return;
         _detachIce(s);
-        final voice = msg['voice'] == true || (_core.state.settings.maximum && !s.video);
+        s.enhanced = msg['enhanced193'] == 1;
+        final voice = msg['voice'] == true ||
+            (_core.state.settings.maximum && (!s.video || s.enhanced));
         if (_core.state.call?.status == 'ringing') {
           fire(_core.calls.onSignal(s.peer, {...msg, 'k': 'accept'}, viaRelay: true));
         }

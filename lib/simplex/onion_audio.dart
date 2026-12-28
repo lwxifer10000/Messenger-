@@ -83,7 +83,15 @@ class _Wire {
 }
 
 class OnionAudio {
-  OnionAudio(this.control, this.allowed, this.opened, this.packet, this.lost);
+  OnionAudio(this.control, this.allowed, this.opened, this.packet, this.lost,
+      {this.video = false, this.feedback = false});
+  final bool video, feedback;
+  bool get writable => _live && _wire != null && !_writing;
+  bool _size(int n) => (feedback && n == 17) ||
+      (video ? n >= 31 && n <= 60030 : n >= 29 && n <= 4096);
+  bool _valid(Uint8List data) => _size(data.length) &&
+      (data.length == 17 ? data.first == 5 :
+      video ? data.first == 4 && data[1] == frameTag : data.first == frameTag);
   final AudioOnionControl control;
   final bool Function() allowed;
   final void Function() opened, lost;
@@ -181,9 +189,9 @@ class OnionAudio {
       while (_live) {
         final size = await wire.take(2);
         final length = size.first * 256 + size.last;
-        if (length < 29 || length > 4096) break;
+        if (!_size(length)) break;
         final data = await wire.take(length);
-        if (!_live || data.first != frameTag) break;
+        if (!_live || !_valid(data)) break;
         packet(data);
       }
     } catch (_) {
@@ -195,13 +203,15 @@ class OnionAudio {
 
   Future<bool> send(Uint8List data) async {
     final wire = _wire;
-    if (wire == null || !_live || _writing || data.length < 29 ||
-        data.length > 4096 || data.first != frameTag) {
+    if (wire == null || !writable || !_valid(data)) {
       return false;
     }
     _writing = true;
     try {
-      wire.socket.add([data.length >> 8, data.length & 255, ...data]);
+      final bytes = Uint8List(2 + data.length);
+      ByteData.sublistView(bytes).setUint16(0, data.length);
+      bytes.setRange(2, bytes.length, data);
+      wire.socket.add(bytes);
       await wire.socket.flush().timeout(const Duration(seconds: 2));
       return _live;
     } catch (_) {

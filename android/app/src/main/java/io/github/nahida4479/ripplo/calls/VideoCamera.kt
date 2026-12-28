@@ -10,13 +10,14 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.atomic.AtomicInteger
 
-// Only permissions and encrypted WebRTC control messages cross this bridge.
+// Only encrypted envelopes go to the network. Camera frames remain local until sealed.
 internal class VideoCamera(
     messenger: BinaryMessenger,
     private val transmit: (String, ByteArray) -> Boolean,
     private val checkPath: (String, Boolean) -> Unit,
     private val host: () -> Activity?,
 ) {
+    private val reserve = lazy { GroupMedia() }
     private val group = lazy { GroupMedia() }
     private val channel = MethodChannel(messenger, "messenger/callVideo")
     private var permission: MethodChannel.Result? = null
@@ -48,6 +49,19 @@ internal class VideoCamera(
                         val eligible = label == null || (activity != null && activity.hasWindowFocus()
                             && granted(activity) && group.isInitialized() && label.isNotBlank())
                         result.success(eligible && token != null && VoiceService.camera(token, label))
+                    }
+                    "reserveStart" -> {
+                        if (activity == null || !activity.hasWindowFocus() || !granted(activity)) {
+                            result.success(false)
+                        } else {
+                            reserve.value.start(activity, call.arguments == true, adaptive = true)
+                            result.success(true)
+                        }
+                    }
+                    "reserveNext" -> reserve.value.reserveImage(call.arguments as Int, result)
+                    "reserveStop" -> {
+                        if (reserve.isInitialized()) reserve.value.stop()
+                        result.success(null)
                     }
                     "groupCamera" -> {
                         if (activity == null || !granted(activity)) result.success(false)
@@ -107,7 +121,7 @@ internal class VideoCamera(
         return true
     }
 
-    fun pauseGroup() { if (group.isInitialized() && !VoiceService.keepsCamera()) group.value.stop() }
+    fun pauseGroup() { if (reserve.isInitialized()) reserve.value.stop(); if (group.isInitialized() && !VoiceService.keepsCamera()) group.value.stop() }
 
     fun resume() {
         if (grantPending) permissionResult(REQUEST, intArrayOf(PackageManager.PERMISSION_GRANTED))
@@ -115,6 +129,7 @@ internal class VideoCamera(
 
     fun detach() {
         detached = true
+        if (reserve.isInitialized()) reserve.value.close()
         if (group.isInitialized()) group.value.close()
         channel.setMethodCallHandler(null)
         permissionResult(REQUEST, intArrayOf())

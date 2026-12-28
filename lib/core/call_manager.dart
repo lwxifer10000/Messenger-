@@ -123,6 +123,8 @@ class Calls {
     this.relayAlert,
     this.elapsedMs,
     this.beforeMedia,
+    this.reserveHeight,
+    this.videoRtt,
     this.recoverRtc,
     this.canRepairMedia,
     this.allowWifiHandover,
@@ -133,6 +135,7 @@ class Calls {
     Map<String, int> timing = const {},
   }) : _t = {..._defaultTiming, ...timing};
 
+  final int Function()? reserveHeight, videoRtt;
   final String Function()? network;
   final DirectConfig? Function(String peer, String? node)? directConfig;
   final RipploState state;
@@ -393,7 +396,11 @@ class Calls {
     if (c.preferRelayUntil > 0) c.preferRelayUntil = _elapsed + 6000;
     final route = state.call?['reserveRoute'];
     if (route != null) c.directCapable = false;
-    if (route == 'Tor · Onion Audio') {
+    if (state.call?['frameTransport'] == true) {
+      c.reopenVideo = false;
+      c.videoCapable = camera is FrameCamera || camera is AndroidCallCamera;
+      c.hd = c.videoCapable;
+    } else if (route == 'Tor · Onion Audio') {
       c.videoCapable = false;
       _set({'startCamera': false, 'videoRequested': false});
     }
@@ -460,11 +467,16 @@ class Calls {
       c.videoCapable = c.media != null;
     }
     if (c.videoCapable) {
+      final adaptive = state.call?['frameTransport'] == true;
+      int height() => reserveHeight?.call() ?? 240;
       c.video = CallVideo(
-        camera!,
+        adaptive && camera is AndroidCallCamera
+            ? ReserveCamera(camera!, height) : camera!,
         _set,
         (image, token) => _sendVideo(c, image, token),
         () => _quality(c).level,
+        reserveHeight: adaptive ? height : null,
+        videoRtt: adaptive ? videoRtt : null,
         hd: c.media != null || c.hd,
         media: c.media,
         checkPath: checkVideoPath == null
@@ -663,6 +675,14 @@ class Calls {
   }
 
   ({int bitrate, int level}) _quality(_Call c) {
+    if (state.call?['frameTransport'] == true &&
+        (state.call?['reserveRoute'] == 'Tor · Onion Audio' ||
+         state.call?['reserveRoute'] == 'Tor · Onion Video')) {
+      final weak = c.reconnecting || c.slowTicks > 0;
+      final height = reserveHeight?.call() ?? 240;
+      return (bitrate: weak ? 12000 : 16000,
+          level: weak || height <= 240 ? 1 : height <= 480 ? 2 : 3);
+    }
     if (state.call?['reserveRoute'] == 'Tor · Onion Audio') {
       return (bitrate: c.slowTicks > 0 ? 12000 : 16000, level: 0);
     }

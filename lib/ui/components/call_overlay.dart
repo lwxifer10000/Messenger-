@@ -921,7 +921,7 @@ class _VideoStatusState extends State<_VideoStatus> {
   Widget build(BuildContext context) {
     final call = widget.call;
     final video = widget.video;
-    final stats = call['cameraOn'] == true ? call['videoStats'] as Map? : null;
+    final stats = call['cameraOn'] == true || call['frameTransport'] == true ? call['videoStats'] as Map? : null;
     final rate = _sentRate(call, video);
     final path = video.medium?.call() ?? call['internetPath'];
     final adapter = call['directRtc'] == true ? call['mediaRoute'] : null;
@@ -1066,6 +1066,10 @@ class _VideoStatusState extends State<_VideoStatus> {
                         "RX ${stats['rxWidth']} × ${stats['rxHeight']}",
                         style: rateStyle,
                       ),
+                    if (stats['rxKbps'] != null)
+                      Text("RX ${stats['rxKbps']} kbps", style: rateStyle),
+                    if (stats['videoRtt'] != null || call['relayRttMs'] != null)
+                      Text("RTT ${stats['videoRtt'] ?? call['relayRttMs']} ms", style: rateStyle),
                     if (stats['inputFps'] != null)
                       Text(
                         t('videoInputRate', {'n': stats['inputFps']}),

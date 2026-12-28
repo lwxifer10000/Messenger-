@@ -110,7 +110,7 @@ internal class GroupMedia {
 
     @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")
-    fun start(activity: Activity, front: Boolean) {
+    fun start(activity: Activity, front: Boolean, adaptive: Boolean = false) {
         val token = generation.incrementAndGet()
         val manager = activity.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val rotation = (activity.display?.rotation ?: Surface.ROTATION_0) * 90
@@ -130,7 +130,8 @@ internal class GroupMedia {
                 val id = manager.cameraIdList.first { manager.getCameraCharacteristics(it)[CameraCharacteristics.LENS_FACING] == facing }
                 val props = manager.getCameraCharacteristics(id)
                 val size = props[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP]!!
-                    .getOutputSizes(ImageFormat.JPEG).filter { it.width <= 640 && it.height <= 480 }
+                    .getOutputSizes(ImageFormat.JPEG).filter { if (adaptive) it.width <= 1280 && it.height <= 720
+                        else it.width <= 640 && it.height <= 480 }
                     .maxBy { it.width * it.height }
                 val turns = ((props[CameraCharacteristics.SENSOR_ORIENTATION]!! + (if (front) rotation else -rotation) + 360) % 360) / 90
                 val images = ImageReader.newInstance(size.width, size.height, ImageFormat.JPEG, 2)
@@ -141,7 +142,7 @@ internal class GroupMedia {
                         source.acquireLatestImage()?.use { image ->
                             val buf = image.planes[0].buffer
                             val n = buf.remaining()
-                            if (n in 4..59999) {
+                            if (n in 4..(if (adaptive) 2097152 else 59999)) {
                                 val data = ByteArray(n + 1)
                                 data[0] = turns.toByte()
                                 buf.get(data, 1, n)
@@ -168,7 +169,7 @@ internal class GroupMedia {
                                             if (generation.get() != token) return
                                             try {
                                                 s.capture(request, null, handler)
-                                                handler.postDelayed({ capture() }, 165)
+                                                handler.postDelayed({ capture() }, if (adaptive) 90L else 165L)
                                             } catch (_: Exception) { fail() }
                                         }
                                         capture()
@@ -182,6 +183,40 @@ internal class GroupMedia {
                     override fun onError(cam: CameraDevice, error: Int) { cam.close(); fail() }
                 }, handler)
             } catch (_: Exception) { fail() }
+        }
+    }
+
+    // Resize only local frames. Keep one latest image, no network queue.
+    fun reserveImage(height: Int, result: MethodChannel.Result) {
+        require(height in setOf(144, 240, 360, 480, 720))
+        val token = generation.get()
+        handler.post {
+            val data = latest.getAndSet(null)
+            val frame = runCatching {
+                if (data == null || token != generation.get()) return@runCatching null
+                val raw = android.graphics.BitmapFactory.decodeByteArray(data, 1, data.size - 1)
+                    ?: return@runCatching null
+                val h = minOf(height, raw.height)
+                val w = minOf(1280, raw.width * h / raw.height)
+                val image = android.graphics.Bitmap.createScaledBitmap(raw, w, h, true)
+                if (image !== raw) raw.recycle()
+                try {
+                    val out = java.io.ByteArrayOutputStream()
+                    for (q in listOf(48, 34, 22, 12)) {
+                        out.reset()
+                        out.write(data[0].toInt())
+                        if (image.compress(android.graphics.Bitmap.CompressFormat.JPEG, q, out) &&
+                            out.size() <= 60000) {
+                            return@runCatching mapOf("bytes" to out.toByteArray(), "width" to w, "height" to h)
+                        }
+                    }
+                    null
+                } finally { image.recycle() }
+            }.getOrNull()
+            main.post {
+                if (failed || token != generation.get()) result.error("camera", null, null)
+                else result.success(frame)
+            }
         }
     }
 

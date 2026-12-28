@@ -31,6 +31,7 @@ import '../simplex/chat.dart';
 import '../simplex/rtc.dart';
 import '../simplex/call_quic.dart';
 import '../simplex/onion_audio.dart';
+import '../simplex/video_window.dart';
 
 import 'direct_call.dart';
 import '../mesh/native_mesh_bridge.dart' hide mesh;
@@ -73,6 +74,7 @@ part 'profile_routes.dart';
 part 'messenger_invites.dart';
 part 'messenger_rtc.dart';
 part 'call_reserve.dart';
+part 'reserve_video.dart';
 part 'direct_chat.dart';
 part 'messenger_handover.dart';
 part 'messenger_transfers.dart';
@@ -484,6 +486,12 @@ abstract class _Base {
         return DirectConfig(lan: false, resolveIce: config.resolve);
       },
       beforeMedia: (peer, id) => rtc._wait(peer, id),
+      reserveHeight: () {
+        final s = rtc._session;
+        if (s == null || !s.reserve || s.onion == null) return 720;
+        return s.visualReady ? s.window.height : 0;
+      },
+      videoRtt: () => rtc._session?.window.rtt ?? 0,
       network: () => internet.path.name,
       allowWifiHandover: (peer) => rtc._allowsWifi(peer),
       canRepairMedia: (peer) => rtc.available(peer),

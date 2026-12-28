@@ -141,12 +141,53 @@ abstract interface class CallCamera {
   Future<bool> permission();
 }
 
-// Injected frame sources are confined to the desktop transport simulator.
-// The Android permission adapter has no start, frame, or encoder API.
+// Frame sources are used only on negotiated packet transports.
 abstract interface class FrameCamera implements CallCamera {
   Future<void> start(bool front, {required bool hd});
   Future<Uint8List?> next(int level);
   Future<void> stop();
+}
+
+class ReserveCamera implements FrameCamera {
+  ReserveCamera(this.permissions, this.height);
+  final CallCamera permissions;
+  final int Function() height;
+  static const _channel = MethodChannel('messenger/callVideo');
+  int _epoch = 0;
+  int width = 0, actualHeight = 0;
+
+  @override
+  Future<bool> permission() => permissions.permission();
+
+  @override
+  Future<void> start(bool front, {required bool hd}) async {
+    _epoch++;
+    if (await _channel.invokeMethod<bool>('reserveStart', front) != true) {
+      throw StateError('camera');
+    }
+  }
+
+  @override
+  Future<Uint8List?> next(int level) async {
+    final token = _epoch;
+    final target = height().clamp(144, level == 3 ? 720 : level == 2 ? 480 : 240);
+    for (var n = 0; n < 100 && token == _epoch; n++) {
+      final frame = await _channel.invokeMapMethod<String, dynamic>('reserveNext', target);
+      if (frame != null && token == _epoch) {
+        width = frame['width'] as int;
+        actualHeight = frame['height'] as int;
+        return frame['bytes'] as Uint8List;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 35));
+    }
+    return null;
+  }
+
+  @override
+  Future<void> stop() async {
+    _epoch++;
+    await _channel.invokeMethod<void>('reserveStop');
+  }
 }
 
 class AndroidCallCamera implements CallCamera {
@@ -220,6 +261,8 @@ class CallVideo {
     required this.speed,
     this.internet,
     this.rttMs,
+    this.reserveHeight,
+    this.videoRtt,
     this.waitForHandover,
     this.checkPath,
     this.media,
@@ -311,6 +354,9 @@ class CallVideo {
   final bool hd;
   final String? Function()? internet;
   final int Function()? rttMs;
+  final int Function()? reserveHeight, videoRtt;
+  int _sentBytes = 0, _receivedBytes = 0;
+  int _txWidth = 0, _txHeight = 0;
   final bool Function()? waitForHandover;
   final void Function()? checkPath;
 
@@ -318,8 +364,7 @@ class CallVideo {
   int _congestedUntil = 0;
   int _ceiling = 3;
 
-  // WebRTC has one camera profile. Packet pacing applies only to injected
-  // frame sources in the transport tests.
+  // Native WebRTC controls its own pacing.
   int get captureLevel {
     if (media != null) return media!.connected && !media!.closed ? 3 : 0;
     final cap = hd ? 3 : 2;
@@ -449,6 +494,17 @@ class CallVideo {
     if (elapsed >= 900 || elapsed < 0) {
       sentFps = elapsed > 0 ? (_framesOut * 1000 / elapsed).round() : 0;
       receivedFps = elapsed > 0 ? (_framesIn * 1000 / elapsed).round() : 0;
+      if (reserveHeight != null && elapsed > 0) {
+        update({'videoStats': {
+          'codec': 'JPEG',
+          'kbps': (_sentBytes * 8 / elapsed).round(),
+          'rxKbps': (_receivedBytes * 8 / elapsed).round(),
+          if (_txWidth > 0 && sentFps > 0) 'width': _txWidth,
+          if (_txHeight > 0 && sentFps > 0) 'height': _txHeight,
+          if ((videoRtt?.call() ?? 0) > 0) 'videoRtt': videoRtt!(),
+        }});
+      }
+      _receivedBytes = _sentBytes = 0;
       _framesOut = _framesIn = 0;
       _sampleAt = now;
     }
@@ -485,6 +541,7 @@ class CallVideo {
     } else if (camera is FrameCamera && isVideoImage(plain)) {
       if (!_audioOnly && level > 0 && pathLevel() > 0) {
         usedVideo = true;
+        _receivedBytes += plain.length;
         _framesIn++;
         remote.value = plain;
         _lastRx = js.now();
@@ -559,6 +616,16 @@ class CallVideo {
     if (_closed || _audioOnly || token != generation) return;
     update({'cameraPending': true, 'videoProblem': null});
     try {
+      final connecting = Stopwatch()..start();
+      while (reserveHeight?.call() == 0) {
+        if (connecting.elapsedMilliseconds > 45000 && token == generation) {
+          stop(problem: 'callVideoNetwork');
+          return;
+        }
+        if (token != generation || _closed || _audioOnly) return;
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+      }
+      if (token != generation || _closed || _audioOnly) return;
       final allowed = await camera.permission();
       if (token != generation) return;
       if (!allowed) {
@@ -623,6 +690,11 @@ class CallVideo {
           if (epoch != _streamEpoch) continue;
           if (accepted) {
             usedVideo = true;
+            _sentBytes += frame.length;
+            if (source is ReserveCamera) {
+              _txWidth = source.width;
+              _txHeight = source.actualHeight;
+            }
             _framesOut++;
           } else if (internet?.call() == null ||
               quality < 3 ||
@@ -634,7 +706,11 @@ class CallVideo {
             _congestedUntil = js.now() + 4000;
           }
         }
-        final budget = speed();
+        final h = reserveHeight?.call();
+        final budget = h == null ? speed() : switch (h) {
+          <= 144 => 180, <= 240 => 360, <= 360 => 750,
+          <= 480 => 1400, _ => 2700,
+        };
         final onRelay = internet?.call() != null;
         final interval = frameIntervalMs(
           quality,

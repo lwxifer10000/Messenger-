@@ -374,6 +374,9 @@ void main() {
     () async {
       final x = torCallHarness(), y = torCallHarness();
       final left = _LoopRtc(), right = _LoopRtc();
+      final replacementA = _LoopRtc(), replacementB = _LoopRtc();
+      replacementA.other = replacementB;
+      replacementB.other = replacementA;
       left.other = right;
       right.other = left;
       a = await make(
@@ -381,7 +384,7 @@ void main() {
         voiceA,
         cameraA,
         client: x.client,
-        rtc: () => left,
+        rtc: () => mode == 'onion' ? replacementA : left,
         gateway: x.gateway,
       );
       b = await make(
@@ -389,7 +392,7 @@ void main() {
         voiceB,
         cameraB,
         client: y.client,
-        rtc: () => right,
+        rtc: () => right.started ? replacementB : right,
         gateway: y.gateway,
       );
       connect(a.mesh, b.mesh);
@@ -440,17 +443,31 @@ void main() {
         right.reject = true;
         await call();
         expect(approved, [b.id, a.id]);
-        expect(a.state.call?['reserveRoute'], 'Tor · Onion Audio');
-        expect(b.state.call?['reserveRoute'], 'Tor · Onion Audio');
-        expect(a.core.calls.video, isNull);
+        expect(cameraA.starts + cameraB.starts, 0);
+        await waitFor(() => a.state.call?['reserveRoute'] == 'Tor · Onion Video' &&
+            b.state.call?['reserveRoute'] == 'Tor · Onion Video', 5000);
+        a.core.calls.video!.toggle();
+        await waitFor(() => b.core.calls.video!.remote.value != null, 5000);
+        expect(cameraB.starts, 0);
+        b.core.calls.video!.toggle();
+        await waitFor(() => a.core.calls.video!.remote.value != null, 5000);
         voiceA.say(7);
         voiceB.say(8);
         await waitFor(() => voiceB.played.contains(7) && voiceA.played.contains(8));
         final note = await a.core.sendText(b.id, 'private fallback');
         await waitFor(() => note.status == 'delivered', 10000);
         expect(note['deliveredViaTor'], true);
+        final id = a.state.call?.id;
+        network(b, 'wifi', 3);
+        await waitFor(() => replacementA.opened && replacementB.opened, 8000);
+        expect(a.state.call?.id, id);
+        expect(a.state.call?['reserveRoute'], isNull);
+        expect(b.state.call?['reserveRoute'], isNull);
+        expect(approved, [b.id, a.id]);
+        voiceA.say(9);
+        await waitFor(() => voiceB.played.contains(9));
+        await waitFor(() => proxy.removed == 2);
         a.core.hangUp();
-        await waitFor(() => proxy.removed == 1);
         return;
       }
       if (mode == 'decline') {
