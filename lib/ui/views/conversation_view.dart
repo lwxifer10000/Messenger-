@@ -26,7 +26,7 @@ import 'package:video_player/video_player.dart';
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
 import '../../core/messenger_core.dart'
-    show Core, reText, callSummary, buzzText;
+    show Core, SimplexCallStatus, reText, callSummary, buzzText;
 import '../../simplex/chat.dart' show xftpLimit;
 import '../../crypto/contact_card_codec.dart';
 import '../../services/app_lock.dart';
