@@ -1600,9 +1600,13 @@ abstract class _Base {
 
   bool canCall(Contact? c) =>
       !_suspendTraffic &&
-      !state.settings.maximum &&
       consented(c) &&
-      c?.conflict != true;
+      c?.conflict != true &&
+      (!state.settings.maximum ||
+          (c != null &&
+              rtc._privacyRoute(c.id) &&
+              mobile.paired(c.id) &&
+              (mobile.torReady || rtc.owns(c.id))));
 
   Neighbor? neighborOf(String id, String? node) {
     final ns = state.neighbors;
@@ -2766,6 +2770,7 @@ abstract class _Base {
         calls.hangup();
         return;
       }
+      s.acceptedHere = true;
     }
     await calls.accept();
   }

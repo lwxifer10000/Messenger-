@@ -8,7 +8,7 @@ class _RtcSession {
   CallFeedback? feedback;
   bool connected = false, answered = false;
   bool resumable = false, moving = false, retrySetup = false;
-  bool posted = false;
+  bool posted = false, acceptedHere = false;
   bool incremental = false;
   String? pendingIce;
   Timer? retry;
@@ -37,7 +37,7 @@ class SimplexCalls {
     if (enabled &&
         (c == null ||
             c.ik == null ||
-            c.verification == 'none' ||
+            !c.identityVerified ||
             !_core._activeContact(peer) ||
             _core.state.settings.relayOnly ||
             _core.state.insecureStorage)) {
@@ -64,7 +64,7 @@ class SimplexCalls {
       !_core._suspendTraffic &&
       !_core.state.insecureStorage &&
       _core._activeContact(peer) &&
-      _core.contactOf(peer)?.verification != 'none' &&
+      _core.contactOf(peer)?.identityVerified == true &&
       _core.mobile.paired(peer) &&
       options(peer)?.direct == true;
   RtcOptions? _fileOptions(String peer) {
@@ -121,13 +121,24 @@ class SimplexCalls {
     return value;
   }
 
+  // Maximum keeps signaling on Tor. A configured TLS relay never
+  // silently turns into a direct connection when the relay fails.
+  bool _privacyRoute(String id) {
+    final route = options(id);
+    return route != null &&
+        (route.direct ? approveDirectCall != null : !route.plainTurn);
+  }
+
   bool allowed(String id) =>
       options(id) != null &&
       !_core._delivery.closed &&
       !_core.internet.radioOnly &&
       _core.mobile._known(id) &&
       _core.canCall(_core.contactOf(id));
-  bool available(String id) => allowed(id) && _core.mobile.available(id);
+  bool available(String id) =>
+      allowed(id) &&
+      (!_core.state.settings.maximum || _core.mobile.torReady) &&
+      _core.mobile.available(id);
   bool owns(String peer) => _session?.peer == peer;
   bool active(String peer) => owns(peer) && allowed(peer);
   bool get connected => _session?.connected == true;
@@ -399,6 +410,7 @@ class SimplexCalls {
   bool _recover(String peer, String id, int silenceMs) {
     var s = _session;
     if (s == null) {
+      if (_core.state.settings.maximum) return false;
       final role = _core.calls.wifiRole(peer, id);
       if (role == null) return false;
       // Android can report cellular service before the LAN neighbor expires.
@@ -559,6 +571,11 @@ class SimplexCalls {
     Map<String, Object?> msg, {
     int regather = 1,
   }) async {
+    if (_core.state.settings.maximum &&
+        options(s.peer)?.direct == true &&
+        !s.acceptedHere) {
+      return false;
+    }
     final revision = s.revision;
     bool wanted() =>
         identical(_session, s) &&
@@ -724,7 +741,7 @@ class SimplexCalls {
           _core.state.call?.status != 'ringing') {
         return false;
       }
-      _session = _RtcSession(peer, id, true);
+      _session = _RtcSession(peer, id, true)..acceptedHere = true;
       _core.state.call = {...?_core.state.call, 'simplexCall': true};
     }
     final s = _session;
@@ -740,6 +757,7 @@ class SimplexCalls {
       return sent;
     }
     if (msg['k'] == 'accept') {
+      if (options(peer)?.direct == true && !s.acceptedHere) return false;
       return _negotiate(s, null, {
         ...msg,
         if (s.resumable) 'resume': 1,
@@ -806,6 +824,7 @@ class SimplexCalls {
     var s = _session;
     if (s == null &&
         (kind == 'resumeRequest' || kind == 'resumeOffer' || kind == 'end')) {
+      if (_core.state.settings.maximum) return;
       final role = _core.calls.wifiRole(peer, id);
       if (role == null) return;
       if (kind == 'end') {

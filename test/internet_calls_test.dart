@@ -6,7 +6,9 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart' show MethodCall, StandardMethodCodec;
-import 'package:ripplo/core/app_state.dart' show Msg;
+import 'package:ripplo/core/app_state.dart' show Msg, SecurityProfile;
+import 'package:ripplo/simplex/tor.dart' show TorGateway;
+import 'automatic_routes_test.dart' show torCallHarness;
 import 'package:ripplo/core/direct_document.dart';
 import 'package:image/image.dart' as img;
 import 'package:ripplo/core/call_audio_engine.dart';
@@ -224,6 +226,7 @@ void main() {
     MemoryRawStore? raw,
     SimplexChat? client,
     RtcLink Function()? rtc,
+    TorGateway? gateway,
   }) async {
     final mesh = _AlertMesh();
     final core = Core(
@@ -233,6 +236,7 @@ void main() {
       timing: {...timing, 'callHold': 300, 'callRing': 8000},
       mobileFactory: client == null ? null : () async => client,
       rtcFactory: rtc,
+      torGateway: gateway,
       camera: camera,
       audio: CoreAudio(
         supported: () => true,
@@ -352,6 +356,98 @@ void main() {
       },
       timeout: const Timeout(Duration(minutes: 1)),
     );
+  }
+
+  for (final mode in ['allow', 'decline', 'tls']) {
+  test(
+    'direct 190 Maximum Tor signaling and isolated chat: $mode',
+    () async {
+      final x = torCallHarness(), y = torCallHarness();
+      final left = _LoopRtc(), right = _LoopRtc();
+      left.other = right;
+      right.other = left;
+      a = await make(
+        'Ada',
+        voiceA,
+        cameraA,
+        client: x.client,
+        rtc: () => left,
+        gateway: x.gateway,
+      );
+      b = await make(
+        'Mar',
+        voiceB,
+        cameraB,
+        client: y.client,
+        rtc: () => right,
+        gateway: y.gateway,
+      );
+      connect(a.mesh, b.mesh);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      await waitFor(() => a.state.outbox.isEmpty);
+      final approved = <String>[];
+      for (final (u, other, side, remote) in [(a, b, x, y), (b, a, y, x)]) {
+        u.mesh.offline = true;
+        u.mesh.emit('neighbor', {'node': other.mesh.node, 'up': false});
+        network(u, 'mobile', 2);
+        side.box
+          ..linked = true
+          ..other = remote.box;
+        await u.core.db.put('kv', 'smpFallback/${u.id}/${other.id}', {
+          'conn': 1,
+        });
+        await u.core.changeSecurityProfile(SecurityProfile.maximum);
+        await u.core.mobile.enable(await u.core.mobile.policy());
+        await waitFor(
+          () => u.core.mobile.torReady && u.core.mobile.available(other.id),
+        );
+        expect(side.port(), 9150);
+        expect(u.core.canCall(u.state.contact(other.id)), false);
+        u.core.rtc.approveDirectCall = (peers) async {
+          approved.addAll(peers);
+          return peers.single == other.id && (mode != 'decline' || u == a);
+        };
+        if (mode == 'tls') {
+          await expectLater(
+            u.core.rtc.configure(other.id, RtcOptions.turn('turn:relay.example:3478', 'client', 'test')),
+            throwsFormatException,
+          );
+          await u.core.rtc.configure(other.id, RtcOptions.turn('turns:relay.example:443', 'client', 'test'));
+        }
+        expect(u.core.canCall(u.state.contact(other.id)), true);
+        expect(u.core.xftp.available(other.id), false);
+        await expectLater(
+          u.core.rtc.setChatAllowed(other.id, true),
+          throwsStateError,
+        );
+      }
+      if (mode == 'decline') {
+        await a.core.startVideoCall(b.id);
+        await waitFor(() => b.state.call?.status == 'ringing', 3000);
+        await b.core.acceptCall();
+        expect(approved, [b.id, a.id]);
+        expect(left.started || right.started, false);
+        expect(cameraA.starts + cameraB.starts, 0);
+        return;
+      }
+      await call();
+      expect(approved, mode == 'tls' ? isEmpty : equals([b.id, a.id]));
+      expect(left.options?.direct, mode != 'tls');
+      voiceA.say(7);
+      await waitFor(() => voiceB.played.contains(7));
+      a.core.calls.video!.toggle();
+      await waitFor(() => b.core.calls.video!.remote.value != null);
+      final msg = await a.core.sendText(b.id, 'Tor only while talking');
+      await waitFor(() => msg.status == 'delivered', 10000);
+      expect(msg['deliveredViaTor'], true);
+      expect(msg['deliveryRoute'], isNot('p2p'));
+      expect(x.port(), 9150);
+      expect(y.port(), 9150);
+      a.core.hangUp();
+    },
+  );
+
   }
 
   group('SimpleX WebRTC', () {

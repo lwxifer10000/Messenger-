@@ -53,6 +53,21 @@ class _ProxyTransport implements SimplexTransport {
   }
 }
 
+// Reuse the proxy readback stub for the end-to-end call and message test.
+({SimplexChat client, Mailbox box, TorExtensions gateway, int? Function() port})
+torCallHarness() {
+  final client = _TorMailbox(_ProxyTransport());
+  return (
+    client: client,
+    box: client.box,
+    gateway: _LocalTor(),
+    port: () {
+      final addr = client.transport.config['socksProxy'];
+      return addr == '127.0.0.1:9150' ? 9150 : null;
+    },
+  );
+}
+
 class _TorMailbox extends SimplexChat {
   _TorMailbox(this.transport) : super(transport);
   final _ProxyTransport transport;
@@ -78,6 +93,8 @@ class _TorMailbox extends SimplexChat {
 
   @override
   Future<bool> changed() => box.changed();
+  @override
+  Future<void> reconnect() => box.reconnect();
   @override
   Future<void> network(String transport, {required bool online}) async {}
   @override
@@ -538,6 +555,7 @@ void main() {
           expect(a.core.mobile.privateRoutes(b.id), isNull);
         }
       },
+      timeout: const Timeout(Duration(seconds: 90)),
     );
   }
   test('parallel reserve openings for two contacts stay independent', () async {

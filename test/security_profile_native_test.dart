@@ -12,7 +12,7 @@ void main() {
   if (library == null) return;
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
-    'native SMP stops under Maximum and drains once after explicit consent',
+    'native SMP resumes for new messages while Maximum messages stay pinned',
     () async {
       nodes.clear();
       final smp = File(
@@ -56,16 +56,22 @@ void main() {
       expect(received(), 0);
       await waitFor(() => !a.core.profileBusy);
       await a.core.changeSecurityProfile(SecurityProfile.balanced);
-      await waitFor(() => queued.status == 'delivered', 20000);
+      await waitFor(() => a.core.mobile.available(b.id), 20000);
       expect(x.running, true);
-      expect(received(), 1);
+      await a.core.retry(queued.id);
+      final fresh = await a.core.sendText(b.id, 'ordinary after resume');
+      await waitFor(() => fresh.status == 'delivered', 20000);
+      expect(fresh['torRequired'], isNull);
+      expect(queued['torRequired'], true);
+      expect(queued.waiting, true);
+      expect(received(), 0);
       final reply = await b.core.sendText(a.id, 'reply after resume');
       await waitFor(() => reply.status == 'delivered', 15000);
       expect(
         a.state.msgs(b.id)!.where((m) => m.text == 'reply after resume'),
         hasLength(1),
       );
-      expect(received(), 1);
+      expect(received(), 0);
     },
     timeout: const Timeout(Duration(seconds: 90)),
   );

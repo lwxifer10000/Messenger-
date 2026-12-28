@@ -72,7 +72,7 @@ jobs:
         if: matrix.suite == 'stress'
         run: |
           flutter test --no-pub --reporter expanded --dart-define=TEST_DIRECT_RTC=true \
-            test/internet_calls_test.dart --name 'encrypted audio and video in both directions on SimpleX|direct 189'
+            test/internet_calls_test.dart --name 'encrypted audio and video in both directions on SimpleX|direct 189|direct 190'
       - name: Flutter suite including receipt loss and link warnings
         if: matrix.suite != 'stress'
         run: time flutter test --no-pub -j 2 --reporter expanded --total-shards=4 --shard-index=${{ matrix.suite }}

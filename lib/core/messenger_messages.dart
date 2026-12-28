@@ -1236,7 +1236,9 @@ mixin _Msgs on _Base {
       case 'group':
         await onGroup(f, m);
       case 'call':
-        if (canCall(contactOf(f))) await calls.onSignal(f, m);
+        if (!state.settings.maximum && canCall(contactOf(f))) {
+          await calls.onSignal(f, m);
+        }
     }
   }
 

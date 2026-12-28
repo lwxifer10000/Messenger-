@@ -73,7 +73,7 @@ const Map<String, String> _en = {
   'onionHint':
       'Optional direct text delivery between online SimpleX contacts using temporary onion addresses. Tor remains mandatory even when this option is off.',
   'torConsent':
-      'All active transports use Tor automatically. Your provider may see Tor usage. Connecting can take longer and use more battery.',
+      'Messages and call signaling use Tor. Call media travels outside Tor. Direct calls require permission each time. Your provider may see Tor usage. Connecting can take longer and use more battery.',
   'torHint':
       'No direct internet or local fallback. A working Tor circuit does not confirm delivery.',
   'torDisabled': 'Enable a messaging transport in Network.',
@@ -1668,7 +1668,7 @@ const Map<String, String> _ro = {
   'onionHint':
       'Opțional, mesajele text pot circula direct între contacte SimpleX online, folosind adrese onion temporare. Tor rămâne obligatoriu și când opțiunea este oprită.',
   'torConsent':
-      'Toate transporturile active folosesc Tor automat. Operatorul poate observa folosirea Tor. Conectarea poate dura mai mult și consumă baterie.',
+      'Mesajele și semnalizarea apelurilor folosesc Tor. Sunetul și imaginile circulă în afara Tor. Apelurile directe cer acord la fiecare apel. Operatorul poate observa folosirea Tor. Conectarea poate dura mai mult și consumă baterie.',
   'torHint':
       'Fără trimitere directă prin internet sau prin rețeaua locală. Un circuit Tor activ nu confirmă livrarea.',
   'torDisabled': 'Activează un transport în Rețea.',
