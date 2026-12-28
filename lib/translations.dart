@@ -5,6 +5,19 @@ import 'package:flutter/foundation.dart';
 import 'data/theme_language_prefs.dart';
 
 const Map<String, String> _en = {
+  'directChat': 'Direct messages and files',
+  'directChatHint': 'Opt in on both phones. This contact can see your IP when connecting. Call consent is separate.',
+  'directChatBlocked': 'Maximum Privacy suspends direct messaging and file transfers.',
+  'directCallShort': 'Direct WebRTC · IP visible to participants',
+  'directCallTitle': 'Direct call',
+  'directCallWarning': 'The participants listed above may see your IP address. This permission applies only to this call.',
+  'directCallTor': 'Messages will still use Tor. Call audio and video will go directly between devices.',
+  'directCallAllow': 'Allow this call',
+  'directCallExplain': 'SimpleX carries invitations. The phones connect directly after acceptance. Some mobile networks block direct calls. Try another network if needed.',
+  'monitorDirectChat': 'Contacts with your permission for P2P. Connecting can reveal your IP. This count includes inactive connections.',
+  'monitorDirectCall': 'Contacts configured for direct calls. Participants may see your IP. The count does not indicate active calls.',
+  'torResumeProfile': 'Return to Maximum Privacy to send via Tor',
+  'torPending': 'Waiting for Tor',
   'log_add': 'Add member',
   'log_remove': 'Remove member',
   'log_ban': 'Ban member',
@@ -42,11 +55,11 @@ const Map<String, String> _en = {
   'monitorIdentity': 'Verified identities',
   'monitorProfile': 'Security profile · All chats',
   'monitor_performance':
-      'Try a direct local link before SimpleX for eligible text messages. Your privacy settings still apply.',
+      'Prioritize available direct links for eligible messages. Each contact needs your permission for internet P2P.',
   'monitor_balanced':
-      'Choose a fast available route for each contact. Keep current call settings.',
+      'Use available routes including SimpleX and direct connections you have allowed.',
   'monitor_maximum':
-      'Messages use Tor only. If Tor is unavailable, messages stay queued. Calls, XFTP, automatic updates, discovery, read receipts and automatic previews are off. Alerts are private.',
+      'Messages use Tor only. If Tor is unavailable, messages stay queued. Direct calls require your consent. XFTP, automatic updates, discovery, read receipts and automatic previews are off. Alerts are private.',
   'torLabel': 'Tor for all messages',
   'monitorReadyOnion': 'Local service ready',
   'bridgeLabel': 'Automatic Tor bridges',
@@ -142,12 +155,12 @@ const Map<String, String> _en = {
   'confirm_unban':
       'Lift the ban for {name}? Readmission requires a separate invitation.',
   'gcAdmission':
-      'Allow {name} to join? They will hear audio and see shared video. Online calls use TURN.',
+      'Allow {name} to join? They will hear audio and see shared video. Direct calls may reveal your IP address.',
   'gcAllow': 'Allow participant',
   'gcLocal': 'Local',
-  'gcNetInfo': 'Select 2 or 3 people. Each pair needs SimpleX and TURN. The host can invite up to four people in total including the host.',
+  'gcNetInfo': 'Select 2 or 3 people. Each pair needs SimpleX and a compatible connection. Participants on direct links can see your IP.',
   'gcNetInvite':
-      '{name} invited you over the internet. Joining enables your microphone. Your camera stays off. The TURN provider sees your IP.',
+      '{name} invited you over the internet. Joining enables your microphone. Your camera stays off. Direct connections may reveal your IP to participants.',
   'gcNetConnecting': 'Connecting via WebRTC…',
   'gcRestoring': 'Connecting participants…',
   'gcAdd': 'Add participant',
@@ -156,7 +169,7 @@ const Map<String, String> _en = {
   'gcVoice': 'Group voice call',
   'gcVideo': 'Group video call',
   'gcInfo':
-      'Select 2 or 3 people. Connect via Wi-Fi or Bluetooth. With automatic switching enabled, WebRTC can use mobile data via TURN. Keep Messenger open. Leaving the app ends participation.',
+      'Select 2 or 3 people. Connect via Wi-Fi or Bluetooth. With automatic switching enabled, WebRTC can use mobile data. Direct connections may reveal your IP. Keep Messenger open. Leaving the app ends participation.',
   'gcAll': 'Select all',
   'gcStart': 'Call · {n} selected',
   'gcUnavailable':
@@ -165,7 +178,7 @@ const Map<String, String> _en = {
       'Group call stopped. A participant or connection is unavailable.',
   'gcCameraError': 'Camera unavailable',
   'gcInvitation':
-      '{name} invited you locally. Joining enables your microphone. Your camera stays off. Automatic switching can use mobile data via TURN.',
+      '{name} invited you locally. Joining enables your microphone. Your camera stays off. Automatic switching can use mobile data. Direct connections may reveal your IP.',
   'gcConnecting': 'Waiting for nearby participants…',
   'gcWaiting': 'Waiting',
   'gcJoin': 'Join with microphone',
@@ -253,7 +266,7 @@ const Map<String, String> _en = {
       'No local intermediaries or mesh search. This limits offline reach. SimpleX remains available.',
   'relayOnly': 'Block local calls',
   'relayOnlyHint':
-      'Use only TURN over TLS for calls and WebRTC transfers. Online calls always use TURN. The relay sees your IP.',
+      'Prevent calls over local links. Direct internet calls may reveal your IP to participants.',
   'privateMediaError':
       'Cannot clean this media. You can explicitly send the original as a file, including its metadata.',
   'originalWarning':
@@ -290,7 +303,7 @@ const Map<String, String> _en = {
   'fullGallery': 'Show recent media',
   'fullGalleryHint':
       'Off uses only the Android picker. Manage existing access in Android settings.',
-  'directNotice': 'Relay providers can see your IP address. Online calls require TURN.',
+  'directNotice': 'Relay providers can see your IP address. Direct connections can reveal your IP to contacts.',
   'privacyBusy': 'Finish the call or transfer first.',
   'backupSeparate':
       'Keep the recovery code separate from your backup. Anyone with both can restore your identity and history.',
@@ -383,12 +396,12 @@ const Map<String, String> _en = {
       'If Wi-Fi Direct, local Wi-Fi or Bluetooth drops, both phones must allow switching to the internet. Data charges may apply.',
   'callWifiHandover': 'Switching to the internet…',
   'rtcEnabled': 'WebRTC calls enabled',
-  'rtcIntro': 'WebRTC calls over the internet require TURN. Messenger selects the relay automatically.',
+  'rtcIntro': 'Messenger selects the configured relay automatically.',
   'rtcUser': 'TURN username',
   'rtcPassword': 'TURN password',
   'rtcInvalid': 'Check the TURN host, port, username and password.',
-  'streamTurn': 'Via your TURN relay. Data charges may apply.',
-  'rtcTurn': 'Automatic TURN relay',
+  'streamTurn': 'WebRTC transfer. A direct connection may reveal your IP. Data charges may apply.',
+  'rtcTurn': 'TURN relay',
   'rtcRelayHint':
       'Use turns:host:port for TLS or turn:host:port for UDP and TCP without TLS. Media stays encrypted. Enter client credentials from your provider. Traffic charges may apply.',
   'rtcCheck': 'Test TURN relay',
@@ -417,7 +430,7 @@ const Map<String, String> _en = {
   'rtcRetrying': 'Retrying the connection…',
   'rtcVideoRetry': 'Video stopped. Tap the camera to retry. Audio stays on.',
   'rtcStop': 'Disable and forget call settings',
-  'rtcOff': 'Call relay unavailable',
+  'rtcOff': 'Internet call unavailable',
   'callSetupHint': 'Check SimpleX pairing and connectivity on both phones.',
   'callValidating': 'Waiting for Android to confirm internet access',
   'smpRouteCount': 'SimpleX · {n} paired routes',
@@ -425,7 +438,7 @@ const Map<String, String> _en = {
   'smpGuide':
       'Use a Messenger invitation to pair online, or connect nearby. SimpleX carries encrypted messages over Wi-Fi or mobile data.',
   'smpDisclosure':
-      'Messenger is an independent client for the SimpleX network. Pair by invitation or nearby. Messenger selects an eligible route using recent delivery times. Online calls require TURN. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
+      'Messenger is an independent client for the SimpleX network. Pair by invitation or nearby. Messenger selects an eligible route using recent delivery times. Direct connections can reveal your IP to contacts. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
   'nostrTransport': 'Messaging via Nostr',
   'brambleTransport': 'Messaging via Briar',
   'onionTransport': 'Direct Onion P2P',
@@ -456,7 +469,7 @@ const Map<String, String> _en = {
   'mobileSubmitted': 'Sent to relay · awaiting device confirmation',
   'mobileReconnect': 'Reconnect to relays',
   'mobileDisclosure':
-      'Messenger is an independent client for the SimpleX network. Pair by invitation or nearby. Messenger selects an eligible route using recent delivery times. Local routes remain available. Online calls require TURN. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
+      'Messenger is an independent client for the SimpleX network. Pair by invitation or nearby. Messenger selects an eligible route using recent delivery times. Local routes remain available. Direct connections can reveal your IP to contacts. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
   'sourceCodeLink': 'Source code on GitHub',
   'simplexRules':
       'Minimum age 13. Local rules may require parental approval. Use only for lawful communication. No spam, tracking or resale of relay access. Up to 128 undelivered messages per contact for up to 21 days. Standard files up to 1 GB for 48 hours. No emergency calls.',
@@ -835,7 +848,7 @@ const Map<String, String> _en = {
   'callInternet': 'Internet',
   'netCalls': 'Internet calls',
   'netCallsHint':
-      'Online calls require TURN on both phones. SimpleX carries invitations.',
+      'SimpleX carries invitations. Direct calls can reveal your IP to participants.',
   'callVoiceGaps': 'Voice packets · {reordered} recovered · {missed} missing',
   'callVideoRates': 'Video · {out} sent FPS · {in} received FPS',
   'callHdOnly': 'HD 720p profile, up to 60 FPS',
@@ -849,7 +862,7 @@ const Map<String, String> _en = {
   'callDirectConnecting': 'Connecting WebRTC… Tap again to cancel video.',
   'callDirectUnavailable': 'WebRTC unavailable. The call continues with audio.',
   'callDirectFailed':
-      'Call connection failed. Try another network or a TURN relay.',
+      'Call connection failed. Try another network.',
   'callAwareUnavailable':
       'Video could not connect over Wi-Fi Aware. Audio continues. Try a new call with both devices on the same Wi-Fi network.',
   'callCancelCheck': 'Cancel video check',
@@ -1587,6 +1600,19 @@ const Map<String, String> _en = {
   'githubProfile': 'GitHub profile',
 };
 const Map<String, String> _ro = {
+  'directChat': 'Mesaje și fișiere directe',
+  'directChatHint': 'Ambele persoane trebuie să permită P2P. Contactul îți poate vedea IP-ul la conectare. Apelurile au acord separat.',
+  'directChatBlocked': 'Maximum Privacy suspendă mesajele și transferurile directe.',
+  'directCallShort': 'WebRTC direct · IP vizibil participanților',
+  'directCallTitle': 'Apel direct',
+  'directCallWarning': 'Participanții de mai sus îți pot vedea adresa IP. Acordul este valabil doar pentru acest apel.',
+  'directCallTor': 'Mesajele vor folosi în continuare Tor. Sunetul și imaginile vor circula direct între dispozitive.',
+  'directCallAllow': 'Permite acest apel',
+  'directCallExplain': 'Invitațiile trec prin SimpleX. Telefoanele se conectează direct după acceptare. Unele rețele mobile blochează apelurile directe. În acest caz, încearcă altă rețea.',
+  'monitorDirectChat': 'Contacte pentru care ai permis P2P, inclusiv cele deconectate. La conectare îți pot vedea IP-ul.',
+  'monitorDirectCall': 'Contacte cu apeluri directe configurate. Participanții îți pot vedea IP-ul. Numărul include și contacte fără apel activ.',
+  'torResumeProfile': 'Revino la Maximum Privacy pentru a trimite prin Tor',
+  'torPending': 'Se așteaptă conexiunea Tor',
   'log_add': 'Adaugă membru',
   'log_remove': 'Elimină membrul',
   'log_ban': 'Interzice accesul',
@@ -1624,11 +1650,11 @@ const Map<String, String> _ro = {
   'monitorIdentity': 'Identități verificate',
   'monitorProfile': 'Profil de securitate · Toate conversațiile',
   'monitor_performance':
-      'Pentru textele eligibile, încearcă întâi legătura locală directă, apoi SimpleX. Se păstrează setările de confidențialitate.',
+      'Prioritizează conexiunile directe pentru mesajele eligibile. Permiți P2P prin internet separat pentru fiecare contact.',
   'monitor_balanced':
-      'Alege o rută rapidă disponibilă pentru fiecare contact. Păstrează setările de apel.',
+      'Alege automat dintre rutele disponibile, inclusiv SimpleX și legăturile directe permise de tine.',
   'monitor_maximum':
-      'Mesajele trec exclusiv prin Tor. Dacă Tor nu este disponibil, mesajele așteaptă în coadă. Apelurile, XFTP, actualizările automate, vizibilitatea, confirmările de citire și previzualizările automate sunt oprite. Alertele sunt private.',
+      'Mesajele trec exclusiv prin Tor. Dacă Tor nu este disponibil, mesajele așteaptă în coadă. Apelurile directe necesită acordul tău. XFTP, actualizările automate, vizibilitatea, confirmările de citire și previzualizările automate sunt oprite. Alertele sunt private.',
   'torLabel': 'Tor pentru toate mesajele',
   'monitorReadyOnion': 'Serviciu local pregătit',
   'bridgeLabel': 'Punți Tor automate',
@@ -1724,12 +1750,12 @@ const Map<String, String> _ro = {
   'confirm_unban':
       'Ridici interdicția pentru {name}? Readmiterea necesită o invitație separată.',
   'gcAdmission':
-      'Permiți intrarea lui {name}? Va auzi sunetul și va vedea imaginile partajate. Apelurile online folosesc TURN.',
+      'Permiți intrarea lui {name}? Va auzi sunetul și va vedea imaginile partajate. Apelurile directe pot dezvălui adresa ta IP.',
   'gcAllow': 'Permite intrarea',
   'gcLocal': 'Rețea locală',
-  'gcNetInfo': 'Alege 2 sau 3 persoane. Fiecare pereche are nevoie de SimpleX și TURN. Grupul poate avea cel mult patru participanți, inclusiv inițiatorul.',
+  'gcNetInfo': 'Alege 2 sau 3 persoane. Fiecare pereche are nevoie de SimpleX și o conexiune compatibilă. Participanții conectați direct îți pot vedea IP-ul.',
   'gcNetInvite':
-      '{name} te invită prin internet. Intrarea activează microfonul. Camera rămâne oprită. Furnizorul TURN îți vede adresa IP.',
+      '{name} te invită prin internet. Intrarea activează microfonul. Camera rămâne oprită. Participanții conectați direct îți pot vedea IP-ul.',
   'gcNetConnecting': 'Se conectează prin WebRTC…',
   'gcRestoring': 'Se conectează participanții…',
   'gcAdd': 'Adaugă participant',
@@ -1738,7 +1764,7 @@ const Map<String, String> _ro = {
   'gcVoice': 'Apel audio de grup',
   'gcVideo': 'Apel video de grup',
   'gcInfo':
-      'Alege 2 sau 3 persoane. Conectați-vă prin Wi-Fi sau Bluetooth. Cu trecerea automată activă, WebRTC poate folosi date mobile prin TURN. Dacă treci aplicația în fundal, părăsești apelul.',
+      'Alege 2 sau 3 persoane. Conectați-vă prin Wi-Fi sau Bluetooth. Cu trecerea automată activă, WebRTC poate folosi date mobile. Conexiunile directe îți pot dezvălui IP-ul. Dacă treci aplicația în fundal, părăsești apelul.',
   'gcAll': 'Selectează toți',
   'gcStart': 'Apelează · {n} selectați',
   'gcUnavailable':
@@ -1747,7 +1773,7 @@ const Map<String, String> _ro = {
       'Apelul s-a oprit. Un participant sau o conexiune nu mai este disponibilă.',
   'gcCameraError': 'Camera nu este disponibilă',
   'gcInvitation':
-      '{name} te invită la un apel local. Intrarea activează microfonul. Camera rămâne oprită. Trecerea automată poate folosi date mobile prin TURN.',
+      '{name} te invită la un apel local. Intrarea activează microfonul. Camera rămâne oprită. Trecerea automată poate folosi date mobile. Conexiunile directe îți pot dezvălui IP-ul.',
   'gcConnecting': 'Se așteaptă participanții din apropiere…',
   'gcWaiting': 'În așteptare',
   'gcJoin': 'Intră cu microfonul pornit',
@@ -1838,7 +1864,7 @@ const Map<String, String> _ro = {
       'Fără intermediari locali sau căutare în rețeaua mesh. Raza de livrare offline scade. SimpleX rămâne disponibil.',
   'relayOnly': 'Blochează apelurile locale',
   'relayOnlyHint':
-      'Permite doar TURN prin TLS pentru apeluri și transferuri WebRTC. Apelurile online folosesc mereu TURN. Releul îți vede adresa IP.',
+      'Blochează apelurile locale. În apelurile directe prin internet, participanții îți pot vedea IP-ul.',
   'privateMediaError':
       'Nu am putut elimina metadatele. Poți trimite explicit originalul ca fișier, cu metadatele sale.',
   'originalWarning':
@@ -1874,7 +1900,7 @@ const Map<String, String> _ro = {
   'fullGallery': 'Arată fișierele recente',
   'fullGalleryHint':
       'Când opțiunea este oprită folosești doar selectorul Android. Poți revoca accesul existent din setările Android.',
-  'directNotice': 'Furnizorii de relee îți pot vedea IP-ul. Apelurile online necesită TURN.',
+  'directNotice': 'Furnizorii de relee îți pot vedea IP-ul. Conexiunile directe pot dezvălui contactelor adresa ta IP.',
   'privacyBusy': 'Încheie mai întâi apelul sau transferul.',
   'backupSeparate':
       'Păstrează codul de recuperare separat de copie. Cine le deține pe amândouă îți poate restaura identitatea și istoricul.',
@@ -1968,12 +1994,12 @@ const Map<String, String> _ro = {
       'Dacă se pierde legătura Wi-Fi, Wi-Fi Direct sau Bluetooth, ambele telefoane trebuie să permită trecerea la internet. Se pot aplica tarife de date.',
   'callWifiHandover': 'Se trece la internet…',
   'rtcEnabled': 'Apeluri WebRTC activate',
-  'rtcIntro': 'Apelurile WebRTC prin internet necesită TURN. Messenger alege automat releul.',
+  'rtcIntro': 'Messenger alege automat releul configurat.',
   'rtcUser': 'Utilizator TURN',
   'rtcPassword': 'Parolă TURN',
   'rtcInvalid': 'Verifică gazda, portul, utilizatorul și parola TURN.',
-  'streamTurn': 'Prin releul tău TURN. Datele pot fi taxate.',
-  'rtcTurn': 'Releu TURN automat',
+  'streamTurn': 'Transfer WebRTC. O conexiune directă îți poate dezvălui IP-ul. Datele pot fi taxate.',
+  'rtcTurn': 'Releu TURN',
   'rtcRelayHint':
       'Folosește turns:gazdă:port pentru TLS sau turn:gazdă:port pentru UDP și TCP fără TLS. Apelul rămâne criptat. Introdu datele de acces de la furnizor. Se pot aplica tarife.',
   'rtcCheck': 'Testează releul TURN',
@@ -2003,7 +2029,7 @@ const Map<String, String> _ro = {
   'rtcVideoRetry':
       'Video s-a oprit. Atinge camera pentru a reîncerca. Apelul audio continuă.',
   'rtcStop': 'Dezactivează și uită setările de apel',
-  'rtcOff': 'Releu de apel indisponibil',
+  'rtcOff': 'Apel indisponibil prin internet',
   'callSetupHint': 'Verifică asocierea SimpleX și conexiunea ambelor telefoane.',
   'callValidating': 'Android verifică accesul la internet',
   'smpRouteCount': 'SimpleX · {n} rute asociate',
@@ -2011,7 +2037,7 @@ const Map<String, String> _ro = {
   'smpGuide':
       'Asociați telefoanele prin invitație sau în apropiere. SimpleX transmite mesajele criptate prin Wi-Fi sau date mobile.',
   'smpDisclosure':
-      'Messenger este un client independent pentru rețeaua SimpleX. Asociere prin invitație sau în apropiere. Messenger alege o rută permisă în funcție de timpii recenți de livrare. Apelurile online necesită TURN. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
+      'Messenger este un client independent pentru rețeaua SimpleX. Asociere prin invitație sau în apropiere. Messenger alege o rută permisă în funcție de timpii recenți de livrare. Conexiunile directe pot dezvălui contactelor adresa ta IP. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
   'nostrTransport': 'Mesagerie prin Nostr',
   'brambleTransport': 'Mesagerie prin Briar',
   'onionTransport': 'Conexiune directă Onion P2P',
@@ -2045,7 +2071,7 @@ const Map<String, String> _ro = {
   'mobileSubmitted': 'Preluat de releu · se așteaptă confirmarea telefonului',
   'mobileReconnect': 'Reconectează releele',
   'mobileDisclosure':
-      'Messenger este un client independent pentru rețeaua SimpleX. Asociere prin invitație sau în apropiere. Messenger alege o rută permisă în funcție de timpii recenți de livrare. Legăturile locale rămân disponibile. Apelurile online necesită TURN. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
+      'Messenger este un client independent pentru rețeaua SimpleX. Asociere prin invitație sau în apropiere. Messenger alege o rută permisă în funcție de timpii recenți de livrare. Legăturile locale rămân disponibile. Conexiunile directe pot dezvălui contactelor adresa ta IP. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
   'sourceCodeLink': 'Cod sursă pe GitHub',
   'simplexRules':
       'Vârsta minimă este de 13 ani. Regulile locale pot cere acordul părinților. Folosește rețeaua doar pentru comunicări legale. Fără spam, urmărire sau revânzarea accesului la relee. Cel mult 128 de mesaje nelivrate pe contact, până la 21 de zile. Fișiere standard de până la 1 GB, timp de 48 de ore. Fără apeluri de urgență.',
@@ -2432,7 +2458,7 @@ const Map<String, String> _ro = {
   'callInternet': 'Internet',
   'netCalls': 'Apeluri prin internet',
   'netCallsHint':
-      'Apelurile online necesită TURN pe ambele telefoane. SimpleX transmite invitațiile.',
+      'SimpleX transmite invitațiile. Participanții la apeluri directe îți pot vedea IP-ul.',
   'callVoiceGaps': 'Pachete audio · {reordered} recuperate · {missed} lipsă',
   'callVideoRates': 'Video · {out} FPS la trimitere · {in} FPS la recepție',
   'callHdOnly': 'Profil HD 720p, până la 60 FPS',
@@ -2450,7 +2476,7 @@ const Map<String, String> _ro = {
       'Se conectează WebRTC… Apasă din nou pentru a anula imaginea.',
   'callDirectUnavailable': 'WebRTC indisponibil. Apelul continuă cu sunet.',
   'callDirectFailed':
-      'Apelul nu s-a conectat. Încearcă altă rețea sau un releu TURN.',
+      'Apelul nu s-a conectat. Încearcă altă rețea.',
   'callAwareUnavailable':
       'Conexiunea video prin Wi-Fi Aware a eșuat. Apelul continuă cu sunet. Pentru video, încercați un apel nou cu ambele dispozitive în aceeași rețea Wi-Fi.',
   'callCancelCheck': 'Anulează verificarea conexiunii video',

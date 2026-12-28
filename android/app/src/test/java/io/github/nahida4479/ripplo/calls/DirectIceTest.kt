@@ -5,6 +5,7 @@ import org.junit.Test
 
 class DirectIceTest {
     private val turn = IcePolicy(false, "turn.example:5349", "alice", "hidden")
+    private val direct = IcePolicy(false, direct = true)
     private val mobile = "a=candidate:1 1 udp 100 2001:db8:1::1 51000 typ host"
     private val wifi = "a=candidate:2 1 udp 50 192.168.10.3 50000 typ host"
     private val header = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\na=fingerprint:sha-256 01:02\r\n"
@@ -12,6 +13,56 @@ class DirectIceTest {
     private val voice = "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"
     private val video = "m=video 9 UDP/TLS/RTP/SAVPF 96\r\n"
     private fun refuses(block: () -> String) = assertTrue(runCatching(block).isFailure)
+
+    @Test fun directRequiresExplicitModeWithoutIceServers() {
+        assertFalse(direct.lan)
+        assertFalse(direct.relayOnly)
+        assertTrue(direct.turnUrls().isEmpty())
+        assertTrue(runCatching { direct.copy(lan = true) }.isFailure)
+        assertTrue(runCatching { direct.copy(user = "unused") }.isFailure)
+        assertTrue(runCatching { direct.copy(plainTurn = true) }.isFailure)
+        assertTrue(runCatching { turn.copy(direct = true) }.isFailure)
+        assertTrue(runCatching { direct.copy(direct = false) }.isFailure)
+    }
+
+    @Test fun publicDirectDescriptionsKeepOnlyGlobalUdpCandidates() {
+        val v6 = mobile.replace("2001:db8:1::1", "2606:4700:4700::1111")
+        val v4 = wifi.replace("192.168.10.3", "1.1.1.1").replace("host", "prflx")
+        val raw = header + file + "c=IN IP4 192.168.10.3\r\n" +
+            "$wifi\r\n$v6 network-id 2 network-cost 900\r\n$v4\r\n" +
+            v6.replace("host", "relay") + "\r\n" + v6.replace("host", "srflx") + "\r\n"
+        val safe = DirectIce.description(raw, direct, false, false)
+        assertTrue(safe.contains(v6) && safe.contains(v4))
+        assertFalse(safe.contains("192.168.") || safe.contains("network-"))
+        assertFalse(safe.contains("relay") || safe.contains("srflx"))
+        assertEquals(safe, DirectIce.description(safe, direct, false, true))
+        assertTrue(StagedIce.usable(safe, direct))
+        assertFalse(StagedIce.usable(safe, turn))
+        assertFalse(StagedIce.usable(safe, IcePolicy(true)))
+        refuses { DirectIce.description(raw, direct, false, true) }
+        refuses { DirectIce.description(safe, turn, false, true) }
+        refuses { DirectIce.description(safe, IcePolicy(true), false, true) }
+        for (invalid in listOf(v6.replace("udp", "tcp"), v6.replace("host", "srflx"),
+            v6.replace("host", "relay"), "$v4 raddr 10.1.1.1 rport 50000")) {
+            refuses { DirectIce.description(safe + invalid, direct, false, true) }
+        }
+    }
+
+    @Test fun directRefusesPrivateAndSpecialAddressesIncludingLateCandidates() {
+        for (ip in listOf("127.0.0.1", "localhost", "10.0.0.2", "100.64.0.1", "100.127.255.1",
+            "169.254.1.2", "172.16.0.1", "192.168.1.2", "198.18.1.2", "203.0.113.1",
+            "224.0.0.1", "::", "::1", "fd00::1", "fe80::a", "2001:db8::1", "2002::1",
+            "::ffff:c0a8:101", "64:ff9b::a01:101", "ff02::1", "3fff:123::1")) {
+            val bad = wifi.replace("192.168.10.3", ip)
+            val sdp = header + file + bad
+            assertFalse(ip, StagedIce.usable(sdp, direct))
+            refuses { DirectIce.description(sdp, direct, false, true) }
+            val store = LocalIce()
+            store.add(0, null, bad)
+            assertTrue(ip, runCatching { store.description(header + file, direct, false) }
+                .exceptionOrNull() is NoIceAddress)
+        }
+    }
 
     @Test fun supplementalIceNeedsTheSameSessionAndUsefulAddresses() {
         val base = header + file + "a=mid:data\r\na=ice-ufrag:abc\r\na=ice-pwd:secret\r\n" + wifi + "\r\n"

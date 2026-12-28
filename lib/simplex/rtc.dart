@@ -1,4 +1,4 @@
-import 'managed_turn.dart';
+import 'dart:io';
 
 import 'dart:convert';
 import 'dart:async';
@@ -10,26 +10,21 @@ import '../util/byte_encoding.dart' show hex, random;
 class RtcOptions {
   static const defaultWifiHandover = true;
 
-  RtcOptions.managed(ManagedTurn broker)
-    : _managed = broker,
-      server = 'turn.cloudflare.com:443',
+  const RtcOptions.direct()
+    : server = '',
       user = '',
       password = '',
-      wifiHandover = true,
+      wifiHandover = false,
       plainTurn = false;
-  final ManagedTurn? _managed;
-  bool get automatic => _managed != null;
-  void clearLease() => _managed?.clear();
-  Future<Map<String, Object>> resolve() async =>
-      _managed == null ? values : await _managed.resolve();
+  bool get direct => server.isEmpty;
+  Future<Map<String, Object>> resolve() async => values;
 
   RtcOptions.turn(
     String address,
     this.user,
     this.password, {
     this.wifiHandover = defaultWifiHandover,
-  }) : _managed = null,
-       plainTurn = address.startsWith('turn:'),
+  }) : plainTurn = address.startsWith('turn:'),
        server = address.replaceFirst(RegExp(r'^turns?:'), '') {
     final parts = server.split(':');
     final port = parts.length == 2 ? int.tryParse(parts.last) : null;
@@ -42,9 +37,9 @@ class RtcOptions {
         parts.first
             .split('.')
             .any(
-              (l) =>
-                  !RegExp(r'^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$')
-                      .hasMatch(l),
+              (l) => !RegExp(
+                r'^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$',
+              ).hasMatch(l),
             ) ||
         user.isEmpty ||
         password.isEmpty ||
@@ -81,19 +76,16 @@ class RtcOptions {
     );
   }
 
-  Map<String, Object> toStored() => {
-    'v': 1,
-    'mode': 'turn',
-    'wifiHandover': wifiHandover,
-    ...values,
-  };
+  Map<String, Object> toStored() => direct
+      ? throw StateError('direct not persisted as relay')
+      : {'v': 1, 'mode': 'turn', 'wifiHandover': wifiHandover, ...values};
 
   final String server, user, password;
   final bool wifiHandover, plainTurn;
-  bool get relayOnly => true;
+  bool get relayOnly => !direct;
   String get address => plainTurn ? 'turn:$server' : server;
-  Map<String, Object> get values => automatic
-      ? throw StateError('ephemeral TURN')
+  Map<String, Object> get values => direct
+      ? const {'direct': true}
       : {
           if (server.isNotEmpty) ...{
             'server': server,
@@ -123,6 +115,10 @@ class AndroidRtcLink implements RtcLink {
   final _description = Completer<String>();
   bool _closed = false;
   bool _group = false;
+  bool _chat = false, _direct = false;
+  AndroidRtcLink.chat() : file = null, _probe = false {
+    _chat = true;
+  }
   AndroidRtcLink.group() : file = null, _probe = false {
     _group = true;
   }
@@ -134,7 +130,9 @@ class AndroidRtcLink implements RtcLink {
   void Function(String)? onFinalIce;
 
   Future<void> addFinalIce(String sdp) async {
-    if (_closed || onFinalIce == null || !validRtcSdp(sdp)) return;
+    if (_closed || onFinalIce == null || !validRtcSdp(sdp, direct: _direct)) {
+      return;
+    }
     try {
       await _channel.invokeMethod<bool>('iceFinal', {
         'token': _token,
@@ -148,9 +146,7 @@ class AndroidRtcLink implements RtcLink {
   /// Allocate a relay candidate without sending an offer or starting media.
   static Future<bool> checkRelay(RtcOptions options) async {
     if (options.server.isEmpty) return false;
-    final forced = options.automatic
-        ? options
-        : RtcOptions.turn(options.address, options.user, options.password);
+    final forced = options;
     final probe = AndroidRtcLink._probe();
     try {
       final sdp = await probe
@@ -182,6 +178,11 @@ class AndroidRtcLink implements RtcLink {
     void Function(bool) connection,
   ) async {
     if (_closed) throw StateError('closed');
+    _direct = config.direct;
+    if ((_chat && !_direct) ||
+        (offer != null && !validRtcSdp(offer, direct: _direct))) {
+      throw const FormatException('RTC offer');
+    }
     final ice = await config.resolve();
     if (_closed) throw StateError('closed');
     if (_events.isEmpty) {
@@ -196,7 +197,9 @@ class AndroidRtcLink implements RtcLink {
       if (_closed) return;
       switch (method) {
         case 'iceFinal':
-          if (value is String && validRtcSdp(value)) onFinalIce?.call(value);
+          if (value is String && validRtcSdp(value, direct: _direct)) {
+            onFinalIce?.call(value);
+          }
         case 'description':
           if (!_description.isCompleted) _description.complete(value as String);
         case 'open':
@@ -220,6 +223,7 @@ class AndroidRtcLink implements RtcLink {
       if (_probe) 'probe': true,
       if (onFinalIce != null) 'incremental': true,
       if (_group) 'group': true,
+      if (_chat) 'chat': true,
     });
     return _description.future.timeout(const Duration(seconds: 11));
   }
@@ -267,7 +271,34 @@ class AndroidRtcLink implements RtcLink {
   }
 }
 
-bool validRtcSdp(Object? sdp) {
+bool _publicCandidate(List<String> fields) {
+  final ip = InternetAddress.tryParse(fields[4]);
+  final port = int.tryParse(fields[5]);
+  if (ip == null ||
+      ip.isLinkLocal ||
+      ip.isLoopback ||
+      ip.isMulticast ||
+      fields[4].contains('%') ||
+      port == null ||
+      port < 1 ||
+      port > 65535 ||
+      fields.contains('raddr')) {
+    return false;
+  }
+  final b = ip.rawAddress;
+  if (b.length == 16) {
+    return (b[0] & 224) == 32 &&
+        !(b[0] == 32 && b[1] == 1 && b[2] == 13 && b[3] == 184);
+  }
+  return b[0] != 0 &&
+      b[0] != 10 &&
+      b[0] < 224 &&
+      !(b[0] == 172 && b[1] >= 16 && b[1] <= 31) &&
+      !(b[0] == 192 && b[1] == 168) &&
+      !(b[0] == 100 && b[1] >= 64 && b[1] <= 127);
+}
+
+bool validRtcSdp(Object? sdp, {bool direct = false}) {
   if (sdp is! String ||
       sdp.length > 8192 ||
       !sdp.startsWith('v=0') ||
@@ -282,7 +313,10 @@ bool validRtcSdp(Object? sdp) {
       if (fields.length < 8 ||
           fields[2].toLowerCase() != 'udp' ||
           fields[6] != 'typ' ||
-          fields[7] != 'relay') {
+          (direct
+              ? (!const {'host', 'prflx'}.contains(fields[7]) ||
+                    !_publicCandidate(fields))
+              : fields[7] != 'relay')) {
         return false;
       }
     }
@@ -291,6 +325,7 @@ bool validRtcSdp(Object? sdp) {
       .convert(sdp)
       .where((e) => e.startsWith('m='));
   return lines.length == 1 &&
-      RegExp(r'^m=application [0-9]+ UDP/DTLS/SCTP webrtc-datachannel$')
-          .hasMatch(lines.single);
+      RegExp(
+        r'^m=application [0-9]+ UDP/DTLS/SCTP webrtc-datachannel$',
+      ).hasMatch(lines.single);
 }

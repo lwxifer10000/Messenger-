@@ -22,14 +22,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        channel: ${{ fromJSON(github.ref_name == 'build/messenger-smp-stable-188' && '["separate"]' || '["original"]') }}
+        channel: ${{ fromJSON(github.ref_name == 'build/messenger-smp-test-189' && '["separate"]' || '["original"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       TZ: Europe/Warsaw
       MESSENGER_STABLE_SEPARATE: ${{ matrix.channel == 'separate' }}
       MESSENGER_SMP: ${{ startsWith(github.ref_name, 'build/messenger-smp-') }}
-      MESSENGER_TURN_BROKER: ${{ vars.MESSENGER_TURN_BROKER }}
       GRADLE_OPTS: -Dorg.gradle.parallel=true
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -37,7 +36,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
       - name: Verify previous ARM64 artifact for snapshot-only changes
-        if: github.ref_name != 'build/messenger-smp-stable-188'
+        if: github.ref_name != 'build/messenger-smp-test-189'
         id: previous
         env:
           GH_TOKEN: ${{ github.token }}
@@ -96,7 +95,7 @@ jobs:
       - name: Compile full Release for ARM64 without signing credentials
         if: steps.previous.outputs.reused != 'true'
         run: |
-          time flutter build apk --release --flavor full --target-platform android-arm64 --no-pub --dart-define=MESSENGER_COMMIT="$GITHUB_SHA" --dart-define=MESSENGER_TURN_BROKER="$MESSENGER_TURN_BROKER" --dart-define=MESSENGER_SMP="$MESSENGER_SMP"
+          time flutter build apk --release --flavor full --target-platform android-arm64 --no-pub --dart-define=MESSENGER_COMMIT="$GITHUB_SHA" --dart-define=MESSENGER_SMP="$MESSENGER_SMP"
           apk=build/app/outputs/flutter-apk/app-full-release.apk
           test -s "$apk"
           manifest=build/app/intermediates/packaged_manifests/fullRelease/processFullReleaseManifestForPackage/AndroidManifest.xml
@@ -122,7 +121,7 @@ jobs:
           PYCODE
           sha256sum "$apk" >> "$GITHUB_STEP_SUMMARY"
       - name: Verify release identity and transport libraries
-        if: github.ref_name == 'build/messenger-smp-stable-188'
+        if: github.ref_name == 'build/messenger-smp-test-189'
         run: |
           set -euo pipefail
           export PATH="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1):$PATH"
@@ -130,7 +129,7 @@ jobs:
           app=org.meshchat.messenger
           if [[ "$MESSENGER_STABLE_SEPARATE" == true ]]; then app="$app.stable"; fi
           aapt2 dump badging "$apk" > "$RUNNER_TEMP/package-info"
-          grep -F "package: name='$app' versionCode='6788' versionName='0.66.188'" "$RUNNER_TEMP/package-info"
+          grep -F "package: name='$app' versionCode='6789' versionName='0.66.189'" "$RUNNER_TEMP/package-info"
           grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/package-info"
           grep -F "application-label:'Messenger'" "$RUNNER_TEMP/package-info"
           if grep -q 'application-debuggable' "$RUNNER_TEMP/package-info"; then exit 1; fi

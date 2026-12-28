@@ -5,18 +5,21 @@ import livekit.org.webrtc.PeerConnection
 import livekit.org.webrtc.PeerConnectionFactory
 import java.net.InetAddress
 
-/** One ICE policy shared by audio, video, and the control and file channels.
- * LAN calls never use public services. Internet sessions require TURN. */
+/** Local, direct internet and relay-only are disjoint. A missing relay
+ * configuration must never silently enable a direct connection. */
 internal data class IcePolicy(
     val lan: Boolean,
     val server: String? = null,
     val user: String? = null,
     val password: String? = null,
     val plainTurn: Boolean = false,
+    val direct: Boolean = false,
 ) {
-    val relayOnly get() = !lan
+    val relayOnly get() = !lan && !direct
     init {
-        require(lan == (server == null))
+        require(!(lan && direct))
+        require(relayOnly == (server != null))
+        require(server != null || (user == null && password == null))
         require(!plainTurn || server != null)
         if (server != null) {
             require(Regex("""[A-Za-z0-9.-]{1,253}:[0-9]{1,5}""").matches(server))
@@ -40,13 +43,16 @@ internal data class IcePolicy(
         else -> 3500L
     }
 
-    override fun toString() = "IcePolicy(lan=$lan, turn=${server != null}, relayOnly=$relayOnly)"
+    override fun toString() = "IcePolicy(lan=$lan, direct=$direct, relayOnly=$relayOnly)"
 
     companion object {
-        fun from(call: io.flutter.plugin.common.MethodCall, local: Boolean) =
-            if (local) IcePolicy(true) else IcePolicy(false,
+        fun from(call: io.flutter.plugin.common.MethodCall, local: Boolean): IcePolicy {
+            val direct = call.argument<Boolean>("direct") == true
+            require(!direct || (!local && call.argument<Boolean>("relayOnly") != true))
+            return if (local) IcePolicy(true) else IcePolicy(false,
                 call.argument("server"), call.argument("user"), call.argument("password"),
-                call.argument<Boolean>("plainTurn") == true)
+                call.argument<Boolean>("plainTurn") == true, direct)
+        }
     }
 }
 
@@ -102,11 +108,41 @@ internal object DirectIce {
         return high in 252..253 || !lan && high in 32..63
     }
 
-    private fun candidate(line: String, policy: IcePolicy): Boolean {
+    // Called after numeric validation. Do not expose private interface
+    // addresses to a remote contact or accept them as internet destinations.
+    private fun publicAddress(host: String): Boolean {
+        if (':' !in host) {
+            val (a, b, c) = host.split('.').map { it.toInt() }
+            return when (a) {
+                10 -> false
+                100 -> b !in 64..127
+                169 -> b != 254
+                172 -> b !in 16..31
+                192 -> b != 168 && !(b == 0 && c in listOf(0, 2)) && !(b == 88 && c == 99)
+                198 -> b !in 18..19 && !(b == 51 && c == 100)
+                203 -> !(b == 0 && c == 113)
+                else -> true
+            }
+        }
+        // Restrict to native global unicast. Exclude transition mechanisms,
+        // protocol assignments and documentation ranges.
+        val bytes = InetAddress.getByName(host).address
+        val first = ((bytes[0].toInt() and 255) shl 8) or (bytes[1].toInt() and 255)
+        val second = ((bytes[2].toInt() and 255) shl 8) or (bytes[3].toInt() and 255)
+        return first in 0x2000..0x3fff &&
+            !(first == 0x2001 && (second <= 0x01ff || second == 0x0db8)) &&
+            first != 0x2002 && first != 0x3ffe && !(first == 0x3fff && second < 0x1000)
+    }
+
+    fun candidate(line: String, policy: IcePolicy): Boolean {
         val fields = line.trimEnd().split(Regex(""" +"""))
         if (fields.size < 8 || fields[1] != "1" || !fields[2].equals("udp", true) ||
             fields[5].toIntOrNull() !in 1..65535 || fields[6] != "typ" || !allowed(fields[4], policy.lan)) return false
-        if (!policy.lan) return fields[7] == "relay"
+        if (policy.relayOnly) return fields[7] == "relay"
+        if (policy.direct) {
+            return (fields[7] == "host" || fields[7] == "prflx") && publicAddress(fields[4]) &&
+                fields.none { it.equals("raddr", true) || it.equals("rport", true) }
+        }
         return fields[7] == "host" &&
             fields.none { it.equals("raddr", true) || it.equals("rport", true) }
     }
@@ -220,13 +256,8 @@ internal object StagedIce {
     private fun candidates(sdp: String) = sdp.lineSequence()
         .filter { it.startsWith("a=candidate:") }.toSet()
 
-    fun usable(sdp: String, policy: IcePolicy): Boolean {
-        val lines = candidates(sdp)
-        return when {
-            policy.server != null -> lines.any { it.split(' ').getOrNull(7) == "relay" }
-            else -> lines.isNotEmpty()
-        }
-    }
+    fun usable(sdp: String, policy: IcePolicy): Boolean =
+        candidates(sdp).any { DirectIce.candidate(it, policy) }
 
     // Both descriptions have already passed DirectIce.description. Bind
     // supplements to the same fingerprint, ICE credentials and media id.

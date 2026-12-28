@@ -27,7 +27,81 @@ class SimplexCalls {
   SimplexCalls._(this._core, this._create);
   final _Base _core;
   final RtcLink Function()? _create;
-  final _automatic = <String, RtcOptions>{};
+  Future<bool> Function(List<String>)? approveDirectCall;
+  final _chatKeys = <String, String>{};
+  String get _chatRoot => 'directChat/${_core.me.id}';
+  bool chatAllowed(String peer) =>
+      _chatKeys[peer] != null && _chatKeys[peer] == _core.contactOf(peer)?.ik;
+  Future<void> setChatAllowed(String peer, bool enabled) async {
+    final c = _core.contactOf(peer);
+    if (enabled &&
+        (c == null ||
+            c.ik == null ||
+            c.verification == 'none' ||
+            !_core._activeContact(peer) ||
+            _core.state.settings.relayOnly ||
+            _core.state.insecureStorage)) {
+      throw StateError('contact verification required');
+    }
+    if (!enabled) {
+      _chatKeys.remove(peer);
+      _core._directChat.close(peer);
+      _core.documents.cancelInternet(peer);
+      await _core.db.del('kv', '$_chatRoot/$peer');
+    } else {
+      final key = c!.ik!;
+      await _core.db.put('kv', '$_chatRoot/$peer', key);
+      if (identical(c, _core.contactOf(peer)) && key == c.ik) {
+        _chatKeys[peer] = key;
+      }
+    }
+    _core.state.touch();
+  }
+
+  bool _canChat(String peer) =>
+      chatAllowed(peer) &&
+      !_core.state.settings.relayOnly &&
+      !_core._suspendTraffic &&
+      !_core.state.insecureStorage &&
+      _core._activeContact(peer) &&
+      _core.contactOf(peer)?.verification != 'none' &&
+      _core.mobile.paired(peer) &&
+      options(peer)?.direct == true;
+  RtcOptions? _fileOptions(String peer) {
+    final value = options(peer);
+    if (_core.state.settings.maximum || _core._suspendTraffic) return null;
+    return value?.direct == true && !_canChat(peer) ? null : value;
+  }
+
+  Future<bool> _approve(List<String> peers) async {
+    final direct = peers.where((id) => options(id)?.direct == true).toList();
+    if (direct.isEmpty) return true;
+    final identity = {for (final id in direct) id: _core.contactOf(id)?.ik};
+    final profile = _core.state.settings.profile;
+    final prompt = approveDirectCall;
+    if (prompt == null || _core._suspendTraffic || _core._delivery.closed) {
+      return false;
+    }
+    try {
+      return await prompt(List.unmodifiable(direct)) &&
+          profile == _core.state.settings.profile &&
+          !_core._suspendTraffic &&
+          !_core._delivery.closed &&
+          direct.every(
+            (id) =>
+                identity[id] != null &&
+                _core.contactOf(id)?.ik == identity[id] &&
+                allowed(id) &&
+                options(id)?.direct == true,
+          );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  bool _validSdp(String peer, Object? sdp) =>
+      validRtcSdp(sdp, direct: options(peer)?.direct == true);
+
   final _options = <String, RtcOptions?>{};
   final _ended = <String, int>{};
   _RtcSession? _session;
@@ -36,13 +110,12 @@ class SimplexCalls {
   bool get supported => _create != null && _core.mobile.supported;
   RtcOptions? options(String id) {
     if (!supported || _core.state.insecureStorage) return null;
-    if (ManagedTurn.validEndpoint(turnBroker)) {
-      if (!_core.mobile._known(id)) return null;
-      return _automatic.putIfAbsent(
-        id, () => RtcOptions.managed(ManagedTurn(turnBroker)),
-      );
+    // Never override a previous opt-out, invalid credentials or an explicit relay lock.
+    if (!_options.containsKey(id) &&
+        _core.mobile._known(id) &&
+        _core.state.settings['relayOnly'] != true) {
+      return const RtcOptions.direct();
     }
-    // A build without an operator endpoint can still use existing saved relays.
     final value = _options[id];
     if (requireRelay && value?.plainTurn == true) return null;
     return value;
@@ -82,6 +155,15 @@ class SimplexCalls {
     // A later build may support the transport. Retire restored device
     // state even if the native engine is unavailable on this launch.
     if (!supported && !reset) return;
+    for (final k in await _core.db.keysByPrefix('kv', _chatRoot)) {
+      final id = k.substring(_chatRoot.length + 1);
+      final key = await _core.db.get('kv', k);
+      if (!reset && key is String && key == _core.contactOf(id)?.ik) {
+        _chatKeys[id] = key;
+      } else {
+        await _core.db.del('kv', k);
+      }
+    }
     for (final k in await _core.db.keysByPrefix('kv', _root)) {
       final peer = k.substring(_root.length + 1);
       if (_core.contactOf(peer) == null) {
@@ -107,7 +189,9 @@ class SimplexCalls {
     _cancel(peer);
     await _core.db.del('kv', '$_root/$peer');
     _checks.remove(peer);
-    _automatic.remove(peer)?.clearLease();
+    _chatKeys.remove(peer);
+    _core._directChat.close(peer);
+    await _core.db.del('kv', '$_chatRoot/$peer');
     _options.remove(peer);
   }
 
@@ -151,6 +235,7 @@ class SimplexCalls {
   }
 
   void _cancel([String? peer]) {
+    _core._directChat.close(peer);
     _core.documents.cancelInternet(peer);
     final s = _session;
     if (s == null || (peer != null && peer != s.peer)) return;
@@ -433,7 +518,9 @@ class SimplexCalls {
           _offerResume(s, peerRetired: rev > 0 && msg['retired'] == true);
         }
       case 'resumeOffer':
-        if (!s.caller || rev <= s.revision || !validRtcSdp(msg['sdp'])) return;
+        if (!s.caller || rev <= s.revision || !_validSdp(s.peer, msg['sdp'])) {
+          return;
+        }
         _replaceLink(s, rev, msg['sdp']);
       case 'resumeAnswer':
         if (s.caller ||
@@ -441,7 +528,7 @@ class SimplexCalls {
             rev != s.revision ||
             s.answered ||
             s.link == null ||
-            !validRtcSdp(msg['sdp'])) {
+            !_validSdp(s.peer, msg['sdp'])) {
           return;
         }
         fire(_applyAnswer(s, msg['sdp']));
@@ -597,7 +684,7 @@ class SimplexCalls {
         },
       );
       if (current() && stale() && regather > 0) return await refresh();
-      if (current() && validRtcSdp(sdp)) {
+      if (current() && _validSdp(s.peer, sdp)) {
         final posted = await _post(s.peer, {
           ...msg,
           'sdp': sdp,
@@ -630,6 +717,13 @@ class SimplexCalls {
     final id = msg['id'] as String;
     if (msg['k'] == 'offer') {
       if (_session != null || !available(peer)) return false;
+      if (!await _approve([peer]) ||
+          _session != null ||
+          !available(peer) ||
+          _core.state.call?.id != id ||
+          _core.state.call?.status != 'ringing') {
+        return false;
+      }
       _session = _RtcSession(peer, id, true);
       _core.state.call = {...?_core.state.call, 'simplexCall': true};
     }
@@ -725,7 +819,7 @@ class SimplexCalls {
       } else if (role != 0 ||
           rev < 1 ||
           rev > 0x7fffffff ||
-          !validRtcSdp(msg['sdp'])) {
+          !_validSdp(peer, msg['sdp'])) {
         return;
       }
       s = _attach(peer, id, role);
@@ -757,7 +851,7 @@ class SimplexCalls {
       if (s.revision != 0 ||
           s.connected ||
           extra is! String ||
-          !validRtcSdp(extra) ||
+          !_validSdp(peer, extra) ||
           _core.state.call?.id != id) {
         return;
       }
@@ -782,7 +876,7 @@ class SimplexCalls {
           s.revision != 0 ||
           s.ready.isCompleted ||
           s.link != null ||
-          !validRtcSdp(msg['sdp'])) {
+          !_validSdp(peer, msg['sdp'])) {
         return;
       }
       s.incremental = msg['incremental'] == 1;
@@ -795,7 +889,7 @@ class SimplexCalls {
           s.revision != 0 ||
           s.link == null ||
           s.answered ||
-          !validRtcSdp(msg['sdp'])) {
+          !_validSdp(peer, msg['sdp'])) {
         return;
       }
       await _applyAnswer(s, msg['sdp']);

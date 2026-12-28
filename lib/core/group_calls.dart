@@ -98,6 +98,12 @@ class _Room {
   final routes = <String, _GroupRoutes>{};
   final links = <String, _GroupLink>{};
   final configs = <String, RtcOptions?>{};
+  // Permission is scoped to the current room and its authenticated peers.
+  // An invitation, recording vote or a local Wi-Fi join is not IP consent.
+  final directApproved = <String>{};
+  bool routeApproved(String peer) =>
+      configs[peer]?.direct != true ||
+      (online && directApproved.contains(peer));
   int? addedAt;
   final invitedAt = now();
   int invitationBudget = 40000;
@@ -108,6 +114,7 @@ class _Room {
           routes[p]?.local.fresh(clock.elapsedMilliseconds) == true);
   bool get complete => peers.every(ready);
   void drop(String p) {
+    directApproved.remove(p);
     routes.remove(p);
     links.remove(p)?.close();
     peers.remove(p);
@@ -146,6 +153,9 @@ class _Room {
   int keep = 7;
   CallAudio? audio;
   String? candidate, proposal, extensionId;
+  String? proposedIdentity;
+  RtcOptions? proposedConfig;
+  bool approvingAddition = false;
   final approvals = <String>{};
   Timer? proposalTimer;
   bool joined = false,
@@ -273,6 +283,7 @@ class GroupCalls extends ChangeNotifier {
       !_core.state.settings.relayOnly &&
       !_core.state.settings.nearbyOff &&
       r.configs[peer] != null &&
+      r.routeApproved(peer) &&
       identical(r.configs[peer], _core.rtc.options(peer)) &&
       _core.rtc._allowsWifi(peer);
 
@@ -284,7 +295,9 @@ class GroupCalls extends ChangeNotifier {
       r.peers.every(
         (p) =>
             eligible(r.group, p, online: r.online, ongoing: true) &&
-            (!r.online || identical(_core.rtc.options(p), r.configs[p])) &&
+            (!r.online ||
+                (identical(_core.rtc.options(p), r.configs[p]) &&
+                    (!r.joined || r.routeApproved(p)))) &&
             _core.contactOf(p)?.ik == r.identities[p],
       );
   void _report(String code) {
@@ -583,6 +596,18 @@ class GroupCalls extends ChangeNotifier {
     if (!r.host) _notice(0);
     r.joining = true;
     try {
+      if (r.online) {
+        final peers = r.peers.toList();
+        final approved = await _core.rtc._approve(peers);
+        if (_expired(r)) return;
+        if (!approved || !_valid(r) || !listEquals(peers, r.peers.toList())) {
+          leave();
+          return;
+        }
+        r.directApproved.addAll(
+          peers.where((p) => r.configs[p]?.direct == true),
+        );
+      }
       await (_core.audio.ensureMic ?? _core._ensureMic)();
       if (_expired(r)) return;
       if (!_valid(r)) throw StateError('route');
@@ -1549,23 +1574,52 @@ class GroupCalls extends ChangeNotifier {
     }
   }
 
-  void addParticipant(String id) {
+  Future<void> addParticipant(String id) async {
     final r = _room;
     if (r == null ||
+        r.approvingAddition ||
         !canAdd ||
         r.members.contains(id) ||
         !eligible(r.group, id, online: r.online) ||
         !_valid(r)) {
       return;
     }
+    if (r.online) {
+      final config = _core.rtc.options(id);
+      r.approvingAddition = true;
+      try {
+        if (!await _core.rtc._approve([id]) ||
+            !_valid(r) ||
+            !canAdd ||
+            !identical(config, _core.rtc.options(id)) ||
+            !eligible(r.group, id, online: true)) {
+          return;
+        }
+      } finally {
+        r.approvingAddition = false;
+      }
+    }
     _propose(r, id, hex(random(16)));
     _all(r, 'propose', {'peer': id, 'proposal': r.proposal});
   }
 
-  void answerAddition(bool yes) {
+  Future<void> answerAddition(bool yes) async {
     final r = _room;
-    if (r == null || r.proposal == null) return;
-    final data = {'peer': r.candidate, 'proposal': r.proposal};
+    final peer = r?.candidate, proposal = r?.proposal;
+    if (r == null || proposal == null || peer == null) return;
+    final data = {'peer': peer, 'proposal': proposal};
+    if (yes && r.online && !r.host && !approvedAddition) {
+      if (r.approvingAddition) return;
+      r.approvingAddition = true;
+      try {
+        yes = await _core.rtc._approve([peer]);
+        // The proposal can expire or be withdrawn while the dialog is open.
+        if (r != _room || proposal != r.proposal || r.candidate != peer) return;
+        yes = yes && _valid(r) && _sameCandidate(r, peer);
+      } finally {
+        r.approvingAddition = false;
+      }
+    }
     if (!yes) {
       _all(r, 'refuse', data);
       _clearProposal(r);
@@ -1711,7 +1765,8 @@ class GroupCalls extends ChangeNotifier {
     r.timer?.cancel();
     r.cameraTimer?.cancel();
     r.deadline?.cancel();
-    _all(r, 'leave');
+    // The host has not sent invitations when cancelling the initial prompt.
+    if (!r.host || r.joined) _all(r, 'leave');
     _room = null;
     if (_core.mesh.isNative) {
       fire(_camera.stop());

@@ -18,18 +18,28 @@ extension _GroupTransport on GroupCalls {
     r.proposalTimer?.cancel();
     r.candidate = null;
     r.proposal = null;
+    r.proposedIdentity = null;
+    r.proposedConfig = null;
     r.approvals.clear();
   }
 
   void _propose(_Room r, String id, String token) {
     r.candidate = id;
     r.proposal = token;
+    r.proposedIdentity = _core.contactOf(id)?.ik;
+    r.proposedConfig = _core.rtc.options(id);
     if (r.host) r.approvals.add(r.self);
     r.proposalTimer = Timer(const Duration(seconds: 30), () {
-      if (_room == r && r.proposal == token) answerAddition(false);
+      if (_room == r && r.proposal == token) fire(answerAddition(false));
     });
     _changed(r);
   }
+
+  bool _sameCandidate(_Room r, String peer) =>
+      r.candidate == peer &&
+      r.proposedIdentity == _core.contactOf(peer)?.ik &&
+      (!r.online || identical(r.proposedConfig, _core.rtc.options(peer))) &&
+      eligible(r.group, peer, online: r.online);
 
   void _admission(_Room r, String from, Map m) {
     final peer = m['peer'], token = m['proposal'];
@@ -67,6 +77,16 @@ extension _GroupTransport on GroupCalls {
   }
 
   void _append(_Room r, String peer) {
+    // Both the host and every existing member approved this exact addition.
+    // Re-check the route when the last response or expansion arrives.
+    if (!approvedAddition || !_sameCandidate(r, peer) || !_valid(r)) {
+      if (r.host) {
+        fire(answerAddition(false));
+      } else {
+        leave();
+      }
+      return;
+    }
     r.extensionId = r.proposal;
     _clearProposal(r);
     stopRecording();
@@ -74,6 +94,9 @@ extension _GroupTransport on GroupCalls {
     r.peers.add(peer);
     r.identities[peer] = _core.contactOf(peer)?.ik;
     r.configs[peer] = _core.rtc.options(peer);
+    if (r.online && r.configs[peer]?.direct == true) {
+      r.directApproved.add(peer);
+    }
     r.last[peer] = r.addedAt = r.clock.elapsedMilliseconds;
     if (r.host) {
       for (final p in r.peers) {
@@ -91,6 +114,7 @@ extension _GroupTransport on GroupCalls {
   bool _leader(_Room r, String peer) =>
       r.members.indexOf(r.self) < r.members.indexOf(peer);
   void _checkLink(_Room r, String peer) {
+    if (!r.joined || !r.routeApproved(peer)) return;
     final l = r.links.putIfAbsent(peer, _GroupLink.new);
     final ms = r.clock.elapsedMilliseconds;
     if (l.open) {
@@ -119,7 +143,8 @@ extension _GroupTransport on GroupCalls {
   }
 
   void _ice(_Room r, String peer, Map m) {
-    if (!r.received.containsKey(peer)) return;
+    if (!r.received.containsKey(peer) || !r.routeApproved(peer)) return;
+    final direct = r.configs[peer]?.direct == true;
     final rev = m['rev'], sdp = m['sdp'];
     if (rev is! int || rev <= 0 || rev > 2147483647) return;
     final l = r.links.putIfAbsent(peer, _GroupLink.new);
@@ -135,7 +160,9 @@ extension _GroupTransport on GroupCalls {
         return;
       }
       final link = l.rtc;
-      if (link == null || l.answered || !validRtcSdp(sdp)) return;
+      if (link == null || l.answered || !validRtcSdp(sdp, direct: direct)) {
+        return;
+      }
       l.answered = true;
       fire(
         link.answer(sdp as String).catchError((Object e) {
@@ -145,7 +172,7 @@ extension _GroupTransport on GroupCalls {
           }
         }),
       );
-    } else if (rev > l.revision && validRtcSdp(sdp)) {
+    } else if (rev > l.revision && validRtcSdp(sdp, direct: direct)) {
       _negotiateGroup(r, peer, l, rev, sdp as String);
     }
   }
@@ -158,6 +185,8 @@ extension _GroupTransport on GroupCalls {
     String? offer,
   ) {
     if (!_valid(r) ||
+        !r.joined ||
+        !r.routeApproved(peer) ||
         !_core.rtc.available(peer) ||
         (!r.online && !_adaptive(r, peer))) {
       return;
@@ -202,7 +231,7 @@ extension _GroupTransport on GroupCalls {
             }, state)
             .timeout(const Duration(seconds: 12));
         if (!current()) return;
-        if (!validRtcSdp(sdp)) {
+        if (!validRtcSdp(sdp, direct: r.configs[peer]?.direct == true)) {
           state(false);
           return;
         }

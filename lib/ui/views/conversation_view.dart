@@ -1416,6 +1416,10 @@ class ChatViewState extends State<ChatView> {
 
   String statusLabel(Msg m) {
     if (m.waiting && m.attachmentMissing) return t('mediaMissing');
+    if (m.waiting && m['torRequired'] == true) {
+      if (!st.settings.maximum) return t('torResumeProfile');
+      if (widget.live && !_callCore.mobile.torReady) return t('torPending');
+    }
     if (m.awaitingRelay) {
       if (m.privateSubmitted) {
         return t('privateSubmission', {
@@ -1452,6 +1456,7 @@ class ChatViewState extends State<ChatView> {
         : statusLabel(m);
     final icon = switch (route == null ? null : m['deliveryRoute']) {
       'bluetooth' => LucideIcons.bluetooth,
+      'p2p' => LucideIcons.users,
       'localWifi' || 'wifi' || 'p2pWifi' => LucideIcons.wifi,
       'mqttRelay' ||
       'p2pMobile' ||

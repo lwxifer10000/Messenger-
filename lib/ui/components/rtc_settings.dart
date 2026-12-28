@@ -71,10 +71,20 @@ class _RtcSettingsState extends State<RtcSettings> {
     onDismiss: () => Navigator.pop(context),
     children: [
       RSheetTitle(t('rtcTitle')),
-      RSheetText(t(widget.options == null ? 'rtcOff' : 'rtcEnabled')),
-      if (widget.options?.automatic == true) RSheetText(t('rtcIntro')),
-      RSheetText(t('rtcPrivacyHint')),
-      if (widget.options != null)
+      RSheetText(
+        t(
+          widget.options == null
+              ? 'rtcOff'
+              : widget.options!.direct
+              ? 'directCallShort'
+              : 'rtcEnabled',
+        ),
+      ),
+      if (widget.options?.direct == true)
+        RSheetText(t('directCallExplain'))
+      else if (widget.options != null)
+        RSheetText(t('rtcPrivacyHint')),
+      if (widget.options?.relayOnly == true)
         RBtn(
           block: true,
           text: t(busy ? 'rtcChecking' : 'rtcCheck'),

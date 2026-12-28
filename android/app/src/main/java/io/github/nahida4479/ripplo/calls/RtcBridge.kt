@@ -48,6 +48,25 @@ internal class RtcVideoSlot {
     }
 }
 
+/** Negotiated lanes use independent slots. In particular a message may be
+ * delivered while an unrelated call or file transfer is still running. */
+internal enum class RtcLane(val reliable: Boolean = false) {
+    CALL, GROUP, PROBE, FILE(true), CHAT(true);
+
+    companion object {
+        fun select(chat: Boolean, file: Boolean, group: Boolean, probe: Boolean): RtcLane {
+            require(listOf(chat, file, group, probe).count { it } <= 1)
+            return when {
+                chat -> CHAT
+                file -> FILE
+                group -> GROUP
+                probe -> PROBE
+                else -> CALL
+            }
+        }
+    }
+}
+
 /** Only a data channel. Capture, permissions and authenticated media stay in Messenger. */
 class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
     private val ui = Handler(Looper.getMainLooper())
@@ -78,28 +97,29 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
     override fun onMethodCall(call: MethodCall, reply: MethodChannel.Result) {
         val token = call.argument<String>("token") ?: return reply.error("session", null, null)
         val current = sessions[token]
+        // A duplicate start must not tear down the original token's session.
+        if (call.method == "start" && current != null) return reply.error("session", null, null)
         try {
             if (call.method == "start") {
                 val fileToken = call.argument<String>("file")
                 val pipe = fileToken?.let { requireNotNull(FilePipe.find(it)) }
-                require(current == null)
-                val probe = call.argument<Boolean>("probe") == true
+                val lane = RtcLane.select(
+                    call.argument<Boolean>("chat") == true, pipe != null,
+                    call.argument<Boolean>("group") == true, call.argument<Boolean>("probe") == true
+                )
                 val policy = IcePolicy.from(call, false)
-                if (probe) {
-                    require(policy.relayOnly &&
-                        pipe == null && call.argument<String>("offer") == null)
+                if (lane == RtcLane.PROBE) {
+                    require(policy.relayOnly && call.argument<String>("offer") == null)
                 }
-                // A local relay check must never replace a call or file session.
-                val group = call.argument<Boolean>("group") == true
-                if (group) {
-                    require(!probe && pipe == null && sessions.values.count { it.group } < 3)
-                } else {
-                    sessions.values.firstOrNull { !it.group && it.probe == probe && (it.pipe == null) == (pipe == null) }?.close()
+                when (lane) {
+                    RtcLane.GROUP -> require(sessions.values.count { it.lane == lane } < 3)
+                    RtcLane.CHAT -> require(policy.direct && sessions.values.none { it.lane == lane })
+                    else -> sessions.values.firstOrNull { it.lane == lane }?.close()
                 }
                 val engine = factory()
                 val config = DirectIce.configuration(policy)
-                val incremental = !probe && !group && pipe == null && call.argument<Boolean>("incremental") == true
-                val next = Session(token, policy, pipe, probe, group, incremental)
+                val incremental = lane == RtcLane.CALL && call.argument<Boolean>("incremental") == true
+                val next = Session(token, policy, pipe, lane, incremental)
                 sessions[token] = next
                 next.start(engine, config, call.argument("offer"))
                 reply.success(true)
@@ -130,13 +150,13 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     // WebRTC callbacks can arrive on the signaling thread. Serialize lifecycle
     // and channel access on the UI looper and ignore obsolete callbacks.
-    private inner class Session(val token: String, val policy: IcePolicy, val pipe: FilePipe?, val probe: Boolean, val group: Boolean, val incremental: Boolean) :
+    private inner class Session(val token: String, val policy: IcePolicy, val pipe: FilePipe?, val lane: RtcLane, val incremental: Boolean) :
         PeerConnection.Observer, DataChannel.Observer {
         private var pc: PeerConnection? = null
         private var dc: DataChannel? = null
         private val video = RtcVideoSlot()
         // The group envelope includes a per-request recording token.
-        private val frameLimit = if (group) 61000 else 60030
+        private val frameLimit = if (lane == RtcLane.GROUP) 61000 else 60030
         private var firstLocal: String? = null
         private var firstRemote: String? = null
         private var pendingRemote: String? = null
@@ -180,11 +200,12 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
             pc = p
             val init = DataChannel.Init().apply {
                 negotiated = true
-                id = 0
-                ordered = pipe != null
-                if (pipe == null) maxRetransmits = 0
+                id = if (lane == RtcLane.CHAT) 2 else 0
+                ordered = lane.reliable
+                if (!lane.reliable) maxRetransmits = 0
             }
-            dc = requireNotNull(p.createDataChannel("messenger", init))
+            val label = if (lane == RtcLane.CHAT) "messenger-chat" else "messenger"
+            dc = requireNotNull(p.createDataChannel(label, init))
             dc!!.registerObserver(this)
             if (offer == null) p.createOffer(Description(), MediaConstraints())
             else remote(SessionDescription.Type.OFFER, offer)
@@ -298,7 +319,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         fun submit(data: ByteArray, reply: MethodChannel.Result) {
             val channel = dc ?: return reply.success(false)
             if (pipe != null || !opened || data.size !in 1..frameLimit) return reply.success(false)
-            if (data[0].toInt() == 4) {
+            if (lane != RtcLane.CHAT && data[0].toInt() == 4) {
                 if (data.size == 31) video.cancel()
                 if (video.waiting) return reply.success(false)
                 if (data.size > 31 && channel.bufferedAmount() + data.size > RtcVideoSlot.LIMIT) {
@@ -321,7 +342,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         private fun send(data: ByteArray): Boolean {
             val channel = dc ?: return false
             if (pipe != null || !opened || data.size !in 1..frameLimit) return false
-            val limit = if (data[0].toInt() == 4) RtcVideoSlot.LIMIT else 131072L
+            val limit = if (lane != RtcLane.CHAT && data[0].toInt() == 4) RtcVideoSlot.LIMIT else 131072L
             // Include this frame in the budget. Audio keeps its own headroom.
             if (channel.bufferedAmount() + data.size > limit) return false
             return channel.send(DataChannel.Buffer(ByteBuffer.wrap(data), true))

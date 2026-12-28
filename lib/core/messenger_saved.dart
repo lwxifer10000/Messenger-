@@ -154,6 +154,8 @@ extension _SavedDelivery on _Base {
         !done.isCompleted &&
         !internet.radioOnly &&
         !state.settings.nearbyOff &&
+        !state.settings.maximum &&
+        state.outbox[key.substring(2)]?['torRequired'] != true &&
         state.outbox[key.substring(2)]?.retryPaused == false &&
         identical(session.saved[(peer.id, key)], done) &&
         identical(contactOf(peer.id), peer) &&
@@ -248,7 +250,8 @@ extension _SavedDelivery on _Base {
         !_suspendTraffic &&
         !c.conflict &&
         consented(c) &&
-        (msg == null ? true : msg.undelivered?.contains(to) == true);
+        (msg == null ||
+            (!_requiresTor(msg) && msg.undelivered?.contains(to) == true));
 
     // Re-read the live paths after each unsuccessful attempt. Android may
     // switch networks or add a second medium for the same mesh node.
@@ -403,7 +406,7 @@ extension _SavedDelivery on _Base {
     required bool automatic,
   }) async {
     final c = contactOf(to);
-    if (c == null) return txFail;
+    if (c == null || _heldForTor(msg)) return txFail;
     final group = chatOf(msg.chatId);
     if (group != null &&
         !_rosterKnown(group, to) &&
@@ -412,6 +415,7 @@ extension _SavedDelivery on _Base {
     }
     bool active() =>
         !msg.unsent &&
+        !_heldForTor(msg) &&
         identical(contactOf(to), c) &&
         c.request == null &&
         identical(chatOf(msg.chatId), group) &&

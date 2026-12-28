@@ -5,6 +5,29 @@ const _radioLimit = 225 * 16;
 const _recentRadio = 30 * 60 * 1000;
 
 extension _Handover on _Base {
+  // A local, durable routing constraint. Never copy it into a wire body:
+  // a recipient cannot set or relax the policy for our outbox.
+  bool _requiresTor(Msg m) =>
+      state.settings.maximum || m['torRequired'] == true;
+  bool _heldForTor(Msg m) =>
+      !state.settings.maximum && m['torRequired'] == true;
+
+  Future<void> _pinTorOutbox() async {
+    // Stamp the whole snapshot before yielding to a worker or a late ACK.
+    // Retry an earlier failed write on the next profile change.
+    final pending = state.outbox.values.where((m) => !m.unsent).toList();
+    for (final m in pending) {
+      m['torRequired'] = true;
+    }
+    for (final u in unsends) {
+      u['torRequired'] = true;
+    }
+    if (unsends.isNotEmpty) await _saveWithdrawals();
+    for (final m in pending) {
+      if (!m.unsent && identical(state.outbox[m.id], m)) await persistMsg(m);
+    }
+  }
+
   Neighbor? _localLink(String id) {
     if (internet.radioOnly) return null;
     final n = neighborOf(id, nodeOf(id));
@@ -68,6 +91,7 @@ extension _Handover on _Base {
   }
 
   void _routesChanged() {
+    _directChat.close();
     _stopRelays();
     if (Platform.isAndroid || relayDial != null) _scheduleRelays();
     if (internet.radioOnly) {
@@ -104,6 +128,7 @@ extension _Handover on _Base {
               .where(
                 (m) =>
                     m.waiting &&
+                    !_requiresTor(m) &&
                     _canRelay(m) &&
                     !mobile.allOff &&
                     !_suspendTraffic &&
@@ -167,6 +192,7 @@ extension _Handover on _Base {
     final profileAtStart = state.settings.profile;
     bool active() =>
         profileAtStart == state.settings.profile &&
+        !_heldForTor(m) &&
         !_suspendTraffic &&
         !mobile.allOff &&
         !m.unsent &&
@@ -252,6 +278,7 @@ extension _Handover on _Base {
       return (ok: true, hops: null, error: false);
     }
 
+    if (!active()) return txFail;
     if (internet.radioOnly) return byRadio();
     if (relay && (mobile.selected(rid) || mobile._canUsePrivate(rid))) {
       final hedge = mobile._alternate(rid, m);
@@ -286,6 +313,34 @@ extension _Handover on _Base {
             return sent;
           }
         }
+      }
+      // Only a storage receipt on the authenticated data channel is final.
+      // No existing connection means an immediate return to normal SMP.
+      if (!_requiresTor(m) &&
+          hedge == null &&
+          !waitForReserve &&
+          valid() &&
+          !mobile.pending(m, rid)) {
+        try {
+          if (await _directChat.trySend(rid, m, body, valid)) {
+            if (!valid()) return txFail;
+            m['deliveryRoute'] = 'p2p';
+            m['viaInternet'] = true;
+            if (m.chatId != rid) {
+              final prior = m['groupRoutes'];
+              m['groupRoutes'] = {
+                if (prior is Map) ...prior,
+                rid: {'route': 'p2p'},
+              };
+            }
+            final proof = session.saved[(rid, 'm/${m.id}')];
+            if (proof != null && !proof.isCompleted) proof.complete(true);
+            return (ok: true, hops: null, error: false);
+          }
+        } on Exception {
+          // A failed attempt can still be submitted under the same message id.
+        }
+        if (!valid()) return txFail;
       }
       if (waitForReserve || (automatic && mobile._privateWaiting(rid, m))) {
         return txFail;

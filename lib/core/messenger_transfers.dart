@@ -126,6 +126,7 @@ extension _Transfers on _Base {
     if (peer == null) return txFail;
     bool active() =>
         !session.closed &&
+        !_requiresTor(m) &&
         !m.unsent &&
         !m.retryPaused &&
         !peer.conflict &&

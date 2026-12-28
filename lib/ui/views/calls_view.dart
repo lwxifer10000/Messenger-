@@ -283,7 +283,9 @@ class _CallsViewState extends State<CallsView> {
             RSheetTitle(name),
             if (!group)
               Text(
-                core.rtc.checkedRecently(id)
+                core.rtc.options(id)?.direct == true
+                    ? t('directCallShort')
+                    : core.rtc.checkedRecently(id)
                     ? (ro ? 'TURN testat recent' : 'TURN tested recently')
                     : access?.local == true
                     ? (ro ? 'Disponibil local' : 'Local connection available')
@@ -293,10 +295,10 @@ class _CallsViewState extends State<CallsView> {
               ),
             if (!group && core.rtc.supported && core.mobile.paired(id))
               RBtn(
-                text: 'TURN',
+                text: t('rtcTitle'),
                 block: true,
                 kind: RBtnKind.ghost,
-                onTap: () => done('turn'),
+                onTap: () => done('rtc'),
               ),
             RBtn(text: t('chats'), block: true, onTap: () => done('chat')),
             if (group || core.canCall(widget.state.contact(id))) ...[
@@ -359,7 +361,7 @@ class _CallsViewState extends State<CallsView> {
         widget.state.hidesChat(id)) {
       return;
     }
-    if (action == 'turn') return showRtcSettings(context, core.rtc, id);
+    if (action == 'rtc') return showRtcSettings(context, core.rtc, id);
     if (action == 'chat') widget.openChat(id);
     if (action == 'clips') return recordings(context, core, ids: clips);
     if (action == 'audio' || action == 'video') {

@@ -29,7 +29,7 @@ import '../crypto/database_vault.dart';
 import '../translations.dart';
 import '../simplex/chat.dart';
 import '../simplex/rtc.dart';
-import '../simplex/managed_turn.dart';
+
 import 'direct_call.dart';
 import '../mesh/native_mesh_bridge.dart' hide mesh;
 import '../mesh/mesh_packet.dart';
@@ -70,6 +70,7 @@ part 'automatic_routes.dart';
 part 'profile_routes.dart';
 part 'messenger_invites.dart';
 part 'messenger_rtc.dart';
+part 'direct_chat.dart';
 part 'messenger_handover.dart';
 part 'messenger_transfers.dart';
 part 'messenger_nostr_files.dart';
@@ -285,7 +286,9 @@ abstract class _Base {
   bool p2pPending(String id) =>
       _peers[id]?.any((link) => !link.connected && !link.closed) == true;
   bool canPairDirect(String id) =>
-      DirectPeer.loopbackEnabled && (_peers[id]?.length ?? 0) < 2 && !p2pPending(id);
+      DirectPeer.loopbackEnabled &&
+      (_peers[id]?.length ?? 0) < 2 &&
+      !p2pPending(id);
   void disconnectPeer(String id) {
     for (final link in _peers.remove(id) ?? <DirectPeer>[]) {
       link.close();
@@ -470,7 +473,7 @@ abstract class _Base {
           if (!isCallWifi(route.medium)) return null;
           return const DirectConfig(lan: true);
         }
-        // Online media must reuse the negotiated TURN profile.
+        // Reuse the call transport only after its control link was authorized.
         final config = rtc.options(peer);
         if (config == null || !rtc.allowed(peer) || !rtc.connected) {
           return null;
@@ -624,17 +627,22 @@ abstract class _Base {
           ms,
           call?.dir,
           call?['videoRequested'] == true || call?['usedVideo'] == true,
-          route: ms <= 0 ? null : switch (call?['mediaRoute'] ?? call?['callMedium']) {
-            'lan' => 'Wi-Fi LAN',
-            'wifi-direct' => 'Wi-Fi Direct',
-            'wifi-aware' => 'Wi-Fi Aware',
-            'l2cap' || 'ble' => 'Bluetooth',
-            'mobile' => call?['viaTurn'] == true ? 'TURN · ${t('routeMobile')}' : t('routeMobile'),
-            'wifi' => call?['viaTurn'] == true ? 'TURN · Wi-Fi' : 'Wi-Fi',
-            'vpn' => 'VPN',
-            'ethernet' => 'Ethernet',
-            _ => call?['viaTurn'] == true ? 'TURN' : null,
-          },
+          route: ms <= 0
+              ? null
+              : switch (call?['mediaRoute'] ?? call?['callMedium']) {
+                  'lan' => 'Wi-Fi LAN',
+                  'wifi-direct' => 'Wi-Fi Direct',
+                  'wifi-aware' => 'Wi-Fi Aware',
+                  'l2cap' || 'ble' => 'Bluetooth',
+                  'mobile' =>
+                    call?['viaTurn'] == true
+                        ? 'TURN · ${t('routeMobile')}'
+                        : t('routeMobile'),
+                  'wifi' => call?['viaTurn'] == true ? 'TURN · Wi-Fi' : 'Wi-Fi',
+                  'vpn' => 'VPN',
+                  'ethernet' => 'Ethernet',
+                  _ => call?['viaTurn'] == true ? 'TURN' : null,
+                },
         );
       },
     );
@@ -948,7 +956,7 @@ abstract class _Base {
     },
     (id) => _alertOffer(id, 'streamIncoming'),
     options: (peer) =>
-        _filePeer(peer) && rtc.available(peer) ? rtc.options(peer) : null,
+        _filePeer(peer) && rtc.available(peer) ? rtc._fileOptions(peer) : null,
     alertPhoto: (id) => _alertOffer(id, 'notifPhoto'),
     autoAccept: _autoAccept,
     storePrivate: (offer, id, key) async {
@@ -1239,6 +1247,7 @@ abstract class _Base {
   final bridges = <String>{};
   final askedAt = <String, int>{};
   final byed = <String>{};
+  late final _directChat = _DirectChat(this);
   _DeliveryQueue _delivery = _DeliveryQueue();
   final lastTyping = <String, int>{};
   final typingTimers = <String, Timer>{};
@@ -1873,11 +1882,22 @@ abstract class _Base {
         // Keep the policy and its Tor configuration for a compatible build.
         // Persist the independent privacy choices even if the user later
         // explicitly selects Balanced. No relay consent is inferred.
-        for (final k in ['privateAlerts', 'hidden', 'relayOnly', 'directMesh']) {
+        for (final k in [
+          'privateAlerts',
+          'hidden',
+          'relayOnly',
+          'directMesh',
+        ]) {
           prefs[k] = true;
         }
-        for (final k in ['readReceipts', 'autoAttachments', 'autoVideoPreview',
-          'autoUpdate', 'buzzAlerts', 'publicRelays']) {
+        for (final k in [
+          'readReceipts',
+          'autoAttachments',
+          'autoVideoPreview',
+          'autoUpdate',
+          'buzzAlerts',
+          'publicRelays',
+        ]) {
           prefs[k] = false;
         }
       } else {
@@ -1978,6 +1998,7 @@ abstract class _Base {
         await _recoverUnlistedChats();
       }
       await recoverOutbox(reset: restored);
+      if (state.settings.maximum) await _pinTorOutbox();
       // Serialize local recovery with incoming chunks, without waiting for a peer.
       if (restored) {
         // Persist individual work before clearing the profile-wide marker.
@@ -2310,6 +2331,7 @@ abstract class _Base {
     }
     _acceptTimers.clear();
     _inviteJobs.clear();
+    _directChat.close();
     _delivery.close();
     xftp._close();
     documents.cancel(remote: true);
@@ -2730,6 +2752,21 @@ abstract class _Base {
   }
 
   Future<void> acceptCall() async {
+    final current = state.call;
+    final s = rtc._session;
+    if (current == null || current.status != 'ringing') return;
+    if (s != null && !s.caller && s.id == current.id) {
+      final granted = await rtc._approve([s.peer]);
+      if (!identical(s, rtc._session) ||
+          state.call?.id != s.id ||
+          state.call?.status != 'ringing') {
+        return;
+      }
+      if (!granted) {
+        calls.hangup();
+        return;
+      }
+    }
     await calls.accept();
   }
 
@@ -3181,6 +3218,7 @@ abstract class _Base {
   bool get profileIncomplete => _profileIncomplete;
   bool get _suspendTraffic => _changingProfile || _profileIncomplete;
   bool get profileBusy =>
+      mobile._submitting.isNotEmpty ||
       mobile._autoChanging ||
       mobile._disabling != null ||
       _changingProfile ||
@@ -3216,7 +3254,8 @@ abstract class _Base {
     bool onion = false,
     String webTunnel = '',
   }) async {
-    if (mesh.isNative && !mobile.supported &&
+    if (mesh.isNative &&
+        !mobile.supported &&
         !(state.settings.maximum && profile == SecurityProfile.balanced)) {
       throw UnsupportedError('Security profiles retired');
     }
@@ -3243,12 +3282,14 @@ abstract class _Base {
       return;
     }
     _changingProfile = true;
+    _directChat.close();
     mobile.clearPrivateRoutes();
     final wasMaximum = prefs.maximum;
 
     final previous = prefs['securityProfile'];
     try {
       mobile._intent++;
+      if (wasMaximum) await _pinTorOutbox();
       if (wasMaximum || !tor) await mobile._pauseForPrivacy();
       // Do not reopen an online path before the less restrictive choice is durable.
       if (wasMaximum && profile != SecurityProfile.maximum) {
@@ -3273,6 +3314,7 @@ abstract class _Base {
         // Persist the restriction even if native shutdown or discovery
         // reconfiguration fails. Always attempt shutdown on a write failure.
         try {
+          await _pinTorOutbox();
           await db.put('kv', 'settings', {
             ...prefs,
             'privateAlerts': true,

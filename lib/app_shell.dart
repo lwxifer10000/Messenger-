@@ -8,6 +8,7 @@ import 'ui/components/app_icon.dart';
 import 'ui/components/radio_alerts.dart';
 import 'mesh/native_mesh_bridge.dart' as bridge;
 import 'ui/components/call_overlay.dart';
+import 'ui/components/direct_call_consent.dart';
 import 'ui/components/group_call.dart';
 import 'ui/components/confirm_sheet.dart';
 import 'ui/components/lock_overlay.dart';
@@ -448,6 +449,21 @@ class _ShellState extends State<_Shell> {
                     : const SizedBox.shrink(),
               ),
               if (_a.live) GroupOverlay(api.core),
+              if (_a.live)
+                ListenableBuilder(
+                  listenable: Listenable.merge([_state, _a.lock, callInPip]),
+                  builder: (context, _) =>
+                      !_state.ready ||
+                          _a.lock.locked ||
+                          _state.lockedCall ||
+                          callInPip.value
+                      ? const SizedBox.shrink()
+                      : DirectCallConsent(
+                          key: ObjectKey(api.core.rtc),
+                          core: api.core,
+                          rtc: api.core.rtc,
+                        ),
+                ),
             ],
           ),
         ),

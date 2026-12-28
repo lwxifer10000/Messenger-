@@ -1,4 +1,3 @@
-import 'package:ripplo/simplex/managed_turn.dart';
 import 'package:flutter/services.dart'
     show MethodChannel, MethodCall, StandardMethodCodec;
 import 'package:flutter_test/flutter_test.dart';
@@ -98,26 +97,29 @@ void main() {
     expect(upgraded.wifiHandover, isFalse);
     expect(upgraded.values.containsKey('stun'), isFalse);
   });
-  test('TURN-only settings stay private after upgrade and automatic backup is opt-in', () {
-    final prior = RtcOptions.fromStored({
-      'mode': 'turn',
-      'server': 'turn.example.org:5349',
-      'user': 'login',
-      'password': 'secret',
-    });
-    expect(prior.relayOnly, isTrue);
-    expect(prior.values.containsKey('stun'), isFalse);
-    for (final config in [
-      prior,
-      RtcOptions.turn(prior.server, prior.user, prior.password),
-    ]) {
-      expect(RtcOptions.fromStored(config.toStored()).values, config.values);
-    }
-    expect(
-      () => RtcOptions.fromStored({...prior.toStored(), 'mode': 'unknown'}),
-      throwsFormatException,
-    );
-  });
+  test(
+    'TURN-only settings stay private after upgrade and automatic backup is opt-in',
+    () {
+      final prior = RtcOptions.fromStored({
+        'mode': 'turn',
+        'server': 'turn.example.org:5349',
+        'user': 'login',
+        'password': 'secret',
+      });
+      expect(prior.relayOnly, isTrue);
+      expect(prior.values.containsKey('stun'), isFalse);
+      for (final config in [
+        prior,
+        RtcOptions.turn(prior.server, prior.user, prior.password),
+      ]) {
+        expect(RtcOptions.fromStored(config.toStored()).values, config.values);
+      }
+      expect(
+        () => RtcOptions.fromStored({...prior.toStored(), 'mode': 'unknown'}),
+        throwsFormatException,
+      );
+    },
+  );
   test('session descriptions only allow UDP TURN candidates', () {
     const base =
         'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 01:02\r\na=candidate:1 1 UDP 1 2001:db8::1 10001 typ ';
@@ -133,18 +135,32 @@ void main() {
       locale.value = 'ro';
       await pumpScreen(
         tester,
-        RtcSettings(
-          options: RtcOptions.managed(
-            ManagedTurn('https://relay.example.org/v1/turn'),
-          ),
-        ),
+        RtcSettings(options: RtcOptions.direct()),
         theme: theme,
       );
       expect(find.byType(EditableText), findsNothing);
       expect(find.byType(RSwitch), findsNothing);
       expect(find.text(t('rtcStop')), findsNothing);
+      expect(find.text(t('rtcCheck')), findsNothing);
+      expect(find.text(t('directCallShort')), findsOneWidget);
+      expect(find.text(t('directCallExplain')), findsOneWidget);
+      expect(find.textContaining('TURN'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+    testWidgets('Saved relays retain the separate relay check $theme', (
+      tester,
+    ) async {
+      await pumpScreen(
+        tester,
+        RtcSettings(
+          options: RtcOptions.turn('relay.example.org:443', 'test', 'secret'),
+        ),
+        theme: theme,
+      );
       expect(find.text(t('rtcCheck')), findsOneWidget);
       expect(find.text(t('rtcEnabled')), findsOneWidget);
+      expect(find.text(t('directCallShort')), findsNothing);
+      expect(find.textContaining('secret'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }

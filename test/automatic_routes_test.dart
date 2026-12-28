@@ -121,6 +121,53 @@ class _LocalTor implements TorExtensions, TorBinding {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'an unresolved native upload keeps SOCKS until the server confirms it',
+    () async {
+      nodes.clear();
+      final engine = _TorMailbox(_ProxyTransport());
+      final a = await phone(
+        'Ada',
+        engine,
+        device: _VerifiedMesh(),
+        gateway: _LocalTor(),
+        legacy: false,
+      );
+      final b = await phone(
+        'Nia',
+        Mailbox(),
+        device: _VerifiedMesh(),
+        legacy: false,
+      );
+      connect(a.mesh, b.mesh);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      await waitFor(() => a.state.outbox.isEmpty);
+      a.mesh.offline = b.mesh.offline = true;
+      engine.box
+        ..linked = true
+        ..other = Mailbox()
+        ..stalled = true;
+      await a.core.db.put('kv', 'smpFallback/${a.id}/${b.id}', {'conn': 1});
+      await a.core.changeSecurityProfile(SecurityProfile.maximum);
+      await a.core.mobile.enable(await a.core.mobile.policy());
+      await waitFor(() => a.core.mobile.available(b.id));
+      final msg = await a.core.sendText(b.id, 'protected pending upload');
+      await waitFor(() => msg['smpItems'] is Map && !a.core.profileBusy);
+      final item = (msg['smpItems'] as Map)[b.id] as int;
+      expect(item, greaterThan(0));
+      await a.core.changeSecurityProfile(SecurityProfile.balanced);
+      await waitFor(() => a.core.mobile.available(b.id));
+      expect(engine.transport.config['socksProxy'], '127.0.0.1:9150');
+      engine.box.submissions[item] = 'sndSent';
+      await waitFor(() => (msg['smpItems'] as Map)[b.id] == 0);
+      await waitFor(
+        () => engine.running && engine.transport.config['socksProxy'] == null,
+      );
+      expect(msg['torRequired'], true);
+      expect(msg.waiting, true);
+    },
+  );
   final library = Platform.environment['TEST_SIMPLEX_LIB'];
   if (library != null) {
     test('Native SMP loopback group file with test Signal adapter', () async {

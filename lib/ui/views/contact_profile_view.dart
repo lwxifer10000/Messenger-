@@ -506,26 +506,36 @@ class _ContactViewState extends State<ContactView> {
             verified &&
             !_state.devCrypto &&
             !_state.insecureStorage &&
-            api.core.chatOf(c.id)?.vaultHidden != true)
-          ...[
-            if (api.core.mobile.supported)
-              ContactInternet(
-                key: ValueKey('smp-${c.id}'),
-                smpCount: api.core.mobile.routeCount(c.id),
-                onRtc: api.core.rtc.supported ? _rtcSettings : null,
-                rtcEnabled: api.core.rtc.options(c.id) != null,
-                relayOnly: api.core.rtc.options(c.id)?.relayOnly ?? false,
-                smpEnabled: api.core.mobile.selected(c.id),
-                smpPaired: api.core.mobile.paired(c.id),
-                smpOffline: api.core.mobile.offline,
-                smpConnecting: api.core.mobile.reconnecting,
-                smpFailed: api.core.mobile.failed,
-                onSmpChanged: _selectSimplex,
-                onReconnect: api.core.mobile.reconnect,
-                path: api.core.internet.path,
-                radioOnly: api.core.internet.radioOnly,
-              ),
-          ],
+            api.core.chatOf(c.id)?.vaultHidden != true) ...[
+          if (api.core.mobile.supported)
+            ContactInternet(
+              key: ValueKey('smp-${c.id}'),
+              smpCount: api.core.mobile.routeCount(c.id),
+              onRtc: api.core.rtc.supported ? _rtcSettings : null,
+              rtcEnabled: api.core.rtc.options(c.id) != null,
+              relayOnly: api.core.rtc.options(c.id)?.relayOnly ?? false,
+              chatAllowed: api.core.rtc.chatAllowed(c.id),
+              chatRestricted: _state.settings.maximum,
+              onChatChanged:
+                  verified &&
+                      !conflict &&
+                      api.core.rtc.options(c.id)?.direct == true
+                  ? (v) async {
+                      await api.core.rtc.setChatAllowed(c.id, v);
+                      if (mounted) setState(() {});
+                    }
+                  : null,
+              smpEnabled: api.core.mobile.selected(c.id),
+              smpPaired: api.core.mobile.paired(c.id),
+              smpOffline: api.core.mobile.offline,
+              smpConnecting: api.core.mobile.reconnecting,
+              smpFailed: api.core.mobile.failed,
+              onSmpChanged: _selectSimplex,
+              onReconnect: api.core.mobile.reconnect,
+              path: api.core.internet.path,
+              radioOnly: api.core.internet.radioOnly,
+            ),
+        ],
         if (media.isNotEmpty) ...[
           _Sec('${t('media')} · ${media.length}'),
           Padding(

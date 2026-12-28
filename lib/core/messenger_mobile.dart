@@ -39,6 +39,7 @@ class MobileFallback {
   final _sampler = SubscriptionSampler();
   final _recentChecks = <String, int>{};
   bool _automatic(Msg m) =>
+      !_core._heldForTor(m) &&
       !m.retryPaused &&
       m['manualRetryOnly'] != true &&
       !m.unsent &&
@@ -54,9 +55,13 @@ class MobileFallback {
 
   int _idleSweeps = 0;
   bool get _pendingTraffic =>
-      _hasWork || _receipts.isNotEmpty || _invites.isNotEmpty ||
-      _core.state.call != null || _core.groupCalls.busy ||
-      _core.documents.busy || _core.xftp._active.isNotEmpty ||
+      _hasWork ||
+      _receipts.isNotEmpty ||
+      _invites.isNotEmpty ||
+      _core.state.call != null ||
+      _core.groupCalls.busy ||
+      _core.documents.busy ||
+      _core.xftp._active.isNotEmpty ||
       _profile == SecurityProfile.performance;
 
   int _nextBackground(int time) {
@@ -1177,7 +1182,28 @@ class MobileFallback {
     _ => 'other',
   };
 
-  bool get _tor => _core.state.settings.torSmp;
+  // SimpleX can finish an already enqueued native upload after a process
+  // restart. Keep its SOCKS binding until that upload is no longer pending.
+  // This is distinct from a new dispatch: held messages still require Maximum.
+  bool _drainingTorUploads = false;
+  bool get _tor => _core.state.settings.torSmp || _drainingTorUploads;
+
+  bool _pendingTorUpload(Msg m, String peer) =>
+      m['torRequired'] == true &&
+      !m.unsent &&
+      (m.undelivered?.contains(peer) ?? false) &&
+      (_value(m, 'smpItems', peer) ?? 0) > 0 &&
+      m[_torMarker(peer, m, DeliveryPath.simplex)] != false;
+
+  bool _mustDrainTor() => _core.state.outbox.values.any(
+    (m) =>
+        m['torRequired'] == true &&
+        m.undelivered?.whereType<String>().any(
+              (id) => _pendingTorUpload(m, id),
+            ) ==
+            true,
+  );
+
   bool get _blocked => _tor && _core.torGateway == null;
   bool get enabled =>
       _enabled && simplexOn && !_core.profileIncomplete && !_blocked;
@@ -2697,6 +2723,9 @@ class MobileFallback {
   }
 
   Future<void> sync() async {
+    if (!_polling && !_core._suspendTraffic) {
+      _drainingTorUploads = !_core.state.settings.maximum && _mustDrainTor();
+    }
     _resumeInbox();
     if (!_maintain || _offlineIdle) return;
     if (!offline && _reportedOffline) _notified = true;
@@ -2852,8 +2881,14 @@ class MobileFallback {
       final changed =
           (_receiver == null && await _drainActivity(engine)) || _notified;
       _notified = false;
-      _idleSweeps = !_background || changed || _receiver == null ||
-              _pendingTraffic || offline || failed || !current()
+      _idleSweeps =
+          !_background ||
+              changed ||
+              _receiver == null ||
+              _pendingTraffic ||
+              offline ||
+              failed ||
+              !current()
           ? 0
           : min(8, _idleSweeps + 1);
       // Back off only the fallback timer. Native wakeups stay immediate.
@@ -3396,7 +3431,10 @@ class MobileFallback {
     for (var i = 0; i < rows.length; i++) {
       if (!available(id) || epoch != _epoch) break;
       final m = rows[(start + i) % rows.length];
-      if (!_automatic(m)) continue;
+      // A held row may only query an existing upload on the verified proxy.
+      bool reviewable() =>
+          _automatic(m) || (_drainingTorUploads && _pendingTorUpload(m, id));
+      if (!reviewable()) continue;
       var at = _value(m, 'smpAt', id);
       final item = _value(m, 'smpItems', id);
       if (at != null &&
@@ -3457,7 +3495,7 @@ class MobileFallback {
           !available(id) ||
           (_value(m, 'smpVia', id) ?? contact) != lane ||
           _value(m, 'smpItems', id) != item ||
-          !_automatic(m) ||
+          !reviewable() ||
           !(m.undelivered?.contains(id) ?? false)) {
         continue;
       }
@@ -3527,6 +3565,7 @@ class MobileFallback {
   // over the current direct link without sending the message a second time.
   void _probeLocal(String id, Msg m) {
     if (_closed ||
+        _core._requiresTor(m) ||
         !_known(id) ||
         !_core._direct(id) ||
         _value(m, 'smpItems', id) != 0 ||
@@ -3563,6 +3602,9 @@ class MobileFallback {
     if (_closed || peer == null || link == null || !_known(id)) return;
     bool valid() =>
         !_closed &&
+        !_core.state.settings.maximum &&
+        !_core._suspendTraffic &&
+        _core.state.outbox[mid]?['torRequired'] != true &&
         _known(id) &&
         identical(peer, _core.contactOf(id)) &&
         _core._localLink(id)?.node == link.node;
@@ -3610,6 +3652,8 @@ class MobileFallback {
     }
     bool valid() =>
         !_closed &&
+        !_core._requiresTor(m) &&
+        !_core._suspendTraffic &&
         !_core.internet.radioOnly &&
         _known(id) &&
         identical(_core.contactOf(id), peer) &&
@@ -3659,6 +3703,7 @@ class MobileFallback {
               ? _core._currentRecipient(m, id)
               : m.chatId == id) &&
           available(id) &&
+          !_core._heldForTor(m) &&
           identical(_core.state.outbox[mid], m) &&
           m.from == 'me' &&
           !m.unsent &&
@@ -3688,6 +3733,7 @@ class MobileFallback {
     final old = _askedReceipt[key];
     final tries = old?.tries ?? 0;
     bool needed() =>
+        !_core._heldForTor(m) &&
         identical(_core.state.outbox[m.id], m) &&
         _value(m, 'smpItems', id) == 0 &&
         !m.unsent &&
@@ -3806,7 +3852,8 @@ class MobileFallback {
         identical(peer, _core.contactOf(id)) &&
         (needed == null || needed()) &&
         (message == null ||
-            (!message.unsent &&
+            (!_core._heldForTor(message) &&
+                !message.unsent &&
                 !message.retryPaused &&
                 message['manualRetryOnly'] != true &&
                 (message.undelivered?.contains(id) ?? false)));

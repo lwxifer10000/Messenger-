@@ -166,6 +166,7 @@ mixin _Msgs on _Base {
       'total': recips.length,
       if (extra['reaction'] == null && _readsAllowed(chatId)) 'askRead': true,
       ...extra,
+      if (state.settings.maximum) 'torRequired': true,
     });
     return (m: m, recips: recips);
   }
@@ -565,6 +566,7 @@ mixin _Msgs on _Base {
     final chat = chatOf(chatId);
     final session = _delivery;
     final storage = db;
+    final torAtSelection = state.settings.maximum;
     // Common boundary for camera, gallery, Android shares and forwarding.
     // Test transports may carry arbitrary test bytes instead of media.
     if (mesh is MeshBridge && (kind == 'image' || kind == 'video')) {
@@ -626,6 +628,7 @@ mixin _Msgs on _Base {
         throw RipploError('no_chat');
       }
       o = newOutgoing(chatId, {
+        if (torAtSelection) 'torRequired': true,
         'album': ?albumTag(album),
         'att': att,
         'progress': 0,
@@ -777,6 +780,7 @@ mixin _Msgs on _Base {
     if (m.unsent || m.from != 'me' || !m.waiting || _delivery.closed) {
       return;
     }
+    if (_heldForTor(m)) return;
     final allowed = recipientsOf(m.chatId);
     final missing = m.undelivered;
     final recips = [
@@ -835,6 +839,8 @@ mixin _Msgs on _Base {
   }
 
   bool _eligible(Msg m, String id, bool radio) =>
+      !_heldForTor(m) &&
+      !(radio && _requiresTor(m)) &&
       !m.unsent &&
       !m.retryPaused &&
       m['manualRetryOnly'] != true &&
@@ -1059,10 +1065,14 @@ mixin _Msgs on _Base {
     if (isFiniteNum(ts) && now() - (ts as num) > tm('typingTtl')) return;
     final chatId = routeChat(c.id, msg);
     if (chatId == null) return;
-    if (state.settings['hideActivity'] == true || state.hidesChat(chatId)) return;
+    if (state.settings['hideActivity'] == true || state.hidesChat(chatId)) {
+      return;
+    }
     final k = '$chatId/${c.id}';
     state.data['activity/$k'] = switch (msg['activity']) {
-      'file' => 'file', 'voice' => 'voice', _ => 'typing',
+      'file' => 'file',
+      'voice' => 'voice',
+      _ => 'typing',
     };
     typingTimers[k]?.cancel();
     final l = state.typing[chatId];
@@ -1083,10 +1093,15 @@ mixin _Msgs on _Base {
   Future<void> sendTyping(String chatId) => sendActivity(chatId, 'typing');
 
   Future<void> sendActivity(String chatId, String activity) async {
-    if (state.settings['hideActivity'] == true || state.settings.maximum ||
-        state.hidesChat(chatId)) { return; }
+    if (state.settings['hideActivity'] == true ||
+        state.settings.maximum ||
+        state.hidesChat(chatId)) {
+      return;
+    }
     final ts = now();
-    if (activity == 'typing' && ts - (lastTyping[chatId] ?? 0) < tm('typing')) return;
+    if (activity == 'typing' && ts - (lastTyping[chatId] ?? 0) < tm('typing')) {
+      return;
+    }
     List<String> recips;
     try {
       recips = recipientsOf(chatId);
@@ -1095,7 +1110,14 @@ mixin _Msgs on _Base {
     }
     lastTyping[chatId] = ts;
     final g = groupOf(chatId);
-    final body = utf8(jsonEncode({'t': 'typing', 'ts': ts, 'g': ?g, if (activity != 'typing') 'activity': activity}));
+    final body = utf8(
+      jsonEncode({
+        't': 'typing',
+        'ts': ts,
+        'g': ?g,
+        if (activity != 'typing') 'activity': activity,
+      }),
+    );
     for (final rid in recips) {
       final c = contactOf(rid);
       final nb = c != null && c.cardAck && !truthy(c.request)
@@ -1510,7 +1532,12 @@ mixin _Msgs on _Base {
             to.remove(rid);
             continue;
           }
-          if (_delivery.closed || !to.contains(rid)) continue;
+          bool permitted() =>
+              !_delivery.closed &&
+              !_suspendTraffic &&
+              to.contains(rid) &&
+              (u['torRequired'] != true || state.settings.maximum);
+          if (!permitted()) continue;
           final body = <String, Object?>{
             't': 'unsend',
             'id': u['id'],
@@ -1518,18 +1545,19 @@ mixin _Msgs on _Base {
           };
           TxResult r = txFail;
           try {
-            if (_direct(rid) || _hasRadio || !mobile.available(rid)) {
+            if (!state.settings.maximum &&
+                (_direct(rid) || _hasRadio || !mobile.available(rid))) {
               final packet = await buildPacket(c, body);
-              if (!to.contains(rid) || _delivery.closed) continue;
+              if (!permitted() || state.settings.maximum) continue;
               r = await transmit(packet);
             }
-            if (!r.ok && to.contains(rid) && mobile.available(rid)) {
+            if (!r.ok && permitted() && mobile.available(rid)) {
               final last = u['sentAt'];
               final previous = last is Map ? last[rid] : null;
               final elapsed = previous is int ? now() - previous : -1;
               if (elapsed >= 0 && elapsed < tm('smpRetry')) continue;
               try {
-                await mobile._post(rid, body);
+                await mobile._post(rid, body, needed: permitted);
                 // SMP submission is not a deletion receipt.
                 u['sentAt'] = {if (last is Map) ...last, rid: now()};
                 continue;
@@ -1562,8 +1590,10 @@ mixin _Msgs on _Base {
     if (m == null || m.externalCopy) throw RipploError('no_message');
     final recips = recipientsOf(chatId);
     final g = groupOf(chatId);
+    final tor = _requiresTor(m);
     await removeMessage(chatId, localId);
     unsends.add({
+      if (tor || state.settings.maximum) 'torRequired': true,
       'id': localId,
       'g': ?g,
       'to': [...recips],

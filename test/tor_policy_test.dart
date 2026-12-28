@@ -7,7 +7,8 @@ import 'package:ripplo/simplex/chat.dart';
 import 'package:ripplo/simplex/native.dart';
 import 'package:ripplo/simplex/tor.dart';
 import 'internet_routes_test.dart' show StableMesh;
-import 'core_msgs_test.dart' show nodes;
+import 'core_msgs_test.dart'
+    show User, nodes, user, unlock, waitFor, pause, timing;
 
 class _Config implements SimplexTransport {
   Map config = {'tcpTimeoutPerKb': 5000};
@@ -45,6 +46,69 @@ class _Unavailable implements TorGateway {
 }
 
 void main() {
+  test(
+    'Tor-only outbox survives an app restart, retries and a profile switch',
+    () async {
+      nodes.clear();
+      final raw = MemoryRawStore(), mesh = StableMesh();
+      Core make() => Core(
+        mesh: mesh,
+        raw: raw,
+        timing: timing,
+        notifier: (_) {},
+        torGateway: _Unavailable(),
+        legacyRouteAdapters: false,
+      );
+      final first = make();
+      await first.init();
+      await first.createProfile('Ada');
+      final a = User(
+        mesh,
+        first,
+        first.state.profile!.ripploId,
+        first.myInviteLink(),
+      );
+      final b = await user('Ben');
+      addTearDown(b.core.close);
+      await first.addContactFromLink(b.link);
+      await unlock(a, b);
+      await waitFor(() => first.state.outbox.isEmpty);
+      mesh.offline = true;
+      final older = await first.sendText(b.id, 'queued before Maximum');
+      await waitFor(() => older.waiting);
+      await first.changeSecurityProfile(SecurityProfile.maximum);
+      expect(older['torRequired'], true);
+      final pinned = await first.sendText(b.id, 'never downgrade');
+      await waitFor(() => pinned.waiting);
+      expect(pinned['torRequired'], true);
+      expect(first.xftp.available(b.id), false);
+      await first.changeSecurityProfile(SecurityProfile.balanced);
+      await first.close();
+      final restored = make();
+      addTearDown(restored.close);
+      await restored.init();
+      mesh.offline = false;
+      restored.onNeighbor({
+        'node': restored.nodeOf(b.id)!,
+        'up': true,
+        'medium': 'lan',
+        'kbps': 100,
+      });
+      for (final m in [older, pinned]) {
+        expect(restored.state.outbox[m.id]?['torRequired'], true);
+        await restored.retry(m.id);
+      }
+      restored.resendFor(b.id);
+      await pause(250);
+      for (final m in [older, pinned]) {
+        expect(await b.core.db.hasMsg('${a.id}.${m.id}'), false);
+        expect(restored.state.outbox[m.id]?.waiting, true);
+      }
+      final fresh = await restored.sendText(b.id, 'ordinary traffic');
+      expect(fresh['torRequired'], isNull);
+      await waitFor(() => fresh.status == 'delivered');
+    },
+  );
   test('Tor maintenance respects backoff and route reset', () {
     expect(MobileFallback.torPollDelay(38000, 3000), 35000);
     expect(MobileFallback.torPollDelay(38000, 36001), 2000);

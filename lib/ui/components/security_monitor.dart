@@ -120,8 +120,11 @@ class _Monitor extends StatelessWidget {
     }
     final heading = Text(
       summary,
-      style: rs(context, RipploText.rowLabel, color)
-          .copyWith(fontWeight: FontWeight.w700),
+      style: rs(
+        context,
+        RipploText.rowLabel,
+        color,
+      ).copyWith(fontWeight: FontWeight.w700),
     );
     final warningHint = critical || warnings == 0
         ? null
@@ -158,6 +161,12 @@ class _Monitor extends StatelessWidget {
     final radio = !online || incomplete
         ? 0
         : ids.where(core.recentRadioPeer).length;
+    final directChat = !online || incomplete || prefs.maximum
+        ? 0
+        : ids.where(core.rtc.chatAllowed).length;
+    final directCall = !online || incomplete
+        ? 0
+        : ids.where((p) => core.rtc.options(p)?.direct == true).length;
     final turn = !online || incomplete
         ? 0
         : ids.where((p) => core.rtc.options(p)?.relayOnly == true).length;
@@ -168,13 +177,7 @@ class _Monitor extends StatelessWidget {
       String value,
       String detail,
       Color tone,
-    ) => _Detail(
-      icon,
-      name,
-      value,
-      detail,
-      tone,
-    );
+    ) => _Detail(icon, name, value, detail, tone);
     return RSheet(
       label: t('monitorTitle'),
       onDismiss: close!,
@@ -328,6 +331,22 @@ class _Monitor extends StatelessWidget {
                 t('monitorRadio'),
                 radio > 0 ? info : c.text2,
               ),
+            if (directChat > 0)
+              row(
+                LucideIcons.messageCircle,
+                t('directChat'),
+                count(directChat),
+                t('monitorDirectChat'),
+                info,
+              ),
+            if (directCall > 0)
+              row(
+                LucideIcons.phone,
+                t('directCallTitle'),
+                count(directCall),
+                t('monitorDirectCall'),
+                info,
+              ),
             if (turn > 0)
               row(
                 LucideIcons.phone,
@@ -417,13 +436,7 @@ class _PrivacySectionState extends State<_PrivacySection> {
 }
 
 class _Detail extends StatefulWidget {
-  const _Detail(
-    this.icon,
-    this.label,
-    this.value,
-    this.hint,
-    this.color,
-  );
+  const _Detail(this.icon, this.label, this.value, this.hint, this.color);
   final LucideData icon;
   final String label, value, hint;
   final Color color;

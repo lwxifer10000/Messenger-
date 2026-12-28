@@ -240,7 +240,11 @@ class DirectDocuments extends ChangeNotifier {
       return;
     }
     final sdp = msg['sdp'];
-    if (!f.started || !f._nativeReady || !validRtcSdp(sdp)) return;
+    if (!f.started ||
+        !f._nativeReady ||
+        !validRtcSdp(sdp, direct: f.config?.direct == true)) {
+      return;
+    }
     if (k == 'accept' && !f.incoming && f._link == null) {
       unawaited(_negotiate(f, sdp as String));
     } else if (k == 'answer' && f.incoming && f._link != null && !f._answered) {
@@ -267,7 +271,9 @@ class DirectDocuments extends ChangeNotifier {
         if (!open && _live(f)) unawaited(_stop());
       });
       if (!_live(f)) return;
-      if (!validRtcSdp(description)) throw const FormatException();
+      if (!validRtcSdp(description, direct: f.config?.direct == true)) {
+        throw const FormatException();
+      }
       await _sendControl(f, offer == null ? 'accept' : 'answer', {
         'sdp': description,
       });

@@ -35,6 +35,9 @@ class _LoopRtc implements RtcLink {
   Completer<void>? gathering;
   RtcOptions? options;
   final sent = <Uint8List>[];
+  static final directSdp = sdp
+      .replaceFirst('192.168.1.25', '2606:4700:4700::1111')
+      .replaceFirst('typ relay', 'typ host');
   static const sdp =
       'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 01:02\r\na=candidate:1 1 UDP 1 192.168.1.25 10001 typ relay\r\n';
 
@@ -51,12 +54,12 @@ class _LoopRtc implements RtcLink {
     connection = state;
     await gathering?.future;
     if (reject) throw StateError('unreachable');
-    return sdp;
+    return config.direct ? directSdp : sdp;
   }
 
   @override
   Future<void> answer(String description) async {
-    expect(description, sdp);
+    expect(description, options!.direct ? directSdp : sdp);
     if (stall) return;
     opened = other.opened = true;
     connection(true);
@@ -387,15 +390,16 @@ void main() {
         18000,
       );
       for (final (u, other) in [(a, b), (b, a)]) {
-        if (const String.fromEnvironment('MESSENGER_TURN_BROKER').isEmpty) {
-          expect(u.core.rtc.options(other.id), isNull);
-          expect(u.core.rtc.available(other.id), false);
-          await u.core.rtc.configure(other.id, RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'));
+        expect(u.core.rtc.options(other.id)?.direct, isTrue);
+        expect(u.core.rtc.chatAllowed(other.id), isFalse);
+        if (!const bool.fromEnvironment('TEST_DIRECT_RTC')) {
+          await u.core.rtc.configure(
+            other.id,
+            RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
+          );
         } else {
-          expect(u.core.rtc.options(other.id)?.automatic, isTrue);
-          expect(u.core.rtc.options(other.id)?.relayOnly, isTrue);
-          await u.core.rtc.configure(other.id, null);
-          expect(u.core.rtc.options(other.id)?.automatic, isTrue);
+          u.core.rtc.approveDirectCall = (peers) async =>
+              peers.length == 1 && peers.single == other.id;
         }
         expect(u.core.rtc.available(other.id), true);
         u.mesh.offline = true;
@@ -531,7 +535,12 @@ void main() {
       },
     );
 
-    for (final mode in ['invalid TURN', 'opt-out', 'TURN only', 'handover off']) {
+    for (final mode in [
+      'invalid TURN',
+      'opt-out',
+      'TURN only',
+      'handover off',
+    ]) {
       test('restore keeps $mode private', () async {
         if (mode == 'invalid TURN') {
           await a.core.db.put('kv', 'rtcCalls/${a.id}/${b.id}', {
@@ -546,7 +555,10 @@ void main() {
               'client',
               'test',
             ),
-            'handover off' => RtcOptions.turn('relay.example.org:443', 'user', 'test',
+            'handover off' => RtcOptions.turn(
+              'relay.example.org:443',
+              'user',
+              'test',
               wifiHandover: false,
             ),
             _ => null,
@@ -1076,6 +1088,47 @@ void main() {
       await waitFor(() => sender.current!.readByPeer, 5000);
     });
 
+    if (const bool.fromEnvironment('TEST_DIRECT_RTC')) {
+      test(
+        'direct 189 opt-in, authenticated delivery, lost receipt and fallback',
+        () async {
+          for (final (u, other) in [(a, b), (b, a)]) {
+            u.state.contact(other.id)!.verification = 'qr';
+            await u.core.rtc.setChatAllowed(other.id, true);
+          }
+          final first = await a.core.sendText(b.id, 'bootstrap');
+          await waitFor(
+            () =>
+                left.opened &&
+                right.opened &&
+                !a.state.outbox.containsKey(first.id),
+            20000,
+          );
+          final second = await a.core.sendText(b.id, 'direct');
+          await waitFor(() => !a.state.outbox.containsKey(second.id), 10000);
+          expect(left.sent, isNotEmpty);
+          expect(right.sent, isNotEmpty);
+          expect(second['deliveryRoute'], 'p2p');
+          right.dropFrames = true;
+          final third = await a.core.sendText(b.id, 'lost ack');
+          await waitFor(() => !a.state.outbox.containsKey(third.id), 15000);
+          expect(
+            b.state.msgs(a.id)!.where((m) => m.text == 'lost ack'),
+            hasLength(1),
+          );
+          await a.core.rtc.setChatAllowed(b.id, false);
+          expect(left.closed, isTrue);
+        },
+        timeout: const Timeout(Duration(seconds: 70)),
+      );
+      test('direct 189 refusing IP disclosure never starts ICE', () async {
+        b.core.rtc.approveDirectCall = (_) async => false;
+        await a.core.startCall(b.id);
+        await waitFor(() => b.state.call?.status == 'ringing');
+        await b.core.acceptCall();
+        expect(left.started || right.started, isFalse);
+      });
+    }
     test('encrypted audio and video in both directions on SimpleX', () async {
       network(b, 'wifi', 3);
       await waitFor(
@@ -1182,7 +1235,10 @@ void main() {
         expect(stored, {'v': 1, 'mode': 'off'});
         expect(a.core.callAccess(b.id)?.simplex, SimplexCallStatus.disabled);
         expect(a.core.callAccess(b.id)?.ready, false);
-        await a.core.rtc.configure(b.id, RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'));
+        await a.core.rtc.configure(
+          b.id,
+          RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
+        );
         a.mesh.emit('networkRoute', {
           'kind': 'mobile',
           'generation': 3,
@@ -1233,7 +1289,12 @@ void main() {
             other.id,
             turn
                 ? RtcOptions.turn('turn.example:5349', 'user', 'test')
-                : RtcOptions.turn('turns:relay.example.org:443', 'user', 'test', wifiHandover: false),
+                : RtcOptions.turn(
+                    'turns:relay.example.org:443',
+                    'user',
+                    'test',
+                    wifiHandover: false,
+                  ),
           );
         }
         final row = await u.core.db.get('kv', 'rtcCalls/${u.id}/${other.id}');
@@ -1455,7 +1516,12 @@ void main() {
       await localStart(incoming: false);
       await b.core.rtc.configure(
         a.id,
-        RtcOptions.turn('turns:relay.example.org:443', 'user', 'test', wifiHandover: true),
+        RtcOptions.turn(
+          'turns:relay.example.org:443',
+          'user',
+          'test',
+          wifiHandover: true,
+        ),
       );
       expect(a.core.calls.wifiRole(b.id, a.state.call!.id!), isNull);
       expect(b.core.calls.wifiRole(a.id, b.state.call!.id!), isNull);
@@ -1499,7 +1565,12 @@ void main() {
       await localStart();
       await a.core.rtc.configure(
         b.id,
-        RtcOptions.turn('turns:relay.example.org:443', 'user', 'test', wifiHandover: false),
+        RtcOptions.turn(
+          'turns:relay.example.org:443',
+          'user',
+          'test',
+          wifiHandover: false,
+        ),
       );
       expect(a.core.calls.wifiRole(b.id, a.state.call!.id!), isNull);
       await speak(84);
