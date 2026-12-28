@@ -121,8 +121,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
                 val next = Session(token, policy, pipe, lane, incremental)
                 sessions[token] = next
                 val offer = call.argument<String>("offer")
-                if (policy.adaptive) next.discover(engine, offer)
-                else next.start(engine, DirectIce.configuration(policy), offer)
+                next.start(engine, DirectIce.configuration(policy), offer)
                 reply.success(true)
                 return
             }
@@ -194,13 +193,6 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
             dc = null
             pc?.dispose()
             pc = null
-        }
-
-        fun discover(engine: PeerConnectionFactory, offer: String?) {
-            java.util.concurrent.ForkJoinPool.commonPool().execute {
-                val url = NetworkTurn.lookup(context)
-                post { start(engine, DirectIce.configuration(policy, url), offer) }
-            }
         }
 
         fun start(engine: PeerConnectionFactory, config: PeerConnection.RTCConfiguration, offer: String?) {

@@ -8,13 +8,14 @@ class _RtcSession {
   CallFeedback? feedback;
   bool connected = false, answered = false;
   bool resumable = false, moving = false, retrySetup = false;
-  bool posted = false, acceptedHere = false, preferBus = false;
+  bool posted = false, acceptedHere = false;
   bool incremental = false;
   bool capable = false, proposed = false, reserve = false, video = false;
   Object? profile, identity;
   Map<String, Object?>? accept;
-  Timer? deadline, quicLimit;
-  IrohSession? quic;
+  Timer? deadline;
+  bool hot = false;
+  int attempt = 0, lastRescue = 0;
   OnionAudio? onion, visual;
   bool enhanced = false, visualReady = false;
   Map<String, dynamic>? earlyVideo;
@@ -46,48 +47,16 @@ class SimplexCalls {
   Future<bool> Function(List<String>)? approveDirectCall;
   final _chatKeys = <String, String>{};
   String get _chatRoot => 'directChat/${_core.me.id}';
-  bool chatAllowed(String peer) =>
-      _chatKeys[peer] != null && _chatKeys[peer] == _core.contactOf(peer)?.ik;
+  bool chatAllowed(String peer) => false;
   Future<void> setChatAllowed(String peer, bool enabled) async {
-    final c = _core.contactOf(peer);
-    if (enabled &&
-        (c == null ||
-            c.ik == null ||
-            !c.identityVerified ||
-            !_core._activeContact(peer) ||
-            _core.state.settings.relayOnly ||
-            _core.state.insecureStorage)) {
-      throw StateError('contact verification required');
-    }
-    if (!enabled) {
-      _chatKeys.remove(peer);
-      _core._directChat.close(peer);
-      _core.documents.cancelInternet(peer);
-      await _core.db.del('kv', '$_chatRoot/$peer');
-    } else {
-      final key = c!.ik!;
-      await _core.db.put('kv', '$_chatRoot/$peer', key);
-      if (identical(c, _core.contactOf(peer)) && key == c.ik) {
-        _chatKeys[peer] = key;
-      }
-    }
-    _core.state.touch();
+    if (enabled) throw StateError('Use SimpleX over Tor');
+    _chatKeys.remove(peer);
+    _core._directChat.close(peer);
+    await _core.db.del('kv', '$_chatRoot/$peer');
   }
 
-  bool _canChat(String peer) =>
-      chatAllowed(peer) &&
-      !_core.state.settings.relayOnly &&
-      !_core._suspendTraffic &&
-      !_core.state.insecureStorage &&
-      _core._activeContact(peer) &&
-      _core.contactOf(peer)?.identityVerified == true &&
-      _core.mobile.paired(peer) &&
-      options(peer)?.direct == true;
-  RtcOptions? _fileOptions(String peer) {
-    final value = options(peer);
-    if (_core.state.settings.maximum || _core._suspendTraffic) return null;
-    return value?.direct == true && !_canChat(peer) ? null : value;
-  }
+  bool _canChat(String peer) => false;
+  RtcOptions? _fileOptions(String peer) => null;
 
   Future<bool> _approve(List<String> peers) async {
     final direct = peers.where((id) => options(id)?.direct == true).toList();
@@ -133,7 +102,7 @@ class SimplexCalls {
       return const RtcOptions.direct();
     }
     final value = _options[id];
-    if (requireRelay && value?.plainTurn == true) return null;
+    if (value?.direct != true) return null;
     return value;
   }
 
@@ -151,48 +120,11 @@ class SimplexCalls {
       !_core.internet.radioOnly &&
       _core.mobile._known(id) &&
       _core.canCall(_core.contactOf(id));
-  // Only an already authenticated, authorized private link can replace
-  // SMP signaling. Never initiate discovery or change the media policy.
-  bool _privateSignal(String id, [PrivateRoute? via]) {
-    final mobile = _core.mobile;
-    if (_core.state.settings.maximum || mobile._tor || !mobile._allowed ||
-        _core._suspendTraffic || !mobile._known(id) ||
-        !mobile._configuredPrivate(id)) {
-      return false;
-    }
-    bool usable(PrivateRoute route) =>
-        (via == null || route == via) && route != PrivateRoute.session &&
-        mobile._routeReady(id, route) && mobile.eligible(id,
-            route == PrivateRoute.nostr ? DeliveryPath.nostr : DeliveryPath.briar);
-    return mobile._private[id]!.link.routes.any(usable);
-  }
-
-  Future<bool> _postPrivate(String id, Map<String, Object?> frame,
-      bool Function()? needed) async {
-    final mobile = _core.mobile;
-    final epoch = mobile._epoch;
-    final peer = _core.contactOf(id);
-    final link = mobile._private[id]?.link;
-    if (peer == null || link == null) return false;
-    bool valid() => epoch == mobile._epoch && identical(peer, _core.contactOf(id)) &&
-        identical(link, mobile._private[id]?.link) && allowed(id) &&
-        _privateSignal(id) && (needed == null || needed());
-    if (!valid()) return false;
-    final packet = await _core.buildPacket(peer, frame, true);
-    for (final route in link.routes) {
-      bool current() => valid() && _privateSignal(id, route);
-      if (!current()) continue;
-      if (await link.submit(decodePacket(packet).payload, current, reply: route) != null) {
-        return true;
-      }
-    }
-    return false;
-  }
+  bool _privateSignal(String id, [PrivateRoute? via]) => false;
 
   bool available(String id) =>
       allowed(id) &&
-      (!_core.state.settings.maximum || _core.mobile.torReady) &&
-      (_core.mobile.available(id) || _privateSignal(id) || _core.callRelayReady(id));
+      _core.mobile.torReady && _core.mobile.available(id);
   bool owns(String peer) => _session?.peer == peer;
   bool active(String peer) => owns(peer) && allowed(peer);
   bool get connected => _session?.connected == true;
@@ -336,7 +268,7 @@ class SimplexCalls {
       _options[peer] = null;
       await _core.db.put('kv', '$_root/$peer', {'v': 1, 'mode': 'off'});
     } else {
-      if (requireRelay && value.plainTurn) {
+      if (!value.direct) {
         throw const FormatException('TURN');
       }
       if (!supported ||
@@ -402,34 +334,13 @@ class SimplexCalls {
       final onion = s.onion;
       if (onion != null && s.enhanced) return _onionSend(s, packet);
       if (onion != null) return onion.send(packet);
-      final quic = s.quic?.link;
-      return quic != null && await quic.send(packet);
+      return false;
     }
     final feedback = s.feedback;
     feedback?.sent(packet);
     final ok = await s.link!.send(packet);
     if (!ok) feedback?.refused(packet);
     return ok;
-  }
-
-  Future<bool> _postBus(String id, Map<String, Object?> frame,
-      bool Function()? needed) async {
-    final peer = _core.contactOf(id);
-    final epoch = _core._callEpoch;
-    bool valid() => epoch == _core._callEpoch && identical(_core.contactOf(id), peer) &&
-        _core.callRelayReady(id) && allowed(id) && (needed == null || needed());
-    if (peer == null || !valid()) return false;
-    final packet = await _core.buildPacket(peer, frame, true);
-    if (!valid()) return false;
-    final bytes = decodePacket(packet).payload;
-    final links = [for (final bus in _core._callBuses)
-        if (bus.peers[id] case final RelayPeer link) link];
-    if (links.isEmpty) return false;
-    for (var i = 0; i < links.length && valid(); i++) {
-      final link = links[(i + _core.calls.retries) % links.length];
-      if (link.connected && await link.send(bytes)) return true;
-    }
-    return false;
   }
 
   Future<bool> _post(
@@ -439,14 +350,7 @@ class SimplexCalls {
   }) async {
     if (!available(peer)) return false;
     final frame = {...msg, 't': 'rtcCall', 'v': 1, 'ts': msg['ts'] ?? now()};
-    final useBus = _core.callRelayReady(peer) &&
-        (!_core.mobile.available(peer) || _session?.preferBus == true ||
-            (msg['k'] == 'offer' && _core.calls.retries == 1));
     try {
-      if (useBus && await _postBus(peer, frame, needed)) return true;
-      if (!_core.mobile.available(peer)) {
-        return await _postPrivate(peer, frame, needed);
-      }
       var submitted = false;
       await _core.mobile._post(
         peer,
@@ -456,12 +360,7 @@ class SimplexCalls {
       );
       // A revoked route or a cancelled session can short-circuit _post
       // while Signal is sealing. Only count an actual native enqueue.
-      if (submitted) return true;
-    } catch (_) {
-      // Only a separately authorized transport may carry a failed control frame.
-    }
-    try {
-      return !useBus && await _postBus(peer, frame, needed);
+      return submitted;
     } catch (_) {
       return false;
     }
@@ -534,6 +433,7 @@ class SimplexCalls {
   void _failed(_RtcSession s, RtcLink link, [String stage = 'engine']) {
     if (!identical(_session, s) || !identical(link, s.link)) return;
     s.connected = false;
+    if (stage != 'signal' && _rescue(s)) return;
     if (!_canResume(s)) {
       if (_settingUp(s) &&
           s.revision == 0 &&
@@ -545,7 +445,6 @@ class SimplexCalls {
         _retrySetup(s);
         return;
       }
-      if (stage != 'signal' && _rescue(s)) return;
       _diagnose(s, stage);
       _core.calls.transportFailed(s.peer, s.id);
       return;
@@ -578,6 +477,7 @@ class SimplexCalls {
       s = _attach(peer, id, role);
     }
     if (s.peer != peer || s.id != id || !_canResume(s)) return false;
+    if (s.reserve && !s.connected) return true;
     if (s.reserve && s.connected && s.enhanced && silenceMs < 6000) {
       if (!s.caller && s.trialGeneration != _core.internet.generation) {
         _tryDirect(s);
@@ -601,6 +501,7 @@ class SimplexCalls {
     // The remote device may have moved even if this phone did not.
     // Request recovery on the first missed heartbeat window on either side.
     if (!available(peer)) return true;
+    if (!s.reserve && s.hot && _rescue(s)) return true;
     if (s.caller) {
       // Only the original recipient generates SDP offers. This avoids
       // competing offers if both radios switch at the same time.
@@ -672,6 +573,7 @@ class SimplexCalls {
   }
 
   void _resumeSignal(_RtcSession s, Map<String, dynamic> msg) {
+    if (s.reserve || s.proposed) return;
     final rev = msg['rev'];
     if (rev is! int || rev < 0 || rev > 0x7fffffff) return;
     if (_settingUp(s)) {
@@ -921,6 +823,7 @@ class SimplexCalls {
         ...msg,
         if (s.capable) 'reserve192': 1,
         if (s.capable) 'enhanced193': 1,
+        if (s.capable) 'hotOnion': 1,
         'resume': 1,
         'iceRetry': 1,
         'incremental': 1,
@@ -935,12 +838,14 @@ class SimplexCalls {
     if (msg['k'] == 'accept') {
       if (options(peer)?.direct == true && !s.acceptedHere) return false;
       if (s.capable && _eligible(s)) {
-        s.accept = msg;
-        s.deadline = Timer(const Duration(seconds: 17), () => _propose(s));
+        if (s.hot) _frames(s);
+        s.accept = {...msg, if (s.hot) 'hotOnion': 1};
+        s.deadline = Timer(const Duration(seconds: 7), () => _propose(s));
       }
       return _negotiate(s, null, {
         ...msg,
         if (s.capable && _eligible(s)) 'reserve192': 1,
+        if (s.hot && _eligible(s)) 'hotOnion': 1,
         if (s.resumable) 'resume': 1,
         if (s.retrySetup) 'iceRetry': 1,
         if (s.incremental) 'incremental': 1,
@@ -957,8 +862,7 @@ class SimplexCalls {
     // socket while opening it must not discard an end/decline or strand
     // an accepted call. Keep consent and the paired identity mandatory.
     if (!allowed(peer) ||
-        (fromBus ? !_core.callRelayReady(peer) :
-            (!_core.mobile.paired(peer) && !_privateSignal(peer))) ||
+        fromBus || !_core.mobile.paired(peer) ||
         msg['v'] != 1 ||
         id is! String ||
         id.length > 24 ||
@@ -1034,7 +938,6 @@ class SimplexCalls {
       if (s != null ||
           (_core.state.call != null && _core.state.call?.status != 'ended')) {
         if (s != null && !s.caller && s.peer == peer && s.id == id) {
-          if (fromBus) s.preferBus = true;
           _core.calls.repeatProgress(peer, id);
           return;
         }
@@ -1044,8 +947,8 @@ class SimplexCalls {
         return;
       }
       _session = _RtcSession(peer, id, false)
-        ..preferBus = fromBus
         ..capable = msg['reserve192'] == 1
+        ..hot = msg['hotOnion'] == 1 && msg['enhanced193'] == 1
         ..enhanced = msg['enhanced193'] == 1
         ..video = msg['wantVideo'] == 1
         ..incremental = msg['incremental'] == 1
@@ -1060,7 +963,6 @@ class SimplexCalls {
       return;
     }
     if (s == null || s.peer != peer || s.id != id) return;
-    if (fromBus) s.preferBus = true;
     if (kind == 'video193' || kind == 'direct193' || kind == 'reply193') {
       _enhancedSignal(s, msg);
       return;
@@ -1104,6 +1006,7 @@ class SimplexCalls {
         return;
       }
       s.capable = s.capable && msg['reserve192'] == 1;
+      if (s.capable && msg['hotOnion'] == 1 && _eligible(s)) _frames(s);
       s.incremental = msg['incremental'] == 1;
       s.resumable = msg['resume'] == 1;
       s.retrySetup = msg['iceRetry'] == 1;

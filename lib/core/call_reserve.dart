@@ -22,7 +22,6 @@ extension _ReserveCalls on SimplexCalls {
 
   void _releaseReserve(_RtcSession s) {
     s.deadline?.cancel();
-    s.quicLimit?.cancel();
     s.reserve = false;
     s.retryDirect?.cancel();
     _discardTrial(s);
@@ -41,27 +40,43 @@ extension _ReserveCalls on SimplexCalls {
       }
     }
     s.onion = null;
-    final quic = s.quic;
-    s.quic = null;
-    quic?.close();
+    s.proposed = false;
+    s.earlyVideo = null;
   }
 
+  void _frames(_RtcSession s) {
+    s.hot = s.enhanced = true;
+    _core.state.call = {...?_core.state.call, 'frameTransport': true};
+  }
+
+  bool _switchable(_RtcSession s) =>
+      !s.ready.isCompleted || (s.hot && _canResume(s));
+
   void _propose(_RtcSession s) {
-    if (s.caller || !_eligible(s) || !s.capable || s.ready.isCompleted ||
+    if (s.caller || !_eligible(s) || !s.capable || !_switchable(s) ||
         s.reserve || s.proposed || s.accept == null) {
       return;
     }
     s.proposed = true;
+    final attempt = ++s.attempt;
+    s.deadline?.cancel();
+    s.deadline = Timer(const Duration(seconds: 9), () {
+      if (!_eligible(s) || s.reserve || attempt != s.attempt) return;
+      s.proposed = false;
+      if (!s.connected) _propose(s);
+    });
     fire(_post(s.peer, {
       ...s.accept!,
       'k': 'reserve192',
       if (s.enhanced) 'enhanced193': 1,
-      'voice': _core.state.settings.maximum && (!s.video || s.enhanced),
-    }, needed: () => _eligible(s) && !s.ready.isCompleted && !s.reserve));
+      'voice': true, 'attempt': attempt,
+    }, needed: () => _eligible(s) && _switchable(s) && !s.reserve && s.proposed && attempt == s.attempt));
   }
 
   bool _rescue(_RtcSession s) {
-    if (!s.capable || !_eligible(s) || s.ready.isCompleted) return false;
+    if (!s.capable || !_eligible(s) || !_switchable(s) || s.reserve) return false;
+    if (now() - s.lastRescue < 3500) return true;
+    s.lastRescue = now();
     if (s.caller) {
       fire(_post(s.peer, {'id': s.id, 'k': 'retry192'}));
     } else {
@@ -74,6 +89,7 @@ extension _ReserveCalls on SimplexCalls {
     s.retry?.cancel();
     s.deadline?.cancel();
     s.reserve = true;
+    s.connected = false;
     final old = s.link;
     s.link = null;
     s.feedback = null;
@@ -87,13 +103,17 @@ extension _ReserveCalls on SimplexCalls {
   }
 
   void _openedReserve(_RtcSession s, String label) {
-    if (!_eligible(s) || !s.reserve || s.ready.isCompleted) return;
-    s.quicLimit?.cancel();
+    if (!_eligible(s) || !s.reserve || !_switchable(s)) return;
     s.connected = true;
     s.generation = _core.internet.generation;
     _routeLabel(s, label);
     if (s.enhanced) _enableExtras(s);
-    s.ready.complete(true);
+    if (!s.ready.isCompleted) {
+      s.ready.complete(true);
+    } else {
+      s.reopened = Stopwatch()..start();
+      _core.calls.transportReady(s.peer, s.id);
+    }
   }
 
   void _lostReserve(_RtcSession s) {
@@ -110,19 +130,14 @@ extension _ReserveCalls on SimplexCalls {
   }
 
   Future<void> _announce(_RtcSession s, Map<String, Object?> data) async {
-    bool valid() => s.reserve && _eligible(s) && !s.ready.isCompleted;
+    bool valid() => s.reserve && _eligible(s) && !s.connected && _switchable(s);
     if (valid()) {
-      await _post(s.peer, {...data, 'id': s.id, 'k': 'path192'}, needed: valid);
+      await _post(s.peer, {...data, 'id': s.id, 'k': 'path192', 'attempt': s.attempt}, needed: valid);
     }
   }
 
   void _voice(_RtcSession s) {
-    if (!_eligible(s) || !s.reserve || s.ready.isCompleted || s.onion != null) return;
-    s.quicLimit?.cancel();
-    final old = s.quic;
-    s.quic = null;
-    old?.close();
-    _routeLabel(s, 'Tor · Onion Audio');
+    if (!_eligible(s) || !s.reserve || !_switchable(s) || s.onion != null) return;
     final channel = s.onion = OnionAudio(audioControl ?? NativeAudioControl(),
         () => _eligible(s) && s.reserve,
         () => _openedReserve(s, 'Tor · Onion Audio'),
@@ -133,73 +148,38 @@ extension _ReserveCalls on SimplexCalls {
     }
   }
 
-  void _quic(_RtcSession s) {
-    if (!_eligible(s) || !s.reserve || s.ready.isCompleted ||
-        s.onion != null || s.quic != null) {
-      return;
-    }
-    _routeLabel(s, 'Iroh · QUIC');
-    late final IrohSession session;
-    bool valid() => identical(s.quic, session) && s.reserve && _eligible(s);
-    session = IrohSession(valid, (data) => _announce(s, data),
-      (_, data) async { if (valid()) _packet(s, data); },
-      () {
-        if (!valid()) return;
-        if (session.link?.connected == true) {
-          _openedReserve(s, 'Iroh · QUIC');
-        } else if (session.closed) {
-          if (s.connected) {
-            _lostReserve(s);
-          } else if (!s.caller) {
-            _voice(s);
-          } else {
-            fire(_announce(s, {'noQuic': true}));
-          }
-        }
-      });
-    s.quic = session;
-    if (!s.caller) {
-      s.quicLimit = Timer(const Duration(seconds: 9), () => _voice(s));
-    }
-    fire(session.start());
-  }
-
   void _reserveSignal(_RtcSession s, Map<String, dynamic> msg) {
-    if (!s.capable || !_eligible(s) || s.ready.isCompleted) return;
+    if (!s.capable || !_eligible(s) || !_switchable(s)) return;
     switch (msg['k']) {
       case 'retry192':
         _propose(s);
       case 'reserve192':
         if (!s.caller || s.reserve) return;
+        final attempt = msg['attempt'] ?? 1;
+        if (attempt is! int || attempt <= s.attempt) return;
+        s.attempt = attempt;
         _detachIce(s);
         s.enhanced = msg['enhanced193'] == 1;
-        final voice = msg['voice'] == true ||
-            (_core.state.settings.maximum && (!s.video || s.enhanced));
+        if (msg['hotOnion'] == 1) _frames(s);
         if (_core.state.call?.status == 'ringing') {
           fire(_core.calls.onSignal(s.peer, {...msg, 'k': 'accept'}, viaRelay: true));
         }
-        fire(_post(s.peer, {'id': s.id, 'k': 'ack192', 'voice': voice},
+        fire(_post(s.peer, {'id': s.id, 'k': 'ack192', 'voice': true, 'attempt': attempt},
             needed: () => s.reserve && _eligible(s)));
-        if (voice) { _voice(s); } else { _quic(s); }
+        _voice(s);
       case 'ack192':
-        if (s.caller || s.reserve || !s.proposed) return;
-        _detachIce(s);
-        if (msg['voice'] == true || (_core.state.settings.maximum && !s.video)) {
-          _voice(s);
-        } else {
-          _quic(s);
+        if (s.caller || s.reserve || !s.proposed ||
+            (msg['attempt'] ?? 1) != s.attempt) {
+          return;
         }
+        _detachIce(s);
+        _voice(s);
       case 'path192':
-        if (!s.reserve) return;
+        if (!s.reserve || (msg['attempt'] ?? 1) != s.attempt) return;
         if (s.caller && msg['onion'] != null) {
           _voice(s);
           final onion = s.onion;
           if (onion != null) fire(onion.dial(msg['onion'], msg['token']));
-        } else if (!s.caller && msg['noQuic'] == true) {
-          _voice(s);
-        } else {
-          final quic = s.quic;
-          if (quic != null) fire(quic.input(msg));
         }
     }
   }

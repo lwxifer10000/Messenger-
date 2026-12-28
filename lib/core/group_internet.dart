@@ -2,10 +2,21 @@ part of 'messenger_core.dart';
 
 class _GroupLink {
   RtcLink? rtc;
+  OnionAudio? onion;
+  Future<bool> send(Uint8List data) async {
+    if (!open) return false;
+    final path = onion;
+    if (path != null) return path.send(data);
+    final direct = rtc;
+    return direct != null && await direct.send(data);
+  }
   int revision = 0, attempt = -30000, attempts = 0, openedAt = 0;
   bool open = false, answered = false;
   void close() {
     final old = rtc;
+    final channel = onion;
+    onion = null;
+    channel?.close();
     rtc = null;
     open = false;
     answered = false;
@@ -113,6 +124,50 @@ extension _GroupTransport on GroupCalls {
 
   bool _leader(_Room r, String peer) =>
       r.members.indexOf(r.self) < r.members.indexOf(peer);
+  // The earlier roster member hosts one ephemeral onion per failed
+  // pair. Group keys, replay windows and authentication stay in media().
+  void _groupOnion(_Room r, String peer, _GroupLink l, int rev, [Map? offer]) {
+    if (!r.online || !r.joined || !r.onionPeers.contains(peer) ||
+        !_valid(r) || !_core.rtc.available(peer) || !r.routeApproved(peer) ||
+        _leader(r, peer) != (offer == null) || rev <= l.revision) {
+      return;
+    }
+    if (l.open) stopRecording();
+    l.close();
+    l.revision = rev;
+    l.attempt = r.clock.elapsedMilliseconds;
+    late final OnionAudio channel;
+    bool current() => identical(l.onion, channel) && r.links[peer] == l &&
+        _valid(r) && r.routeApproved(peer) && r.onionPeers.contains(peer);
+    channel = OnionAudio(_core.rtc.audioControl ?? NativeAudioControl(),
+      current, () {
+        if (!current()) return;
+        l.open = true;
+        l.openedAt = r.clock.elapsedMilliseconds;
+        l.attempts = 0;
+        r.last.putIfAbsent(peer, () => l.openedAt);
+        _changed(r);
+      }, (bytes) {
+        if (current() && l.open) fire(media(peer, bytes, online: true));
+      }, () {
+        if (!current()) return;
+        l.close();
+        stopRecording();
+        _changed(r);
+      }, group: true);
+    l.onion = channel;
+    if (offer == null) {
+      fire(channel.host((id, token) async {
+        if (current()) {
+          await _send(r, peer, 'ice', {'rev': rev, 'onion': id, 'token': token});
+        }
+      }));
+    } else {
+      fire(channel.dial(offer['onion'], offer['token']));
+    }
+    _changed(r);
+  }
+
   void _checkLink(_Room r, String peer) {
     if (!r.joined || !r.routeApproved(peer)) return;
     final l = r.links.putIfAbsent(peer, _GroupLink.new);
@@ -122,11 +177,23 @@ extension _GroupTransport on GroupCalls {
       // Local traffic must not mask a dead standby WebRTC channel.
       final progress = r.routes[peer]?.net.confirmed ?? r.last[peer] ?? 0;
       if (ms - l.openedAt < 9000 || ms - progress < 8000) return;
+      final failedDirect = l.onion == null;
       l.close();
+      if (failedDirect) l.attempts = 1;
       stopRecording();
       _changed(r);
     }
     if (!_core.rtc.available(peer)) return;
+    if (l.onion != null) {
+      if (ms - l.attempt < 32000) return;
+      l.close();
+      l.attempts = 0;
+    }
+    if (_leader(r, peer) && r.onionPeers.contains(peer) && l.attempts > 0) {
+      if (ms - l.attempt < 7000) return;
+      _groupOnion(r, peer, l, l.revision + 1);
+      return;
+    }
     if (ms - l.attempt <
         (l.rtc != null
             ? 16500
@@ -148,8 +215,17 @@ extension _GroupTransport on GroupCalls {
     final rev = m['rev'], sdp = m['sdp'];
     if (rev is! int || rev <= 0 || rev > 2147483647) return;
     final l = r.links.putIfAbsent(peer, _GroupLink.new);
+    if (m.containsKey('onion')) {
+      if (!_leader(r, peer) && rev > l.revision &&
+          m['onion'] is String && m['token'] is String &&
+          RegExp(r'^[a-z2-7]{56}$').hasMatch(m['onion']) &&
+          (m['token'] as String).length == 44) {
+        _groupOnion(r, peer, l, rev, m);
+      }
+      return;
+    }
     if (_leader(r, peer)) {
-      if (rev != l.revision) return;
+      if (rev != l.revision || l.onion != null) return;
       if (m['retry'] == true) {
         if (r.clock.elapsedMilliseconds - l.attempt >= 3000) {
           l.close();
@@ -218,6 +294,7 @@ extension _GroupTransport on GroupCalls {
         r.last.putIfAbsent(peer, () => l.openedAt);
       } else {
         l.close();
+        l.attempts = max(1, l.attempts);
         stopRecording();
       }
       _changed(r);

@@ -19,6 +19,8 @@ extension _Internet on _Base {
         row['text'] is String;
   }
 
+  bool _onlineInputAllowed(int? lane) => lane != null && mobile.torReady;
+
   Future<bool> _relayInput(
     String id,
     Uint8List payload,
@@ -33,6 +35,7 @@ extension _Internet on _Base {
     PrivateRoute? privateRoute,
     void Function(String, String?)? privateSaved,
   }) async {
+    if (!_onlineInputAllowed(lane)) return false;
     bool accepted = false;
     bool backpressure = false;
     final session = _delivery;

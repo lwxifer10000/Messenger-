@@ -406,7 +406,9 @@ class Calls {
     c.live = true;
     if (c.preferRelayUntil > 0) c.preferRelayUntil = _elapsed + 6000;
     final route = state.call?['reserveRoute'];
-    if (route != null) c.directCapable = false;
+    if (route != null || state.call?['frameTransport'] == true) {
+      c.directCapable = false;
+    }
     if (state.call?['frameTransport'] == true) {
       c.reopenVideo = false;
       c.videoCapable = camera is FrameCamera || camera is AndroidCallCamera;

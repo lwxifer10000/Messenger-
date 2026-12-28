@@ -8,6 +8,29 @@ import 'package:ripplo/simplex/onion_audio.dart';
 import 'support/audio_proxy.dart';
 
 void main() {
+  test('Onion group channel isolates group packets and enforces consent', () async {
+    final proxy = AudioProxy();
+    await proxy.start();
+    addTearDown(proxy.close);
+    var approved = true;
+    final connected = Completer<void>();
+    final got = Completer<Uint8List>();
+    final host = OnionAudio(proxy, () => approved, connected.complete,
+        got.complete, () {}, group: true);
+    final client = OnionAudio(proxy, () => approved, () {}, (_) {}, () {}, group: true);
+    addTearDown(host.close);
+    addTearDown(client.close);
+    await host.host(client.dial);
+    await connected.future.timeout(const Duration(seconds: 4));
+    final packet = Uint8List(50000)..first = 7..[1] = 1;
+    expect(await client.send(Uint8List(80)..first = 1), false);
+    expect(await client.send(Uint8List(61001)..first = 7..[1] = 1), false);
+    expect(await client.send(packet), true);
+    expect(await got.future, packet);
+    approved = false;
+    expect(await client.send(packet), false);
+  });
+
   test('Onion refuses arbitrary domains and malformed secrets before bootstrap', () async {
     final proxy = AudioProxy();
     final audio = OnionAudio(proxy, () => true, () => fail('opened'),

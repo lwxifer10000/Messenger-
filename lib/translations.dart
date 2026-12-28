@@ -10,10 +10,10 @@ const Map<String, String> _en = {
   'directChatBlocked': 'Maximum Privacy suspends direct messaging and file transfers.',
   'directCallShort': 'Direct WebRTC · IP visible to participants',
   'directCallTitle': 'Direct call',
-  'directCallWarning': 'Participants, STUN services (Cloudflare and STUNTMAN) and any network TURN relay may see your IP address. For this call only, allow direct Iroh and WebRTC retries (IP visible) and experimental Tor audio/video.',
-  'directCallTor': 'Messages will still use Tor. Direct calls travel outside Tor.',
+  'directCallWarning': 'Participants and STUN services (Cloudflare and STUNTMAN) can see your IP during P2P attempts, including retries. Allow this for this call?',
+  'directCallTor': 'Online messages and invitations use SimpleX over Tor. Compatible calls switch to Tor if P2P fails.',
   'directCallAllow': 'Allow this call',
-  'directCallExplain': 'SimpleX carries invitations. After acceptance, phones try direct routes and a network relay if available. Some networks block both. Try another network if needed.',
+  'directCallExplain': 'Tor may increase delay and reduce video quality. The call ends if neither route works.',
   'monitorDirectChat': 'Contacts with your permission for P2P. Connecting can reveal your IP. This count includes inactive connections.',
   'monitorDirectCall': 'Contacts configured for direct calls. Participants may see your IP. The count does not indicate active calls.',
   'torResumeProfile': 'Return to Maximum Privacy to send via Tor',
@@ -55,9 +55,9 @@ const Map<String, String> _en = {
   'monitorIdentity': 'Verified identities',
   'monitorProfile': 'Security profile · All chats',
   'monitor_performance':
-      'Prioritize available direct links for eligible messages. Each contact needs your permission for internet P2P.',
+      'Prioritize local links. Online messages use SimpleX over Tor.',
   'monitor_balanced':
-      'Use available routes including SimpleX and direct connections you have allowed.',
+      'Use local connections and SimpleX over Tor.',
   'monitor_maximum':
       'Messages use Tor only. If Tor is unavailable, messages stay queued. Direct calls require your consent. XFTP, automatic updates, discovery, read receipts and automatic previews are off. Alerts are private.',
   'torLabel': 'Tor for all messages',
@@ -73,7 +73,7 @@ const Map<String, String> _en = {
   'onionHint':
       'Optional direct text delivery between online SimpleX contacts using temporary onion addresses. Tor remains mandatory even when this option is off.',
   'torConsent':
-      'Messages and call signaling use Tor. Call media travels outside Tor. Direct calls require permission each time. Your provider may see Tor usage. Connecting can take longer and use more battery.',
+      'Messages and call signaling use Tor. Calls try P2P first and switch to Tor when supported. Direct calls require permission each time. Your provider may see Tor usage. Connecting can take longer and use more battery.',
   'torHint':
       'No direct internet or local fallback. A working Tor circuit does not confirm delivery.',
   'torDisabled': 'Enable a messaging transport in Network.',
@@ -408,7 +408,7 @@ const Map<String, String> _en = {
       'If Wi-Fi Direct, local Wi-Fi or Bluetooth drops, both phones must allow switching to the internet. Data charges may apply.',
   'callWifiHandover': 'Switching to the internet…',
   'rtcEnabled': 'WebRTC calls enabled',
-  'rtcIntro': 'WebRTC calls can connect directly with your approval or use a configured TURN relay.',
+  'rtcIntro': 'Calls use direct WebRTC with your approval, then Tor if needed.',
   'rtcUser': 'TURN username',
   'rtcPassword': 'TURN password',
   'rtcInvalid': 'Check the TURN host, port, username and password.',
@@ -450,7 +450,7 @@ const Map<String, String> _en = {
   'smpGuide':
       'Use a Messenger invitation to pair online, or connect nearby. SimpleX carries encrypted messages over Wi-Fi or mobile data.',
   'smpDisclosure':
-      'Messenger is an independent client for the SimpleX network. Pair by invitation or nearby. Messenger selects an eligible route using recent delivery times. Direct connections can reveal your IP to contacts. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
+      'Messenger is an independent client for the SimpleX network. Pair by invitation or nearby. Online messages use SimpleX over Tor exclusively. Direct connections can reveal your IP to contacts. Operators ({providers}) temporarily store encrypted messages. Data charges may apply.',
   'nostrTransport': 'Messaging via Nostr',
   'brambleTransport': 'Messaging via Briar',
   'onionTransport': 'Direct Onion P2P',
@@ -481,7 +481,8 @@ const Map<String, String> _en = {
   'mobileSubmitted': 'Sent to relay · awaiting device confirmation',
   'mobileReconnect': 'Reconnect to relays',
   'mobileDisclosure':
-      'Messenger is an independent client for the SimpleX network. Pair by invitation or nearby. Messenger selects an eligible route using recent delivery times. Local routes remain available. Direct connections can reveal your IP to contacts. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
+      'Messenger is an independent client for the SimpleX network. Pair by invitation or nearby. Online messages use SimpleX over Tor exclusively. Local routes remain available. Direct connections can reveal your IP to contacts. Operators ({providers}) temporarily store encrypted messages. Data charges may apply.',
+  'operatorConfirm': 'By accepting, you confirm that you meet the age and parental permission requirements. Internet messages use SimpleX over Tor only. Direct calls can reveal your IP.',
   'sourceCodeLink': 'Source code on GitHub',
   'simplexRules':
       'Minimum age 13. Local rules may require parental approval. Use only for lawful communication. No spam, tracking or resale of relay access. Up to 128 undelivered messages per contact for up to 21 days. Standard files up to 1 GB for 48 hours. No emergency calls.',
@@ -1623,10 +1624,10 @@ const Map<String, String> _ro = {
   'directChatBlocked': 'Maximum Privacy suspendă mesajele și transferurile directe.',
   'directCallShort': 'WebRTC direct · IP vizibil participanților',
   'directCallTitle': 'Apel direct',
-  'directCallWarning': 'Participanții, serviciile STUN (Cloudflare și STUNTMAN) și eventualul releu TURN al rețelei îți pot vedea adresa IP. Doar pentru acest apel, permiți Iroh direct și reconectări WebRTC (IP vizibil), plus audio/video experimental prin Tor.',
-  'directCallTor': 'Mesajele vor folosi în continuare Tor. Apelurile directe circulă în afara Tor.',
+  'directCallWarning': 'Participanții și serviciile STUN (Cloudflare și STUNTMAN) îți pot vedea IP-ul la conectarea P2P și la reîncercări. Permiți acest lucru pentru apelul curent?',
+  'directCallTor': 'Mesajele online și invitațiile folosesc SimpleX prin Tor. Apelurile compatibile trec pe Tor dacă P2P eșuează.',
   'directCallAllow': 'Permite acest apel',
-  'directCallExplain': 'Invitațiile trec prin SimpleX. După acceptare, telefoanele încearcă rute directe și, dacă există, un releu al rețelei. Unele rețele blochează ambele variante. În acest caz, încearcă altă rețea.',
+  'directCallExplain': 'Tor poate crește întârzierea și reduce calitatea video. Apelul se încheie dacă ambele rute eșuează.',
   'monitorDirectChat': 'Contacte pentru care ai permis P2P, inclusiv cele deconectate. La conectare îți pot vedea IP-ul.',
   'monitorDirectCall': 'Contacte cu apeluri directe configurate. Participanții îți pot vedea IP-ul. Numărul include și contacte fără apel activ.',
   'torResumeProfile': 'Revino la Maximum Privacy pentru a trimite prin Tor',
@@ -1668,9 +1669,9 @@ const Map<String, String> _ro = {
   'monitorIdentity': 'Identități verificate',
   'monitorProfile': 'Profil de securitate · Toate conversațiile',
   'monitor_performance':
-      'Prioritizează conexiunile directe pentru mesajele eligibile. Permiți P2P prin internet separat pentru fiecare contact.',
+      'Prioritizează legăturile locale. Mesajele online folosesc SimpleX prin Tor.',
   'monitor_balanced':
-      'Alege automat dintre rutele disponibile, inclusiv SimpleX și legăturile directe permise de tine.',
+      'Folosește legături locale și SimpleX prin Tor.',
   'monitor_maximum':
       'Mesajele trec exclusiv prin Tor. Dacă Tor nu este disponibil, mesajele așteaptă în coadă. Apelurile directe necesită acordul tău. XFTP, actualizările automate, vizibilitatea, confirmările de citire și previzualizările automate sunt oprite. Alertele sunt private.',
   'torLabel': 'Tor pentru toate mesajele',
@@ -1686,7 +1687,7 @@ const Map<String, String> _ro = {
   'onionHint':
       'Opțional, mesajele text pot circula direct între contacte SimpleX online, folosind adrese onion temporare. Tor rămâne obligatoriu și când opțiunea este oprită.',
   'torConsent':
-      'Mesajele și semnalizarea apelurilor folosesc Tor. Sunetul și imaginile circulă în afara Tor. Apelurile directe cer acord la fiecare apel. Operatorul poate observa folosirea Tor. Conectarea poate dura mai mult și consumă baterie.',
+      'Mesajele și semnalizarea apelurilor folosesc Tor. Apelurile încearcă P2P, apoi Tor pe dispozitive compatibile. Apelurile directe cer acord la fiecare apel. Operatorul poate observa folosirea Tor. Conectarea poate dura mai mult și consumă baterie.',
   'torHint':
       'Fără trimitere directă prin internet sau prin rețeaua locală. Un circuit Tor activ nu confirmă livrarea.',
   'torDisabled': 'Activează un transport în Rețea.',
@@ -2024,7 +2025,7 @@ const Map<String, String> _ro = {
       'Dacă se pierde legătura Wi-Fi, Wi-Fi Direct sau Bluetooth, ambele telefoane trebuie să permită trecerea la internet. Se pot aplica tarife de date.',
   'callWifiHandover': 'Se trece la internet…',
   'rtcEnabled': 'Apeluri WebRTC activate',
-  'rtcIntro': 'Apelurile WebRTC se pot conecta direct cu acordul tău sau printr-un releu TURN configurat.',
+  'rtcIntro': 'Apelurile folosesc WebRTC direct cu acordul tău, apoi Tor dacă este necesar.',
   'rtcUser': 'Utilizator TURN',
   'rtcPassword': 'Parolă TURN',
   'rtcInvalid': 'Verifică gazda, portul, utilizatorul și parola TURN.',
@@ -2067,7 +2068,7 @@ const Map<String, String> _ro = {
   'smpGuide':
       'Asociați telefoanele prin invitație sau în apropiere. SimpleX transmite mesajele criptate prin Wi-Fi sau date mobile.',
   'smpDisclosure':
-      'Messenger este un client independent pentru rețeaua SimpleX. Asociere prin invitație sau în apropiere. Messenger alege o rută permisă în funcție de timpii recenți de livrare. Conexiunile directe pot dezvălui contactelor adresa ta IP. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
+      'Messenger este un client independent pentru rețeaua SimpleX. Asociere prin invitație sau în apropiere. Mesajele online folosesc exclusiv SimpleX prin Tor. Conexiunile directe pot dezvălui contactelor adresa ta IP. Operatorii ({providers}) stochează temporar mesaje criptate. Se pot aplica tarife de date.',
   'nostrTransport': 'Mesagerie prin Nostr',
   'brambleTransport': 'Mesagerie prin Briar',
   'onionTransport': 'Conexiune directă Onion P2P',
@@ -2101,7 +2102,8 @@ const Map<String, String> _ro = {
   'mobileSubmitted': 'Preluat de releu · se așteaptă confirmarea telefonului',
   'mobileReconnect': 'Reconectează releele',
   'mobileDisclosure':
-      'Messenger este un client independent pentru rețeaua SimpleX. Asociere prin invitație sau în apropiere. Messenger alege o rută permisă în funcție de timpii recenți de livrare. Legăturile locale rămân disponibile. Conexiunile directe pot dezvălui contactelor adresa ta IP. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
+      'Messenger este un client independent pentru rețeaua SimpleX. Asociere prin invitație sau în apropiere. Mesajele online folosesc exclusiv SimpleX prin Tor. Legăturile locale rămân disponibile. Conexiunile directe pot dezvălui contactelor adresa ta IP. Operatorii ({providers}) stochează temporar mesaje criptate. Se pot aplica tarife de date.',
+  'operatorConfirm': 'Prin acceptare confirmi că îndeplinești cerințele de vârstă și acord parental. Mesajele online folosesc exclusiv SimpleX prin Tor. Apelurile directe pot dezvălui IP-ul.',
   'sourceCodeLink': 'Cod sursă pe GitHub',
   'simplexRules':
       'Vârsta minimă este de 13 ani. Regulile locale pot cere acordul părinților. Folosește rețeaua doar pentru comunicări legale. Fără spam, urmărire sau revânzarea accesului la relee. Cel mult 128 de mesaje nelivrate pe contact, până la 21 de zile. Fișiere standard de până la 1 GB, timp de 48 de ore. Fără apeluri de urgență.',

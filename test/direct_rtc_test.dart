@@ -19,7 +19,7 @@ void main() {
       for (final type in ['srflx', 'relay']) {
         final sdp = offer(address, type);
         bool call(String value) => validRtcSdp(value, direct: true, adaptive: true);
-        expect(call(sdp), isTrue);
+        expect(call(sdp), type == 'srflx');
         expect(call(offer('100.64.0.2', type)), isFalse);
         expect(call(offer(address, '$type rport 1234')), isFalse);
         expect(call(offer(address, '$type RADDR 10.1.2.3')), isFalse);

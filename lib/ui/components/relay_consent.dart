@@ -21,8 +21,10 @@ Future<void> enableSimplexRelay(
     return;
   }
   final SxPolicy policy;
+  final bool reviewNeeded;
   try {
     policy = await relay.policy();
+    reviewNeeded = await relay.needsReview(policy);
   } catch (_) {
     if (context.mounted) toast(t('mobileError'));
     return;
@@ -48,6 +50,7 @@ Future<void> enableSimplexRelay(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               RHint(t('simplexRules')),
+              RHint(t('operatorConfirm')),
               RBtn(
                 text: t('mobileTerms'),
                 kind: RBtnKind.ghost,
@@ -69,13 +72,13 @@ Future<void> enableSimplexRelay(
                   child: RHint(policy.text),
                 ),
               if (!review ||
-                  (relay.enabled && policy.requiredIds.isNotEmpty)) ...[
+                  (relay.enabled && reviewNeeded)) ...[
                 const SizedBox(height: 12),
                 RBtn(
                   text: t(
                     review
                         ? 'simplexRenew'
-                        : policy.requiredIds.isEmpty
+                        : !reviewNeeded
                         ? 'mobileOn'
                         : 'mobileAgree',
                   ),

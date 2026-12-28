@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
 
 import '../core/app_instances.dart' as app;
@@ -42,7 +43,10 @@ Future<SimplexChat> openMobileRelay() async {
     await db.put('kv', slot, key);
   }
   if (!identical(db, app.core.db)) throw const SxException('sxUnavailable');
+  final terms = await rootBundle.loadString('assets/simplex-conditions.md');
+  if (terms.trim().isEmpty) throw const SxException('sxUnavailable');
   return SimplexChat(
+    operatorTerms: terms,
     await NativeSimplex.open('${dir.path}/chat', key),
     filesFolder: '${dir.path}/files',
   );

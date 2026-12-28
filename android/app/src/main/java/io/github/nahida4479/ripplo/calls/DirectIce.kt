@@ -71,18 +71,11 @@ internal object DirectIce {
         ready = true
     }
 
-    fun configuration(policy: IcePolicy, discovered: String? = null): PeerConnection.RTCConfiguration {
+    fun configuration(policy: IcePolicy): PeerConnection.RTCConfiguration {
         val servers = mutableListOf<PeerConnection.IceServer>()
         if (policy.adaptive) {
             for (url in listOf("stun:stun.cloudflare.com:3478", "stun:stunserver2025.stunprotocol.org:3478")) {
                 servers += PeerConnection.IceServer.builder(url).createIceServer()
-            }
-            // WebRTC requires non-empty fields even for network-authorized
-            // allocations. No provider secret or stored identity is available.
-            discovered?.let {
-                servers += PeerConnection.IceServer.builder(it)
-                    .setUsername(java.util.UUID.randomUUID().toString())
-                    .setPassword(java.util.UUID.randomUUID().toString()).createIceServer()
             }
         }
         policy.turnUrls().forEach { url ->
@@ -157,7 +150,7 @@ internal object DirectIce {
         if (policy.relayOnly) return fields[7] == "relay"
         if (policy.direct) {
             return (fields[7] == "host" || fields[7] == "prflx" ||
-                (policy.adaptive && fields[7] in setOf("srflx", "relay"))) && publicAddress(fields[4]) &&
+                (policy.adaptive && fields[7] == "srflx")) && publicAddress(fields[4]) &&
                 fields.none { it.equals("raddr", true) || it.equals("rport", true) }
         }
         return fields[7] == "host" &&

@@ -101,6 +101,7 @@ class _Room {
   // Permission is scoped to the current room and its authenticated peers.
   // An invitation, recording vote or a local Wi-Fi join is not IP consent.
   final directApproved = <String>{};
+  final onionPeers = <String>{};
   bool routeApproved(String peer) =>
       configs[peer]?.direct != true ||
       (online && directApproved.contains(peer));
@@ -115,6 +116,7 @@ class _Room {
   bool get complete => peers.every(ready);
   void drop(String p) {
     directApproved.remove(p);
+    onionPeers.remove(p);
     routes.remove(p);
     links.remove(p)?.close();
     peers.remove(p);
@@ -399,7 +401,9 @@ class GroupCalls extends ChangeNotifier {
 
   void _joinKey(_Room r, String peer, {bool retry = false}) {
     final key = r.sent.putIfAbsent(peer, () => random(32));
-    fire(_send(r, peer, 'join', {'key': b64(key), if (retry) 'retry': true}));
+    fire(_send(r, peer, 'join', {'key': b64(key),
+      if (r.online && r.directApproved.contains(peer)) 'onionGroup': 1,
+      if (retry) 'retry': true}));
   }
 
   void _notice(int remaining) {
@@ -854,6 +858,9 @@ class GroupCalls extends ChangeNotifier {
         final key = unb64(m['key'] as String);
         if (key.length != 32) return;
         r.received[from] = key;
+        if (online && m['onionGroup'] == 1 && r.directApproved.contains(from)) {
+          r.onionPeers.add(from);
+        }
         if (m['move'] == 1 && _canMove(r, from)) {
           r.routes[from] = _GroupRoutes();
         }
@@ -1084,7 +1091,7 @@ class GroupCalls extends ChangeNotifier {
           _adaptive(r, peer) &&
           link != null &&
           link.open) {
-        fire(link.rtc!.send(batch.packet));
+        fire(link.send(batch.packet));
       }
     }
   }
@@ -1262,7 +1269,7 @@ class GroupCalls extends ChangeNotifier {
       if (viaNet != null && routes == null) return;
       final writes = <Future<void>>[];
       if (useNet && link != null && link.open) {
-        writes.add(link.rtc!.send(packet).then<void>((_) {}));
+        writes.add(link.send(packet).then<void>((_) {}));
       }
       if (useLocal && local) {
         var retried = false;
@@ -1297,7 +1304,7 @@ class GroupCalls extends ChangeNotifier {
                   !claimAudio()) {
                 return;
               }
-              fire(link.rtc!.send(packet));
+              fire(link.send(packet));
             });
           }
         }
@@ -1317,7 +1324,7 @@ class GroupCalls extends ChangeNotifier {
             if (backup != null &&
                 backup.open &&
                 (data.first != 0 || claimAudio())) {
-              await backup.rtc!.send(packet);
+              await backup.send(packet);
             }
           }),
         );

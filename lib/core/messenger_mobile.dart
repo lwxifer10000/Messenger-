@@ -1378,7 +1378,7 @@ class MobileFallback {
     bool Function() current,
   ) async {
     final rules = await engine.prepare();
-    if (rules.requiredIds.isNotEmpty || engine.name == null) {
+    if (await needsReview(rules) || engine.name == null) {
       throw StateError('consent');
     }
     if (current()) await _startClient(engine, port, current);
@@ -1390,8 +1390,9 @@ class MobileFallback {
     bool Function() current,
   ) async {
     if (!current() || _tor != (port != null)) return;
-    if (_core.torGateway != null) await engine.configureProxy(port);
-    if (!current() || _tor != (port != null)) return;
+    if (port == null || _core.torGateway == null) throw StateError('Tor required');
+    await engine.configureProxy(port);
+    if (!current() || !_tor) return;
     await engine.start();
     if (current()) _torPort = port;
   }
@@ -1642,6 +1643,16 @@ class MobileFallback {
     }
   }
 
+  // Operator acceptance is independent of the SDK's locally cached status.
+  String get _termsKey => '$_setting/acceptedOperatorsV2';
+  String _stamp(SxPolicy policy) => jsonEncode([
+    policy.id, policy.providers, policy.text,
+  ]);
+  Future<bool> needsReview(SxPolicy policy) async =>
+      policy.requiredIds.isNotEmpty ||
+      (_client?.operatorTerms != null &&
+       await _core.db.get('kv', _termsKey) != _stamp(policy));
+
   Future<SxPolicy> policy() async => (await _engine()).prepare();
 
   // Accept revised terms without replacing the existing contact selection.
@@ -1655,6 +1666,9 @@ class MobileFallback {
       return;
     }
     await engine.accept(policy);
+    if (engine.operatorTerms != null && intent == _intent && !_closed) {
+      await _core.db.put('kv', _termsKey, _stamp(policy));
+    }
     if (intent != _intent || !enabled || _closed) return;
     _hosts = null;
     await sync();
@@ -1689,6 +1703,9 @@ class MobileFallback {
     if (engine.name == null) await engine.create('M${hex(random(8))}');
     if (!valid()) return;
     await engine.accept(policy);
+    if (engine.operatorTerms != null && intent == _intent && !_closed) {
+      await _core.db.put('kv', _termsKey, _stamp(policy));
+    }
     if (!valid()) return;
     if (_closed || _blocked) throw StateError('disabled');
     await _saveSelection(only == null && !invitation, {?only});
@@ -3351,9 +3368,11 @@ class MobileFallback {
 
   // A restored store-and-forward mailbox is not evidence that the peer
   // is online. Respect its retry deadline until an explicit repair.
+  // The initial queue invitation may be exchanged with an authenticated
+  // nearby contact. It must never use an Internet peer or public bus.
   bool _canSignal(String id) =>
-      !_tor && ((!_core.state.settings.nearbyOff && _core._direct(id)) ||
-          _core._onlinePeer(id));
+      !_core.state.settings.maximum && !_core.state.settings.nearbyOff &&
+      _core._localLink(id) != null && _core._direct(id);
 
   bool canBootstrap(String id) =>
       _allowed && !offline && _known(id) && (!_tor || torReady) &&
@@ -3392,7 +3411,7 @@ class MobileFallback {
   int _previewUntil = 0, _nextCallPoll = 0;
 
   bool canRefreshNearby(String id) =>
-      !_tor && !_core.state.settings.nearbyOff && _verifiedForRepair(id) &&
+      !_core.state.settings.maximum && !_core.state.settings.nearbyOff && _verifiedForRepair(id) &&
       _allowed && !offline;
 
   Future<void> prepareCallRoute(String id, {bool tapped = false}) async {
@@ -3469,21 +3488,11 @@ class MobileFallback {
         identical(peer, _core.contactOf(id)) && (!_tor || torReady) &&
         (!paired(id) || (msg['recover'] == true && _verifiedForRepair(id)));
     if (!current()) return;
-    if (!_tor && _core._direct(id)) {
+    if (_canSignal(id)) {
       final packet = await _core.buildPacket(peer, msg, true);
-      if (!current() || _tor) return;
-      if ((await _core.transmit(packet, null, 'local')).ok) return;
+      if (!current() || !_canSignal(id)) return;
+      await _core.transmit(packet, null, 'local');
     }
-    if (!_tor && current()) {
-      if (await _core._peerSend(peer, msg, current)) return;
-      final relay = _core._relayFor(id);
-      if (relay != null &&
-          await _core._peerSend(peer, msg, current, selected: relay)) {
-        return;
-      }
-    }
-    bool private() => current() && _privateKnown(id) && _configuredPrivate(id);
-    if (private()) await _pairFrame(id, msg, needed: private);
   }
 
   // A verified peer can lose its half of a channel after a restore.
@@ -4008,9 +4017,75 @@ class MobileFallback {
   final _quotaUntil = <String, int>{};
   final _submitting = <String, Set<String>>{};
 
+  // Non-chat items (including call controls and file invitations) have
+  // no text outbox row. Retain their native IDs until the agent confirms
+  // handoff. Bound polling and never treat a quota warning as a dead lane.
+  final _controls = <String, Map<(int, int), int>>{};
+  final _checkingControls = <String>{};
+
+  Future<void> _reviewControls(String peer) async {
+    final pending = _controls[peer];
+    final client = _client;
+    if (pending == null || client == null || !_checkingControls.add(peer)) return;
+    try {
+      final time = now();
+      for (final key in pending.keys.toList().take(12)) {
+        if (!available(peer) || !identical(client, _client)) return;
+        final since = pending[key]!;
+        if (time - since > const Duration(days: 21).inMilliseconds) {
+          pending.remove(key);
+          continue;
+        }
+        try {
+          final status = await client.submission(key.$1, key.$2)
+              .timeout(const Duration(seconds: 3));
+          if (status == 'sndQuota') {
+            _quotaUntil[peer] = now() + const Duration(hours: 1).inMilliseconds;
+            return;
+          }
+          if (status == 'sndSent' || status == 'sndRcvd' ||
+              status.startsWith('sndError')) {
+            pending.remove(key);
+            continue;
+          }
+        } catch (_) {
+          // A timeout cannot prove delivery. Rotate so later items get checked.
+        }
+        pending.remove(key);
+        pending[key] = since;
+      }
+    } finally {
+      _checkingControls.remove(peer);
+      if (pending.isEmpty) _controls.remove(peer);
+    }
+  }
+
+  Future<T> _submitControl<T>(String peer, int lane, Future<T> Function() send,
+      int Function(T) item) async {
+    if (_client?.pendingLimit == null) return send();
+    final slot = 'control/${hex(random(16))}';
+    if ((_quotaUntil[peer] ?? 0) > now() || !_roomFor(peer, slot)) {
+      fire(_reviewControls(peer));
+      throw const SxException('sxQuota');
+    }
+    (_submitting[peer] ??= <String>{}).add(slot);
+    try {
+      final result = await send();
+      final pending = _controls[peer] ??= {};
+      pending[(lane, item(result))] = now();
+      if (pending.length >= 8) fire(_reviewControls(peer));
+      return result;
+    } finally {
+      final active = _submitting[peer];
+      active?.remove(slot);
+      if (active?.isEmpty == true) _submitting.remove(peer);
+    }
+  }
+
   bool _roomFor(String peer, String mid) {
-    final limit = _client?.pendingLimit;
-    if (limit == null) return true;
+    final allowance = _client?.pendingLimit;
+    if (allowance == null) return true;
+    final limit = allowance - (_controls[peer]?.length ?? 0);
     if (_core.state.outbox[mid] case final existing?) {
       if (_value(existing, 'smpItems', peer) != null) return true;
     }
@@ -4038,6 +4113,7 @@ class MobileFallback {
       throw const SxException('sxRequestFailed');
     }
     if (message != null) {
+      if (_controls.containsKey(id)) fire(_reviewControls(id));
       if (!_roomFor(id, message.id) ||
           !(_submitting[id] ??= <String>{}).add(message.id)) {
         throw const SxException('sxRequestFailed');
@@ -4166,17 +4242,26 @@ class MobileFallback {
                   observed * 3,
                 ),
               );
-        item = await _client!
-            .send(n, frame)
-            .timeout(Duration(milliseconds: timeout));
+        final engine = _client!;
+        final sending = message == null
+            ? _submitControl<int>(id, n, () => engine.send(n, frame), (i) => i)
+            : engine.send(n, frame);
+        item = await sending.timeout(Duration(milliseconds: timeout));
         via = n;
         break;
-      } on SxException {
+      } on SxException catch (error) {
+        if (error.code == 'sxQuota' || error.code == 'sxBlocked') {
+          if (error.code == 'sxBlocked') {
+            _quotaUntil[id] = now() + const Duration(hours: 1).inMilliseconds;
+          }
+          rethrow;
+        }
         _down(id, n);
       } on TimeoutException {
-        _down(id, n);
+        // A late native enqueue is still possible. Do not duplicate it.
+        rethrow;
       } on FormatException {
-        _down(id, n);
+        rethrow;
       }
     }
     if (item == null || via == null) throw const SxException('sxRequestFailed');

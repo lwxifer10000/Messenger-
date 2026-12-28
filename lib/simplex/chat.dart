@@ -40,7 +40,9 @@ class SxException implements Exception {
 /// Only structured values cross the command boundary. Never concatenate
 /// message text or profile fields into the SimpleX CLI grammar.
 class SimplexChat {
-  SimplexChat(this._transport, {this.filesFolder});
+  SimplexChat(this._transport, {this.filesFolder, this.operatorTerms});
+  final String? operatorTerms;
+  bool _verifiedProxy = false;
   // Preset operators apply one allowance across all queues of the same
   // recipient. The production SDK may contact a public server even when
   // our own receive queue is private. Do not infer this from local hosts.
@@ -54,8 +56,21 @@ class SimplexChat {
   String? name;
   bool running = false;
 
+  // Inspect only the structured error chain, never message or SDP text.
+  static bool _restricted(Object? error) {
+    if (error is! Map) return false;
+    const restricted = {'quota', 'blocked', 'prohibited', 'suspended'};
+    for (final key in ['type', 'errorType', 'agentError', 'error', 'smpErr', 'xftpErr']) {
+      final value = error[key];
+      if (value is String && restricted.contains(value.toLowerCase())) return true;
+      if (value is Map && _restricted(value)) return true;
+    }
+    return false;
+  }
+
   Future<Map> _ask(String cmd, Set<String> expected) async {
     final raw = await _transport.command(cmd);
+    if (_restricted(raw['error'])) throw const SxException('sxBlocked');
     final r = raw['result'];
     if (r is! Map || !expected.contains(r['type'])) {
       throw const SxException('sxRequestFailed');
@@ -92,7 +107,7 @@ class SimplexChat {
     }
     return (
       id: rules['usageConditions']['conditionsId'] as int,
-      text: text,
+      text: operatorTerms ?? text,
       providers: enabled.map((o) => o['tradeName']).join(', '),
       requiredIds: [
         for (final op in enabled)
@@ -144,6 +159,7 @@ class SimplexChat {
   }
 
   Future<void> start() async {
+    if (operatorTerms != null && !_verifiedProxy) throw StateError('Tor required');
     if (_uid == null) throw const SxException('sxBadName');
     // Keep SMP usable even if private attachment storage is unavailable.
     if (filesFolder != null && !filesReady) {
@@ -179,7 +195,7 @@ class SimplexChat {
     final saved = reply['chatItem']['chatItem']['meta'];
     if (saved['itemId'] != item) throw const SxException('sxRequestFailed');
     final status = saved['itemStatus'] as Map;
-    if (status['agentError']?['type'] == 'quota') return 'sndQuota';
+    if (_restricted(status['agentError'])) return 'sndQuota';
     return status['type'] as String;
   }
 
@@ -576,12 +592,12 @@ class SimplexChat {
       });
     }
   }
-}
 
-/// Configure SimpleX before /_start. Never assume a command acknowledgment
-/// means the effective transport matches the requested proxy policy.
-extension SimplexProxy on SimplexChat {
+  /// Configure SimpleX before /_start. Never assume a command acknowledgment
+  /// means the effective transport matches the requested proxy policy.
   Future<void> configureProxy(int? port) async {
+    _verifiedProxy = false;
+    if (operatorTerms != null && port == null) throw StateError('Tor required');
     if (running || (port != null && (port < 1 || port > 65535))) {
       throw StateError('invalid proxy transition');
     }
@@ -610,5 +626,6 @@ extension SimplexProxy on SimplexChat {
         actual['smpProxyFallback'] != fallback) {
       throw StateError('unconfirmed proxy policy');
     }
+    _verifiedProxy = port != null;
   }
 }

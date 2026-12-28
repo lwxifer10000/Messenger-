@@ -29,7 +29,6 @@ import '../crypto/database_vault.dart';
 import '../translations.dart';
 import '../simplex/chat.dart';
 import '../simplex/rtc.dart';
-import '../simplex/call_quic.dart';
 import '../simplex/onion_audio.dart';
 import '../simplex/video_window.dart';
 
@@ -3451,7 +3450,7 @@ abstract class _Base {
   }
 
   Future<void> setCallRelay(bool allow) async {
-    if (profileBusy || _delivery.closed || (allow && state.settings.maximum)) {
+    if (profileBusy || _delivery.closed || allow) {
       throw RipploError('privacyBusy');
     }
     final prefs = state.settings;
@@ -3468,7 +3467,7 @@ abstract class _Base {
   }
 
   Future<void> setPublicRelays(bool allow) async {
-    if (profileBusy || _delivery.closed || (allow && state.settings.maximum)) {
+    if (profileBusy || _delivery.closed || allow) {
       throw RipploError('privacyBusy');
     }
     final prefs = state.settings;

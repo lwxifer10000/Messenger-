@@ -74,7 +74,9 @@ class XftpTransfers {
       if (!current()) throw const SxException('xftpError');
       final lane = _mobile._routes(peer).first;
       final caption = 'X1.${b64(decodePacket(packet).payload)}';
-      sent = await engine.sendFile(lane, '$id.mxf', caption);
+      sent = await _mobile._submitControl<SxFile>(
+        peer, lane, () => engine.sendFile(lane, '$id.mxf', caption), (f) => f.item,
+      );
       if (!current() || sent.size != xftpWireSize(size)) {
         throw const SxException('xftpError');
       }

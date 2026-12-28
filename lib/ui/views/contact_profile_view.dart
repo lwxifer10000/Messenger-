@@ -512,17 +512,9 @@ class _ContactViewState extends State<ContactView> {
               smpCount: api.core.mobile.routeCount(c.id),
               rtcEnabled: api.core.rtc.options(c.id) != null,
               relayOnly: api.core.rtc.options(c.id)?.relayOnly ?? false,
-              chatAllowed: api.core.rtc.chatAllowed(c.id),
-              chatRestricted: _state.settings.maximum,
-              onChatChanged:
-                  verified &&
-                      !conflict &&
-                      api.core.rtc.options(c.id)?.direct == true
-                  ? (v) async {
-                      await api.core.rtc.setChatAllowed(c.id, v);
-                      if (mounted) setState(() {});
-                    }
-                  : null,
+              chatAllowed: false,
+              chatRestricted: true,
+              onChatChanged: null,
               smpEnabled: api.core.mobile.selected(c.id),
               smpPaired: api.core.mobile.paired(c.id),
               smpOffline: api.core.mobile.offline,

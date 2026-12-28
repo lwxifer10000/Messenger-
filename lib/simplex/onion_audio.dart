@@ -84,13 +84,14 @@ class _Wire {
 
 class OnionAudio {
   OnionAudio(this.control, this.allowed, this.opened, this.packet, this.lost,
-      {this.video = false, this.feedback = false});
-  final bool video, feedback;
+      {this.video = false, this.feedback = false, this.group = false});
+  final bool video, feedback, group;
   bool get writable => _live && _wire != null && !_writing;
-  bool _size(int n) => (feedback && n == 17) ||
+  bool _size(int n) => group ? n >= 47 && n <= 61000 : (feedback && n == 17) ||
       (video ? n >= 31 && n <= 60030 : n >= 29 && n <= 4096);
   bool _valid(Uint8List data) => _size(data.length) &&
-      (data.length == 17 ? data.first == 5 :
+      (group ? data.first == 7 && data[1] == frameTag :
+      data.length == 17 ? data.first == 5 :
       video ? data.first == 4 && data[1] == frameTag : data.first == frameTag);
   final AudioOnionControl control;
   final bool Function() allowed;

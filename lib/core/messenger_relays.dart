@@ -1,11 +1,7 @@
 part of 'messenger_core.dart';
 
 extension _AutoRelays on _Base {
-  // A compiled SMP adapter is not an active SMP account. Keep public
-  // relays opt-in for this build and never switch on an SMP outage.
-  bool get _directDelivery => mesh.isNative && !state.settings.maximum &&
-      (!mobile.supported || (state.settings['publicRelays'] == true &&
-          !mobile._enabled && !mobile.allOff && mobile._disabling == null));
+  bool get _directDelivery => false;
 
   bool get _relayNetwork =>
       !_delivery.closed &&
@@ -39,12 +35,7 @@ extension _AutoRelays on _Base {
 
   // Separate consent, topics and receive path. These sockets cannot be
   // selected by chat, files, presence, or message acknowledgements.
-  bool get _callNetwork =>
-      state.settings['callRelay198'] == true && !state.settings.maximum &&
-      !mobile._tor && mobile.enabled && !_delivery.closed && !_suspendTraffic &&
-      state.ready && !state.devCrypto && !state.insecureStorage &&
-      !internet.radioOnly && internet.validated && internet.path != InternetPath.none;
-
+  bool get _callNetwork => false;
   bool _callMember(String id) =>
       _callNetwork && mobile._known(id) && rtc.options(id) != null &&
       !state.hidesChat(id) && contactOf(id)?.identityVerified == true;

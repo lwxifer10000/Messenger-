@@ -61,11 +61,26 @@ class _Unavailable extends Mailbox {
   }
 }
 
+class MailboxGateway implements TorGateway {
+  @override
+  Future<int?> poll() async => 9150;
+  @override
+  Future<void> stop() async {}
+}
+
 class Mailbox implements SimplexChat {
+  int? proxy;
+  @override
+  Future<void> configureProxy(int? port) async {
+    if (port == null) throw StateError('Tor required');
+    proxy = port;
+  }
   // A local, in-memory queue has no public operator. Keep high-volume
   // receiver journal tests independent of the public SMP sender limit.
   @override
   int? pendingLimit;
+  @override
+  String? get operatorTerms => null;
   late Mailbox other;
   @override
   Stream<void>? activity;
@@ -365,7 +380,7 @@ Future<User> phone(
   final mesh = device ?? StableMesh();
   final core = Core(
     mesh: mesh,
-    torGateway: gateway,
+    torGateway: gateway ?? (client is Mailbox ? MailboxGateway() : null),
     legacyRouteAdapters: legacy,
     raw: storage ?? MemoryRawStore(),
     timing: {
@@ -678,6 +693,16 @@ class _Local implements SimplexTransport {
 }
 
 void main() {
+  test('preset infrastructure refuses unverified or absent Tor', () async {
+    final native = _Local();
+    final engine = SimplexChat(native, operatorTerms: 'updated terms');
+    final policy = await engine.prepare();
+    expect(policy.text, 'updated terms');
+    await engine.create('Ana');
+    await expectLater(engine.configureProxy(null), throwsStateError);
+    await expectLater(engine.start(), throwsStateError);
+    expect(native.calls.any((cmd) => cmd.startsWith('/_start')), false);
+  });
   late _Local local;
   late SimplexChat client;
   setUp(() {

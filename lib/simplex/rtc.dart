@@ -314,7 +314,7 @@ bool validRtcSdp(Object? sdp, {bool direct = false, bool adaptive = false}) {
           fields[2].toLowerCase() != 'udp' ||
           fields[6] != 'typ' ||
           (direct
-              ? (!(adaptive ? const {'host', 'prflx', 'srflx', 'relay'} : const {'host', 'prflx'}).contains(fields[7]) ||
+              ? (!(adaptive ? const {'host', 'prflx', 'srflx'} : const {'host', 'prflx'}).contains(fields[7]) ||
                     !_publicCandidate(fields))
               : fields[7] != 'relay')) {
         return false;

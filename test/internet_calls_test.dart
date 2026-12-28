@@ -28,7 +28,7 @@ import 'support/fixtures.dart' show fixturePng;
 
 import 'package:ripplo/simplex/rtc.dart';
 import 'package:ripplo/simplex/chat.dart';
-import 'simplex_test.dart' show Mailbox, LocalEngine;
+import 'simplex_test.dart' show Mailbox, MailboxGateway, LocalEngine;
 import 'support/retired/native_simplex.dart';
 import 'package:ripplo/util/byte_encoding.dart' show random, hex;
 
@@ -262,7 +262,7 @@ void main() {
       legacyRouteAdapters: callDial == null,
       mobileFactory: client == null ? null : () async => client,
       rtcFactory: rtc,
-      torGateway: gateway,
+      torGateway: gateway ?? (client is Mailbox ? MailboxGateway() : null),
       camera: camera,
       audio: CoreAudio(
         supported: () => true,
@@ -578,7 +578,7 @@ void main() {
     a.core.hangUp();
   }, timeout: const Timeout(Duration(seconds: 65)));
 
-  for (final mode in ['allow', 'decline', 'tls', 'onion']) {
+  for (final mode in ['allow', 'decline', 'tls', 'hot', 'onion']) {
   test(
     'direct 190 Maximum Tor signaling and isolated chat: $mode',
     () async {
@@ -594,7 +594,7 @@ void main() {
         voiceA,
         cameraA,
         client: x.client,
-        rtc: () => mode == 'onion' ? replacementA : left,
+        rtc: () => mode == 'onion' || left.started ? replacementA : left,
         gateway: x.gateway,
       );
       b = await make(
@@ -636,7 +636,10 @@ void main() {
             u.core.rtc.configure(other.id, RtcOptions.turn('turn:relay.example:3478', 'client', 'test')),
             throwsFormatException,
           );
-          await u.core.rtc.configure(other.id, RtcOptions.turn('turns:relay.example:443', 'client', 'test'));
+          await expectLater(
+            u.core.rtc.configure(other.id, RtcOptions.turn('turns:relay.example:443', 'client', 'test')),
+            throwsFormatException,
+          );
         }
         expect(u.core.canCall(u.state.contact(other.id)), true);
         expect(u.core.xftp.available(other.id), false);
@@ -649,9 +652,14 @@ void main() {
       await proxy.start();
       addTearDown(proxy.close);
       a.core.rtc.audioControl = b.core.rtc.audioControl = proxy;
-      if (mode == 'onion') {
-        right.reject = true;
+      if (mode == 'onion' || mode == 'hot') {
+        right.reject = mode == 'onion';
         await call();
+        if (mode == 'hot') {
+          expect(left.opened && right.opened, true);
+          left.connection(false);
+          right.connection(false);
+        }
         expect(approved, [b.id, a.id]);
         expect(cameraA.starts + cameraB.starts, 0);
         await waitFor(() => a.state.call?['reserveRoute'] == 'Tor · Onion Video' &&
@@ -692,8 +700,8 @@ void main() {
       }
       await call();
       expect(proxy.polls, 0);
-      expect(approved, mode == 'tls' ? isEmpty : equals([b.id, a.id]));
-      expect(left.options?.direct, mode != 'tls');
+      expect(approved, [b.id, a.id]);
+      expect(left.options?.direct, true);
       voiceA.say(7);
       await waitFor(() => voiceB.played.contains(7));
       a.core.calls.video!.toggle();
@@ -756,15 +764,8 @@ void main() {
       for (final (u, other) in [(a, b), (b, a)]) {
         expect(u.core.rtc.options(other.id)?.direct, isTrue);
         expect(u.core.rtc.chatAllowed(other.id), isFalse);
-        if (!const bool.fromEnvironment('TEST_DIRECT_RTC')) {
-          await u.core.rtc.configure(
-            other.id,
-            RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
-          );
-        } else {
-          u.core.rtc.approveDirectCall = (peers) async =>
-              peers.length == 1 && peers.single == other.id;
-        }
+        u.core.rtc.approveDirectCall = (peers) async =>
+            peers.length == 1 && peers.single == other.id;
         expect(u.core.rtc.available(other.id), true);
         u.mesh.offline = true;
         u.mesh.emit('neighbor', {'node': other.mesh.node, 'up': false});
@@ -2392,12 +2393,6 @@ void main() {
               15000,
             );
           }
-          final forced = RtcOptions.turn(
-            'turn:relay.example:3478',
-            'user',
-            'test',
-          );
-          await a.core.rtc.configure(b.id, forced);
           right.stall = true;
           final first = left, second = right;
           await a.core.startCall(b.id);
@@ -2425,8 +2420,8 @@ void main() {
           expect(a.state.call!.status, 'active');
           expect(b.state.call!.status, 'active');
           expect(alerts(), 1);
-          expect(left.options!.relayOnly, true);
-          expect(left.options!.plainTurn, true);
+          expect(left.options!.direct, true);
+          expect(left.options!.relayOnly, false);
           second.connection(false);
           await speak(9);
           a.core.hangUp();

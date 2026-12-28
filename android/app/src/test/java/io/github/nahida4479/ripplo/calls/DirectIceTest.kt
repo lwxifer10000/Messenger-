@@ -9,6 +9,11 @@ class DirectIceTest {
         assertTrue(runCatching { turn.copy(adaptive = true) }.isFailure)
         for (type in listOf("srflx", "relay")) {
             val item = "a=candidate:3 1 udp 5 1.1.1.1 5555 typ $type"
+            if (type == "relay") {
+                assertFalse(DirectIce.candidate(item, policy))
+                refuses { DirectIce.description(header + file + item + "\r\n", policy, false, true) }
+                continue
+            }
             val raw = header + file + item + " raddr 10.1.2.3 rport 1234 network-id 2\r\n"
             val clean = DirectIce.description(raw, policy, false, false)
             assertEquals(header + file + item + "\r\n", clean)
