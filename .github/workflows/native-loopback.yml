@@ -2,7 +2,7 @@ name: Native SMP and XFTP loopback
 on:
   workflow_dispatch:
   push:
-    branches: ['lab/messenger-loopback-182', 'lab/messenger-test-185']
+    branches: ['lab/messenger-loopback-188-preset-boundaries', 'lab/messenger-loopback-182', 'lab/messenger-test-185']
 permissions:
   contents: read
 jobs:
@@ -23,7 +23,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/mail"
           bash tool/simplex/fetch_loopback.sh "$RUNNER_TEMP/mail"
           flutter pub get --enforce-lockfile
-          flutter test --no-pub test/delivery_plan_test.dart
+          flutter test --no-pub -j 1 --reporter expanded test/simplex_test.dart --name "128 pending SMP|quota warnings|upgrade keeps SimpleX|standby selection respects|unknown acceptance|oversized encrypted XFTP|consent applies only|message text is encoded"
       - name: Run as the normal runner inside a loopback-only network namespace
         run: |
           sudo unshare -n bash -c 'ip link set lo up; exec runuser -u "$1" -- env PATH="$2" HOME="$3" FLUTTER_ROOT="$4" CI=true bash tool/simplex/loopback.sh "$5"' _ "$(id -un)" "$PATH" "$HOME" "$FLUTTER_ROOT" "$RUNNER_TEMP/mail"
