@@ -28,6 +28,7 @@ void main() {
       'torPending',
       'sourceCodeLink',
       'simplexRules',
+      'operatorConfirm',
       'simplexRenew',
       'encryptedRelay',
       'relayReceipt',

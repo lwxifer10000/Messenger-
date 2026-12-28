@@ -8,7 +8,7 @@ import '../../test/support/retired/native_simplex.dart';
 import 'package:ripplo/util/byte_encoding.dart' show hex, random;
 
 import '../../test/core_msgs_test.dart' show nodes, waitFor;
-import '../../test/simplex_test.dart' show LocalEngine, pair, path;
+import '../../test/simplex_test.dart' show MailboxGateway, LocalEngine, pair, path;
 
 class _Receiver extends LocalEngine {
   _Receiver(super.native, super.smp);
@@ -70,6 +70,7 @@ void main() {
       receiver.block = false;
       var opens = 0;
       final after = Core(
+        torGateway: MailboxGateway(),
         mesh: b.mesh,
         raw: b.core.raw,
         notifier: (_) {},

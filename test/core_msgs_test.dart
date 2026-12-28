@@ -167,12 +167,13 @@ void connect(FakeMesh a, FakeMesh b) {
 }
 
 Future<T> waitFor<T extends Object>(T? Function() fn, [int ms = 15000]) async {
+  final caller = StackTrace.current;
   final end = DateTime.now().millisecondsSinceEpoch + ms;
   for (;;) {
     final v = fn();
     if (v != null && v != false) return v;
     if (DateTime.now().millisecondsSinceEpoch > end) {
-      throw TimeoutException('waitFor');
+      Error.throwWithStackTrace(TimeoutException('waitFor'), caller);
     }
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }

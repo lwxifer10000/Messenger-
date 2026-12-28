@@ -62,8 +62,9 @@ class _Unavailable extends Mailbox {
 }
 
 class MailboxGateway implements TorGateway {
+  bool online = true;
   @override
-  Future<int?> poll() async => 9150;
+  Future<int?> poll() async => online ? 9150 : null;
   @override
   Future<void> stop() async {}
 }
@@ -380,7 +381,7 @@ Future<User> phone(
   final mesh = device ?? StableMesh();
   final core = Core(
     mesh: mesh,
-    torGateway: gateway ?? (client is Mailbox ? MailboxGateway() : null),
+    torGateway: gateway ?? (client is Mailbox || client is LocalEngine ? MailboxGateway() : null),
     legacyRouteAdapters: legacy,
     raw: storage ?? MemoryRawStore(),
     timing: {
@@ -915,6 +916,7 @@ void main() {
         raw: raw,
         notifier: (_) {},
         mobileFactory: () async => a,
+        torGateway: MailboxGateway(),
         timing: {...timing, 'smpPoll': 120, 'smpReview': 400},
       );
       final first = start();
@@ -992,6 +994,7 @@ void main() {
       raw: raw,
       notifier: (_) {},
       mobileFactory: () async => client,
+      torGateway: MailboxGateway(),
     );
     final old = makeCore();
     await old.init();

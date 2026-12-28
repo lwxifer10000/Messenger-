@@ -19,7 +19,7 @@ import 'package:ripplo/simplex/rtc.dart';
 import 'core_msgs_test.dart' hide main;
 import 'group_calls_test.dart' show GroupTestAudio;
 import 'internet_routes_test.dart' show StableMesh;
-import 'simplex_test.dart' show Mailbox, LocalEngine;
+import 'simplex_test.dart' show MailboxGateway, Mailbox, LocalEngine;
 
 // Use a short independent Opus batch for each synthetic voice marker.
 // Check the actual encoded bytes and decoded energy at every receiver.
@@ -213,7 +213,7 @@ class _Rtc implements RtcLink {
     }
     final index = links.length;
     links.add(this);
-    return 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 01:02\r\na=candidate:1 1 UDP 1 192.168.1.25 10001 typ relay\r\na=index:$index\r\n';
+    return 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 01:02\r\na=candidate:1 1 UDP 1 2606:4700:4700::1111 10001 typ host\r\na=index:$index\r\n';
   }
 
   @override
@@ -363,6 +363,7 @@ void main() {
             timing: timing,
             notifier: (_) {},
             mobileFactory: () async => mail,
+            torGateway: MailboxGateway(),
             rtcFactory: () => _Rtc(index),
             audio: CoreAudio(
               supported: () => true,
@@ -392,9 +393,7 @@ void main() {
           await u.core.mobile.enable(await u.core.mobile.policy());
         }
         for (final u in users) {
-          for (final v in users.where((v) => v != u)) {
-            await u.core.rtc.configure(v.id, RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'));
-          }
+          u.core.rtc.approveDirectCall = (peers) async => peers.every(ids.toSet().union({a.id}).contains);
         }
         bool paired() => users.every(
           (u) => users.every((v) => v == u || u.core.rtc.available(v.id)),
@@ -629,9 +628,9 @@ void main() {
           await synced(3);
           expect(x.eligible(team.id, ids.last, online: true), true);
         }
-        await a.core.rtc.configure(
+        await expectLater(a.core.rtc.configure(
           ids.first, RtcOptions.turn('turn:relay.example.org:3478', 'client', 'test'),
-        );
+        ), throwsFormatException);
         a.state.settings['relayOnly'] = true;
         expect(x.eligible(team.id, ids.first, online: true), false);
         a.state.settings['relayOnly'] = false;

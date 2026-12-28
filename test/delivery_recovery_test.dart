@@ -230,6 +230,7 @@ void main() {
         'smpRebindGap': 150,
       },
       mobileFactory: () async => y,
+      torGateway: MailboxGateway(),
       notifier: alerts.add,
     );
     await engine.init();
@@ -290,6 +291,7 @@ void main() {
       raw: disk,
       timing: {...timing, 'smpPoll': 70},
       mobileFactory: () async => y,
+      torGateway: MailboxGateway(),
       notifier: alerts.add,
     );
     addTearDown(receiver.close);
@@ -1425,6 +1427,7 @@ void main() {
         raw: disk,
         timing: {...timing, 'smpPoll': 70},
         mobileFactory: () async => y,
+        torGateway: MailboxGateway(),
         notifier: alerts.add,
       );
       addTearDown(next.close);

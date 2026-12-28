@@ -29,7 +29,7 @@ import 'support/fixtures.dart' show fixturePng;
 
 import 'package:ripplo/simplex/rtc.dart';
 import 'package:ripplo/simplex/chat.dart';
-import 'simplex_test.dart' show Mailbox, MailboxGateway, LocalEngine;
+import 'simplex_test.dart' show MailboxGateway, Mailbox, MailboxGateway, LocalEngine;
 import 'support/retired/native_simplex.dart';
 import 'package:ripplo/util/byte_encoding.dart' show random, hex;
 
@@ -1238,6 +1238,7 @@ void main() {
           raw: b.core.raw,
           notifier: (_) {},
           mobileFactory: () async => y,
+          torGateway: MailboxGateway(),
           rtcFactory: () => right,
         );
         cores.add(after);

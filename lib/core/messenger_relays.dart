@@ -1,9 +1,10 @@
 part of 'messenger_core.dart';
 
 extension _AutoRelays on _Base {
-  bool get _directDelivery => false;
+  bool get _directDelivery => mesh.isNative && !state.settings.maximum && !mobile.supported;
 
   bool get _relayNetwork =>
+      relayDial != null && !Platform.isAndroid && !Platform.isIOS &&
       !_delivery.closed &&
       !_suspendTraffic &&
       state.ready &&

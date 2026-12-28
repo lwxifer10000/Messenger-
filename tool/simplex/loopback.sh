@@ -32,6 +32,15 @@ export TEST_SMP_FILE="$root/smp.addr"
 run_case() {
   flutter test --no-pub -j 1 --reporter expanded test/simplex_test.dart --plain-name 'Messenger through native SimpleX'
 }
+python3 tool/simplex/loopback_socks.py &
+proxy=$!
+trap 'kill "$proxy" || true' EXIT
+for _ in {1..50}; do
+  if ss -ltn | grep -q ":9150 "; then break; fi
+  sleep .1
+done
+kill -0 "$proxy"
+ss -ltn | grep -q ":9150 "
 echo 'Offline text'
 run_case
 echo 'XFTP attachment'

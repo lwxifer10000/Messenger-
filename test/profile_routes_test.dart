@@ -4,7 +4,7 @@ import 'package:ripplo/core/messenger_core.dart';
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/routing/delivery_speed.dart';
 import 'internet_routes_test.dart' show StableMesh;
-import 'simplex_test.dart' show Mailbox, phone, pair;
+import 'simplex_test.dart' show MailboxGateway, Mailbox, phone, pair;
 import 'core_msgs_test.dart' show nodes, waitFor, pause;
 
 void main() {
@@ -153,6 +153,7 @@ void main() {
           raw: store,
           notifier: (_) {},
           mobileFactory: () async => Mailbox(),
+          torGateway: MailboxGateway(),
         );
         await core.init();
         addTearDown(core.close);

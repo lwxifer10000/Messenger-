@@ -3,7 +3,7 @@ import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/core/messenger_core.dart';
 import 'package:ripplo/data/app_database.dart';
 import 'core_msgs_test.dart' hide main;
-import 'simplex_test.dart' show Mailbox, pair, path, localPolicy;
+import 'simplex_test.dart' show MailboxGateway, Mailbox, pair, path, localPolicy;
 import 'internet_routes_test.dart' show StableMesh;
 
 class _BrokenDiscovery extends StableMesh {
@@ -26,6 +26,7 @@ void main() {
         raw: MemoryRawStore(),
         notifier: (_) {},
         mobileFactory: () async => mailbox,
+        torGateway: MailboxGateway(),
       );
       await a.init();
       addTearDown(a.close);
@@ -44,18 +45,19 @@ void main() {
       mesh.fail = false;
       await a.changeSecurityProfile(SecurityProfile.maximum);
       expect(a.profileIncomplete, false);
-      expect(a.mobile.enabled, false);
+      expect(a.mobile.enabled, true);
       await a.changeSecurityProfile(SecurityProfile.balanced);
       expect(a.mobile.enabled, true);
     },
   );
-  test('profile survives restart and never silently reopens SimpleX', () async {
+  test('profile survives restart and requires Tor on every profile', () async {
     final raw = MemoryRawStore(), mesh = StableMesh(), mailbox = Mailbox();
     Core create() => Core(
       mesh: mesh,
       raw: raw,
       notifier: (_) {},
       mobileFactory: () async => mailbox,
+      torGateway: MailboxGateway(),
     );
     final a = create();
     await a.init();
@@ -75,7 +77,8 @@ void main() {
       'autoVideoPreview': true,
     });
     await a.changeSecurityProfile(SecurityProfile.maximum);
-    expect(a.mobile.pausedByProfile, true);
+    expect(a.mobile.pausedByProfile, false);
+    expect(a.state.settings.torSmp, true);
     expect(mailbox.running, false);
     await a.close();
     final b = create();
@@ -89,8 +92,8 @@ void main() {
     expect(prefs.directMesh, true);
     expect(prefs.relayOnly, true);
     expect(prefs.hidden, true);
-    expect(b.mobile.pausedByProfile, true);
-    await expectLater(b.mobile.enable(localPolicy), throwsStateError);
+    expect(b.mobile.pausedByProfile, false);
+    expect(b.state.settings.torSmp, true);
     await expectLater(b.saveSettings({'relayOnly': false}), throwsA(anything));
     expect(mailbox.running, false);
     await b.changeSecurityProfile(SecurityProfile.balanced);
@@ -104,7 +107,8 @@ void main() {
       final x = Mailbox(), y = Mailbox();
       x.other = y;
       y.other = x;
-      final (a, b) = await pair(x, y);
+      final gateway = MailboxGateway();
+      final (a, b) = await pair(x, y, gateway: gateway);
       await a.core.changeSecurityProfile(SecurityProfile.performance);
       final peer = a.core.contactOf(b.id)!;
       peer.conflict = true;
@@ -115,6 +119,7 @@ void main() {
       await waitFor(() => m.status == 'delivered');
       expect(m['deliveryRoute'], 'localWifi');
       await waitFor(() => !a.core.profileBusy);
+      gateway.online = false;
       x.stopDelay = 80;
       final changing = a.core.changeSecurityProfile(SecurityProfile.maximum);
       expect(a.core.mobile.available(b.id), false);
@@ -149,6 +154,7 @@ void main() {
         b.state.msgs(a.id)!.where((m) => m.text == 'wait for consent'),
         isEmpty,
       );
+      gateway.online = true;
       await a.core.changeSecurityProfile(SecurityProfile.balanced);
       await waitFor(() => a.core.mobile.available(b.id));
       // Neither a manual retry nor the normal SMP worker may resend
