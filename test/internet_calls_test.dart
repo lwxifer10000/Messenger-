@@ -1,3 +1,4 @@
+import 'package:ripplo/crypto/contact_card_codec.dart' show RipploError;
 import 'support/audio_proxy.dart';
 import 'support/relay_fixture.dart';
 import 'package:ripplo/routing/mqtt_relay.dart';
@@ -393,7 +394,7 @@ void main() {
   });
 
   for (final video in [false, true]) {
-    test('198 verified mobile call retries a lost invitation without SMP video=$video', () async {
+    test('198 verified mobile call cannot bypass SMP video=$video', () async {
       final broker = RelayFixture();
       await broker.start();
       addTearDown(broker.close);
@@ -420,47 +421,13 @@ void main() {
         u.core.rtc.approveDirectCall = (peers) async => peers.single == other.id;
         expect(u.core.callRelayReady(other.id), false);
         expect(u.core.mobile.paired(other.id), false);
-        await u.core.setCallRelay(true);
+        await expectLater(u.core.setCallRelay(true), throwsA(isA<RipploError>()));
+        expect(u.core.callRelayReady(other.id), false);
       }
-      await waitFor(() => a.core.callRelayReady(b.id) && b.core.callRelayReady(a.id), 7000);
       expect(a.core.relayConnected(b.id), false);
-      expect(a.core.callAccess(b.id)?.ready, true);
-      broker.drop = true;
-      if (video) {
-        await a.core.startVideoCall(b.id);
-      } else {
-        await a.core.startCall(b.id);
-      }
-      await waitFor(() => a.core.calls.lastStage == 'submitted', 2000);
-      await Future<void>.delayed(const Duration(milliseconds: 250));
+      expect(a.core.callAccess(b.id)?.ready, isNot(true));
+      expect(left.started || right.started, false);
       expect(b.state.call, isNull);
-      expect(a.state.call?['remotePresented'], isNot(true));
-      broker.drop = false;
-      broker.duplicate = true;
-      await waitFor(() => b.state.call?.status == 'ringing', 5000);
-      await waitFor(() => a.state.call?['remoteReceived'] == true, 2500);
-      expect(a.core.calls.retries, 1);
-      final id = b.state.call!.id!;
-      b.core.calls.presented(a.id, id, blocked: true);
-      expect(b.core.calls.lastStage, 'alertBlocked');
-      expect(a.state.call?['remotePresented'], isNot(true));
-      b.core.calls.presented(a.id, id);
-      await waitFor(() => a.state.call?['remotePresented'] == true, 2000);
-      expect((b.mesh as _AlertMesh).alerts.where((e) => e.$3 == 'ringing').length, 1);
-      await b.core.acceptCall();
-      await waitFor(() => a.state.call?.status == 'active' &&
-          b.state.call?.status == 'active', 9000);
-      expect(a.core.mobile.paired(b.id), false);
-      voiceA.say(7);
-      voiceB.say(8);
-      await waitFor(() => voiceA.played.contains(8) && voiceB.played.contains(7));
-      if (video) {
-        b.core.calls.video!.toggle();
-        await waitFor(() => a.core.calls.video!.remote.value != null &&
-            b.core.calls.video!.remote.value != null);
-      }
-      a.core.hangUp();
-      await waitFor(() => a.state.call == null && b.state.call == null, 4000);
       await a.core.setCallRelay(false);
       expect(a.core.callRelayReady(b.id), false);
     });
@@ -905,14 +872,12 @@ void main() {
           ),
           throwsFormatException,
         );
-        await rtc.configure(
-          b.id,
-          RtcOptions.turn('turns:relay.example:443', 'client', 'test'),
+        await expectLater(
+          rtc.configure(b.id, RtcOptions.turn('turns:relay.example:443', 'client', 'test')),
+          throwsFormatException,
         );
-        expect(rtc.options(b.id)?.relayOnly, isTrue);
-        expect(rtc.options(b.id)?.values.containsKey('stun'), isFalse);
         await a.core.saveSettings({'relayOnly': false});
-        expect(rtc.options(b.id)?.relayOnly, isTrue);
+        expect(rtc.options(b.id), isNull);
       },
     );
 
@@ -930,7 +895,7 @@ void main() {
             'server': 'turn.example:3478',
           });
         } else {
-          await a.core.rtc.configure(b.id, switch (mode) {
+          final config = switch (mode) {
             'TURN only' => RtcOptions.turn(
               'turn.example:3478',
               'client',
@@ -943,7 +908,9 @@ void main() {
               wifiHandover: false,
             ),
             _ => null,
-          });
+          };
+          await a.core.db.put('kv', 'rtcCalls/${a.id}/${b.id}',
+              config?.toStored() ?? {'v': 1, 'mode': 'off'});
         }
         await a.core.close();
         cores.remove(a.core);
@@ -952,6 +919,7 @@ void main() {
           raw: a.core.raw,
           notifier: (_) {},
           mobileFactory: () async => x,
+          torGateway: MailboxGateway(),
           rtcFactory: () => left,
         );
         cores.add(again);
@@ -959,16 +927,8 @@ void main() {
         network(a, 'mobile', 3);
         await waitFor(() => again.mobile.available(b.id), 15000);
         final restored = again.rtc.options(b.id);
-        if (mode == 'TURN only') {
-          expect(restored?.relayOnly, isTrue);
-          expect(restored?.server, 'turn.example:3478');
-        } else if (mode == 'handover off') {
-          expect(restored?.values.containsKey('stun'), isFalse);
-          expect(restored?.wifiHandover, isFalse);
-        } else {
-          expect(restored, isNull);
-          expect(again.rtc.available(b.id), isFalse);
-        }
+        expect(restored, isNull);
+        expect(again.rtc.available(b.id), isFalse);
         expect(left.started, isFalse);
       });
     }
@@ -1471,34 +1431,19 @@ void main() {
 
     if (const bool.fromEnvironment('TEST_DIRECT_RTC')) {
       test(
-        'direct 189 opt-in, authenticated delivery, lost receipt and fallback',
+        'direct 189 cannot bypass Tor even with a verified contact',
         () async {
           for (final (u, other) in [(a, b), (b, a)]) {
             u.state.contact(other.id)!.verification = 'qr';
-            await u.core.rtc.setChatAllowed(other.id, true);
+            await expectLater(u.core.rtc.setChatAllowed(other.id, true), throwsStateError);
+            expect(u.core.rtc.chatAllowed(other.id), false);
           }
-          final first = await a.core.sendText(b.id, 'bootstrap');
-          await waitFor(
-            () =>
-                left.opened &&
-                right.opened &&
-                !a.state.outbox.containsKey(first.id),
-            20000,
-          );
-          final second = await a.core.sendText(b.id, 'direct');
-          await waitFor(() => !a.state.outbox.containsKey(second.id), 10000);
-          expect(left.sent, isNotEmpty);
-          expect(right.sent, isNotEmpty);
-          expect(second['deliveryRoute'], 'p2p');
-          right.dropFrames = true;
-          final third = await a.core.sendText(b.id, 'lost ack');
-          await waitFor(() => !a.state.outbox.containsKey(third.id), 15000);
-          expect(
-            b.state.msgs(a.id)!.where((m) => m.text == 'lost ack'),
-            hasLength(1),
-          );
-          await a.core.rtc.setChatAllowed(b.id, false);
-          expect(left.closed, isTrue);
+          final msg = await a.core.sendText(b.id, 'online');
+          await waitFor(() => !a.state.outbox.containsKey(msg.id), 15000);
+          expect(msg['deliveryRoute'], isNot('p2p'));
+          expect(msg['deliveredViaTor'], true);
+          expect(left.started || right.started, false);
+          expect(b.state.msgs(a.id)!.where((m) => m.text == 'online'), hasLength(1));
         },
         timeout: const Timeout(Duration(seconds: 70)),
       );

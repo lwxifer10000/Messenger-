@@ -129,7 +129,7 @@ void main() {
     return (a, b);
   }
 
-  test('SMP capable build uses MQTT only by choice and stops on withdrawal', () async {
+  test('SMP capable build refuses public MQTT even after a legacy opt-in', () async {
     final server = RelayFixture();
     await server.start();
     addTearDown(server.close);
@@ -144,12 +144,10 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 450));
     expect(attempts, 0);
     for (final u in [a, b]) {
-      await u.core.setPublicRelays(true);
+      await expectLater(u.core.setPublicRelays(true), throwsA(isA<RipploError>()));
     }
-    await waitFor(() => a.core.relayConnected(b.id) && b.core.relayConnected(a.id), 5000);
-    final msg = await a.core.sendText(b.id, 'opt-in test');
-    await waitFor(() => msg.status == 'delivered', 5000);
-    expect(b.state.msgs(a.id)!.where((m) => m.text == msg.text), hasLength(1));
+    expect(attempts, 0);
+    expect(a.core.relayConnected(b.id), isFalse);
     await a.core.setPublicRelays(false);
     expect(a.core.relayConnected(b.id), isFalse);
     expect((await a.core.db.get('kv', 'settings') as Map)['publicRelays'], false);
