@@ -1,0 +1,32 @@
+name: Inventory call code
+on:
+  push:
+    branches: [audit/linphone-dependencies]
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: git ls-files -z '*.dart' '*.kt' '*.java' '*.xml' '*.gradle' '*.pro' '*.yml' '*.yaml' '*.lock' '*.py' '*.go' '*.rs' '*.sh' '*.md' '*.properties' '*.kts' '*.toml' | tar czf src.tar.gz --null -T -
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: inventory
+          path: src.tar.gz
+          retention-days: 1
+      - run: |
+          curl -fsSL --retry 2 https://download.linphone.org/maven_repository/org/linphone/linphone-sdk-android/5.4.129/linphone-sdk-android-5.4.129.aar -o lib.aar
+          sha256sum lib.aar
+          unzip -p lib.aar classes.jar > classes.jar
+          unzip -p lib.aar AndroidManifest.xml > sdk.xml
+          javap -classpath classes.jar org.linphone.core.{Core,Call,CallParams,AccountParams,Factory,CoreListenerStub,NatPolicy,AudioDevice,VideoActivationPolicy} > api.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: api
+          path: |
+            api.txt
+            sdk.xml
+          retention-days: 1
