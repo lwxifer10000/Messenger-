@@ -513,7 +513,7 @@ abstract class _Base {
                   ? contactOf(peer)?.name
                   : null;
               if (phase == 'ringing' && alerts is MeshBridge) {
-                fire(alerts.presentInternetCall(peer, id, name, remaining).then((result) {
+                fire(alerts.presentInternetCall(peer, id, name, remaining).then<void>((result) {
                   if (result == 'posted' || result == 'blocked') {
                     calls.presented(peer, id, blocked: result == 'blocked');
                   }

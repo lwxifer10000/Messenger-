@@ -1019,7 +1019,9 @@ class Calls {
   void presented(String peer, String id, {bool blocked = false}) {
     final c = _cur;
     if (c == null || c.role != 1 || c.peer != peer || c.idB64 != id ||
-        !_ringing || c.done || c.presented || ringRemaining == 0) return;
+        !_ringing || c.done || c.presented || ringRemaining == 0) {
+      return;
+    }
     if (blocked) {
       lastStage = 'alertBlocked';
       return;
@@ -1031,7 +1033,9 @@ class Calls {
 
   void _report(_Call c) {
     if (!c.progress || c.done || c.role != 1 || !_ringing ||
-        !identical(c, _cur) || ringRemaining == 0) return;
+        !identical(c, _cur) || ringRemaining == 0) {
+      return;
+    }
     js.fire(signal(c.peer, {
       't': 'call', 'id': c.idB64,
       'k': c.presented ? 'presented198' : 'received198',
@@ -1129,12 +1133,14 @@ class Calls {
     if (c == null || c.peer != f || msg['id'] != c.idB64) return;
     if (k == 'received198' || k == 'presented198') {
       if (c.role != 0 || !_ringing || c.done || ringRemaining == 0 ||
-          c.presented || viaRelay != (state.call?['simplexCall'] == true)) return;
+          c.presented || viaRelay != (state.call?['simplexCall'] == true)) {
+        return;
+      }
       c.reported = true;
       c.presented = k == 'presented198';
       c.retryOffer?.cancel();
       lastStage = c.presented ? 'presented' : 'received';
-      _set({'remoteReceived': true, 'remotePresented': c.presented});
+      _set({'remoteReceived': true, 'remotePresented': c.presented, 'rtcFailure': null});
       return;
     }
     if (k == 'accept' && c.role == 0 && _ringing) {

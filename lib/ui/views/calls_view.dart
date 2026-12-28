@@ -1,4 +1,3 @@
-import 'dart:ui' show AppLifecycleState;
 import '../components/rtc_settings.dart';
 import '../components/group_call.dart';
 
@@ -32,7 +31,7 @@ class CallsView extends StatefulWidget {
 
 class _CallsViewState extends State<CallsView> {
   String filter = 'callsAll';
-  bool dialing = false;
+  bool dialing = false, preparing = false;
   bool picking = false;
   bool searching = false;
   String query = '';
@@ -195,14 +194,14 @@ class _CallsViewState extends State<CallsView> {
           await pickParticipants(context, core, peer, video);
         } else {
           final access = core.callAccess(peer);
-          if (access != null && !access.ready) {
+          if (access != null && !access.ready && core.rtc.supported) {
             if (access.simplex == SimplexCallStatus.disabled ||
                 access.simplex == SimplexCallStatus.unsupported) {
               toast(t('rtcOff'));
               return;
             }
-            toast(t('callConnecting'));
-            bool current() => valid() && !widget.state.lockedCall &&
+            setState(() => preparing = true);
+            bool current() => valid() && preparing && !widget.state.lockedCall &&
                 WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
             final ready = await core.awaitCallRoute(peer, access, current);
             if (!current()) return;
@@ -224,6 +223,7 @@ class _CallsViewState extends State<CallsView> {
       }
     } finally {
       dialing = false;
+      if (mounted && preparing) setState(() => preparing = false);
     }
   }
 
@@ -787,8 +787,12 @@ class _CallsViewState extends State<CallsView> {
           }
         }
         return PopScope(
-          canPop: !picking && !searching && selected.isEmpty,
+          canPop: !preparing && !picking && !searching && selected.isEmpty,
           onPopInvokedWithResult: (popped, _) {
+            if (!popped && preparing) {
+              setState(() => preparing = false);
+              return;
+            }
             if (!popped) reset();
           },
           child: Stack(
@@ -848,6 +852,21 @@ class _CallsViewState extends State<CallsView> {
                       ),
                     ),
                   ),
+                ),
+              if (preparing && widget.state.call == null)
+                ColoredBox(
+                  color: const Color(0xff17191f),
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Text(t('callConnecting'), style: const TextStyle(
+                        color: Color(0xffffffff), fontSize: 20)),
+                    const SizedBox(height: 32),
+                    DecoratedBox(
+                      decoration: const BoxDecoration(
+                          shape: BoxShape.circle, color: Color(0xffc93642)),
+                      child: RIconBtn(icon: LucideIcons.x, label: t('cancel'),
+                          onTap: () => setState(() => preparing = false)),
+                    ),
+                  ]),
                 ),
             ],
           ),

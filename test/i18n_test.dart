@@ -400,6 +400,12 @@ void main() {
       'rtcShare',
       'rtcPaste',
       'torReadWarning',
+      'dialing198',
+      'remoteReceived198',
+      'remoteRinging198',
+      'noReceipt198',
+      'noAlert198',
+      'directAllowed198',
     };
     // The title Moderator has the same spelling in both languages.
     expect(en['role_moderator'], 'Moderator');

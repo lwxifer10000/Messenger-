@@ -451,6 +451,14 @@ void main() {
       await waitFor(() => a.state.call?.status == 'active' &&
           b.state.call?.status == 'active', 9000);
       expect(a.core.mobile.paired(b.id), false);
+      voiceA.say(7);
+      voiceB.say(8);
+      await waitFor(() => voiceA.played.contains(8) && voiceB.played.contains(7));
+      if (video) {
+        b.core.calls.video!.toggle();
+        await waitFor(() => a.core.calls.video!.remote.value != null &&
+            b.core.calls.video!.remote.value != null);
+      }
       a.core.hangUp();
       await waitFor(() => a.state.call == null && b.state.call == null, 4000);
       await a.core.setCallRelay(false);

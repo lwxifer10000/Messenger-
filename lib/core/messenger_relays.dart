@@ -27,7 +27,9 @@ extension _AutoRelays on _Base {
   void _scheduleRelays() {
     if (_relayTimer != null || _delivery.closed) return;
     if (_relayMembers.isEmpty && !_relayNetwork &&
-        _callMembers.isEmpty && !_callNetwork) return;
+        _callMembers.isEmpty && !_callNetwork) {
+      return;
+    }
     _relayTimer = Timer(const Duration(milliseconds: 300), () {
       _relayTimer = null;
       fire(_syncRelays());
@@ -69,7 +71,9 @@ extension _AutoRelays on _Base {
       next[id] = (peer, peer.ik!);
     }
     if (next.length == _callMembers.length &&
-        next.entries.every((e) => _callMembers[e.key] == e.value)) return;
+        next.entries.every((e) => _callMembers[e.key] == e.value)) {
+      return;
+    }
     _stopCallBuses();
     _callMembers.addAll(next);
     final epoch = _callEpoch;
@@ -93,7 +97,9 @@ extension _AutoRelays on _Base {
             if (!valid() || !link.connected) return;
             final r = await mesh.signalOpen(payload);
             if (!valid() || !link.connected || b64(r.ik) != ik ||
-                r.tag != hex(tagOf(peer))) return;
+                r.tag != hex(tagOf(peer))) {
+              return;
+            }
             final frame = jsonDecode(unutf8(r.plaintext));
             if (frame is Map<String, dynamic> && frame['t'] == 'rtcCall') {
               await rtc._receive(id, frame, fromBus: true);

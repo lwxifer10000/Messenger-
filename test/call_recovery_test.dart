@@ -145,11 +145,38 @@ class _Phone {
     await calls.start('b');
     await other.calls.onSignal('a', signals.first);
     await other.calls.accept();
-    await calls.onSignal('b', other.signals.first);
+    for (final signal in other.signals) {
+      await calls.onSignal('b', signal);
+    }
   }
 }
 
 void main() {
+  testWidgets('198 progress is bound to the peer and call and never regresses', (tester) async {
+    final a = _Phone(), b = _Phone();
+    await a.calls.start('b');
+    final offer = a.signals.first;
+    await b.calls.onSignal('a', offer);
+    final receipt = b.signals.single;
+    expect(receipt['k'], 'received198');
+    await a.calls.onSignal('other', receipt);
+    await a.calls.onSignal('b', {...receipt, 'id': 'wrong'});
+    expect(a.state.call?['remoteReceived'], isNot(true));
+    await a.calls.onSignal('b', receipt);
+    expect(a.state.call?['remoteReceived'], true);
+    expect(a.state.call?['remotePresented'], false);
+    b.calls.presented('a', offer['id'] as String);
+    expect(b.signals.last['k'], 'presented198');
+    await a.calls.onSignal('b', b.signals.last);
+    await a.calls.onSignal('b', receipt);
+    expect(a.state.call?['remotePresented'], true);
+    a.calls.hangup();
+    b.calls.hangup();
+    await tester.pump(const Duration(milliseconds: 150));
+    await a.calls.onSignal('b', receipt);
+    expect(a.state.call, isNull);
+  });
+
   test(
     'quality reserves low throughput, high latency and Bluetooth for audio',
     () {
@@ -214,7 +241,9 @@ void main() {
     await b.calls.onSignal('a', a.signals.first);
     expect(b.state.call?['videoRequested'], true);
     await b.calls.accept();
-    await a.calls.onSignal('b', b.signals.first);
+    for (final signal in b.signals) {
+      await a.calls.onSignal('b', signal);
+    }
     await tester.pump();
     expect(a.camera.starts, hasLength(1));
     expect(b.camera.starts, isEmpty);
@@ -1246,8 +1275,10 @@ void main() {
     await a.calls.start('b');
     await b.calls.onSignal('a', Map.of(a.signals.first)..remove('hd'));
     await b.calls.accept();
-    expect(b.signals.first['hd'], isNull);
-    await a.calls.onSignal('b', b.signals.first);
+    expect(b.signals.singleWhere((s) => s['k'] == 'accept')['hd'], isNull);
+    for (final signal in b.signals) {
+      await a.calls.onSignal('b', signal);
+    }
     a.calls.video!.toggle();
     await tester.pump();
     expect(a.camera.hdStarts, [false]);

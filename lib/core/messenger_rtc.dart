@@ -487,6 +487,7 @@ class SimplexCalls {
         call?.status == 'active') {
       return;
     }
+    _core.calls.lastStage = stage;
     _core.state.call = {...?call, 'rtcFailure': stage};
   }
 
@@ -913,7 +914,9 @@ class SimplexCalls {
     if (msg['k'] == 'offer') {
       if (!s.caller || _core.state.call?.status != 'ringing' ||
           s.profile != _core.state.settings.profile ||
-          s.identity != _core.contactOf(peer)?.ik) return false;
+          s.identity != _core.contactOf(peer)?.ik) {
+        return false;
+      }
       final sent = await _post(peer, {
         ...msg,
         if (s.capable) 'reserve192': 1,
@@ -924,7 +927,9 @@ class SimplexCalls {
       }, needed: () => identical(s, _session) && active(peer) &&
           _core.state.call?.status == 'ringing' &&
           _core.state.call?['remoteReceived'] != true);
-      if (!sent) _diagnose(s, 'signal');
+      if (!sent && _core.state.call?['remoteReceived'] != true) {
+        _diagnose(s, 'signal');
+      }
       return sent;
     }
     if (msg['k'] == 'accept') {
