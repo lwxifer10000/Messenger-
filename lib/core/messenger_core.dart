@@ -273,6 +273,11 @@ class DiscoverRound {
 
 abstract class _Base {
   final RelayDial? relayDial;
+  final _callBuses = <RelayBus>[];
+  final _callMembers = <String, (Contact, String)>{};
+  int _callEpoch = 0;
+  bool callRelayReady(String id) => _callBuses.isNotEmpty && _callMember(id) &&
+      _callBuses.any((bus) => bus.peers[id]?.connected == true);
   final _buses = <RelayBus>[];
   final _relayMembers = <String, (Contact, String)>{};
   Timer? _relayTimer;
@@ -507,7 +512,15 @@ abstract class _Base {
               final name = !redact && phase == 'ringing'
                   ? contactOf(peer)?.name
                   : null;
-              fire(alerts.relayCallAlert(peer, id, phase, name, remaining));
+              if (phase == 'ringing' && alerts is MeshBridge) {
+                fire(alerts.presentInternetCall(peer, id, name, remaining).then((result) {
+                  if (result == 'posted' || result == 'blocked') {
+                    calls.presented(peer, id, blocked: result == 'blocked');
+                  }
+                }));
+              } else {
+                fire(alerts.relayCallAlert(peer, id, phase, name, remaining));
+              }
             }
           : null,
       camera:
@@ -597,6 +610,10 @@ abstract class _Base {
                   this.state.call?.id == body['id'] &&
                       this.state.call?.status != 'ended');
           final offering = body['k'] == 'offer';
+          if (rtc.owns(id) && (offering || body['k'] == 'received198' ||
+              body['k'] == 'presented198')) {
+            return valid() && await rtc._signal(id, body);
+          }
           final local = callLink(id, null);
           if (local != null) {
             final packet = await buildPacket(c, body);
@@ -2294,6 +2311,9 @@ abstract class _Base {
     logTimer?.cancel();
     logTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (Platform.isAndroid || relayDial != null) {
+        if (_callMembers.length != (_callBuses.firstOrNull?.contacts.length ?? 0)) {
+          _stopCallBuses();
+        }
         if (_relayMembers.length !=
             (_buses.firstOrNull?.contacts.length ?? 0)) {
           _stopRelays();
@@ -2770,6 +2790,36 @@ abstract class _Base {
               state.settings['relayOnly'] != true ? 'rtcOff' : rtc.connectionHint(id))
           : null,
     );
+  }
+
+  // Shared by chat and history. The caller owns cancellation and navigation.
+  Future<bool> awaitCallRoute(String id, CallAccess initial,
+      bool Function() current) async {
+    final peer = contactOf(id);
+    final identity = peer?.ik;
+    final profile = state.settings.profile;
+    bool valid() => current() && identical(peer, contactOf(id)) &&
+        peer?.ik == identity && peer?.conflict == false &&
+        state.settings.profile == profile && state.call == null && !state.lockedCall;
+    if (!valid()) return false;
+    calls.lastStage = 'routing';
+    calls.retries = 0;
+    final limit = initial.simplex == SimplexCallStatus.unpaired ? 100 : 40;
+    var recovering = initial.recover != null;
+    initial.recover?.call();
+    for (var i = 0; i < limit; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      if (!valid()) return false;
+      final access = callAccess(id);
+      if (access == null) break;
+      if (access.ready) return true;
+      if (!recovering && access.recover != null) {
+        recovering = true;
+        access.recover!();
+      }
+    }
+    if (valid()) calls.lastStage = 'noRoute';
+    return false;
   }
 
   Future<void> startCall(String id) => _startCall(id, false);
@@ -3398,6 +3448,23 @@ abstract class _Base {
       }
       state.touch();
     }
+  }
+
+  Future<void> setCallRelay(bool allow) async {
+    if (profileBusy || _delivery.closed || (allow && state.settings.maximum)) {
+      throw RipploError('privacyBusy');
+    }
+    final prefs = state.settings;
+    if (!allow) {
+      prefs['callRelay198'] = false;
+      _stopCallBuses();
+      state.touch();
+    }
+    await db.put('kv', 'settings', {...prefs, 'callRelay198': allow});
+    if (_delivery.closed || !identical(prefs, state.settings)) return;
+    prefs['callRelay198'] = allow;
+    state.touch();
+    _scheduleRelays();
   }
 
   Future<void> setPublicRelays(bool allow) async {

@@ -50,6 +50,8 @@ class _Call {
   bool live = false;
   bool done = false;
   bool heard = false;
+  bool progress = false, presented = false, reported = false;
+  Timer? retryOffer;
   int lastSeq = -1;
   int reordered = 0;
   int missed = 0;
@@ -310,11 +312,17 @@ class Calls {
     state.call = {...?current, ...patch};
   }
 
+  String lastStage = 'idle';
+  int retries = 0;
   bool get _ringing => state.call?.status == 'ringing';
 
   void _finish(_Call c, String reason, String? tell) {
     if (c.done) return;
     c.done = true;
+    c.retryOffer?.cancel();
+    if (reason == 'mic') lastStage = 'microphone';
+    if (reason == 'lost') lastStage = 'lost';
+    if (reason == 'declined' || reason == 'busy') lastStage = reason;
     _stopAlert(c, reason == 'missed' ? 'missed' : 'closed');
     c.live = false;
     c.discardPending();
@@ -351,6 +359,8 @@ class Calls {
   }
 
   Future<void> _begin(_Call c) async {
+    c.retryOffer?.cancel();
+    lastStage = 'negotiating';
     _stopAlert(c, 'answered');
     c.ringTimer?.cancel();
     _set({'status': 'connecting'});
@@ -392,6 +402,7 @@ class Calls {
       return;
     }
     if (state.call?.muted == true) c.audio!.setMuted(true);
+    lastStage = 'media';
     c.live = true;
     if (c.preferRelayUntil > 0) c.preferRelayUntil = _elapsed + 6000;
     final route = state.call?['reserveRoute'];
@@ -930,6 +941,8 @@ class Calls {
     if (!supported()) throw RipploError('call_unsupported');
     if (!hasNeighbor(peer, null)) throw RipploError('call_no_link');
     final raw = random(_keyLen);
+    lastStage = 'sending';
+    retries = 0;
     final c = _Call(peer, 0, random(_idLen));
     c.wifiHandover = _offerHandover(peer);
     _cur = c;
@@ -938,6 +951,7 @@ class Calls {
       if (video) 'startCamera': true,
       if (video) 'videoRequested': true,
       'dir': 'out',
+      'progress198': true,
       'status': 'ringing',
       'internetPath': _internetPath(c),
       'muted': false,
@@ -949,12 +963,12 @@ class Calls {
     c.ringUntil = _elapsed + _t['ring']!;
     c.ringTimer = Timer(
       Duration(milliseconds: _t['ring']!),
-      () => _finish(c, 'noanswer', 'end'),
+      () => _finish(c, c.presented ? 'noanswer' : 'unreachable', 'end'),
     );
-    js.fire(
-      signal(peer, {
+    final offer = <String, Object?>{
         't': 'call',
         'k': 'offer',
+        'progress198': 1,
         if (video) 'wantVideo': 1,
         if (c.wifiHandover) 'wifiRtc': 1,
         if (camera is FrameCamera) ...{'video': 1, 'hd': 1},
@@ -968,10 +982,65 @@ class Calls {
         'id': c.idB64,
         'key': b64(raw),
         'ts': js.now(),
-      }).then<void>((ok) {
-        if (!ok && !c.done && _ringing) _finish(c, 'unreachable', null);
-      }),
-    );
+    };
+    bool pending() => identical(c, _cur) && !c.done && _ringing &&
+        !c.reported && ringRemaining > 0;
+    Future<void> sendOffer() async {
+      if (!pending()) return;
+      var ok = false;
+      try {
+        ok = await signal(peer, offer);
+      } catch (_) {
+        // Only a live, consented Internet session can retry this offer.
+      }
+      if (!pending()) return;
+      if (ok) lastStage = 'submitted';
+      if (state.call?['simplexCall'] == true && retries < 2) {
+        final delay = retries == 0 ? 2500 : 5000;
+        if (ringRemaining > delay + 300) {
+          c.retryOffer = Timer(Duration(milliseconds: delay), () {
+            if (!pending()) return;
+            retries++;
+            js.fire(sendOffer());
+          });
+          return;
+        }
+      }
+      if (!ok && lastStage != 'submitted') {
+        lastStage = 'sendFailed';
+        _finish(c, 'unreachable', 'end');
+      }
+    }
+    js.fire(sendOffer());
+  }
+
+  // This acknowledges an incoming call UI or posted notification, never
+  // a guaranteed audible tone (Android can be silent or in Do Not Disturb).
+  void presented(String peer, String id, {bool blocked = false}) {
+    final c = _cur;
+    if (c == null || c.role != 1 || c.peer != peer || c.idB64 != id ||
+        !_ringing || c.done || c.presented || ringRemaining == 0) return;
+    if (blocked) {
+      lastStage = 'alertBlocked';
+      return;
+    }
+    c.presented = true;
+    lastStage = 'presented';
+    _report(c);
+  }
+
+  void _report(_Call c) {
+    if (!c.progress || c.done || c.role != 1 || !_ringing ||
+        !identical(c, _cur) || ringRemaining == 0) return;
+    js.fire(signal(c.peer, {
+      't': 'call', 'id': c.idB64,
+      'k': c.presented ? 'presented198' : 'received198',
+    }));
+  }
+
+  void repeatProgress(String peer, String id) {
+    final c = _cur;
+    if (c != null && c.peer == peer && c.idB64 == id) _report(c);
   }
 
   Future<void> _onOffer(
@@ -990,7 +1059,10 @@ class Calls {
       return;
     }
     final cur = _cur;
-    if (cur != null && msg['id'] == cur.idB64) return;
+    if (cur != null && msg['id'] == cur.idB64) {
+      if (cur.peer == f) _report(cur);
+      return;
+    }
     final age = max(0, js.now() - ts.toInt());
     final remaining = _t['ring']! - age;
     if (remaining <= 0 || !_rememberOffer(f, id)) return;
@@ -1000,7 +1072,9 @@ class Calls {
       );
       return;
     }
-    final c = _Call(f, 1, id);
+    final c = _Call(f, 1, id)..progress = msg['progress198'] == 1;
+    lastStage = 'received';
+    retries = 0;
     c.ringUntil = _elapsed + remaining;
     c.wifiHandover = !viaRelay && msg['wifiRtc'] == 1 && _offerHandover(f);
     if (viaRelay) c.preferRelayUntil = _elapsed + 60000;
@@ -1027,6 +1101,7 @@ class Calls {
       'id': c.idB64,
     };
     c.key = importCallKey(raw);
+    _report(c);
     if (viaRelay && relayAlert != null) {
       c.relayRinging = true;
       relayAlert!(f, c.idB64, 'ringing', ringRemaining);
@@ -1052,6 +1127,16 @@ class Calls {
     if (k == 'offer') return _onOffer(f, msg, viaRelay);
     final c = _cur;
     if (c == null || c.peer != f || msg['id'] != c.idB64) return;
+    if (k == 'received198' || k == 'presented198') {
+      if (c.role != 0 || !_ringing || c.done || ringRemaining == 0 ||
+          c.presented || viaRelay != (state.call?['simplexCall'] == true)) return;
+      c.reported = true;
+      c.presented = k == 'presented198';
+      c.retryOffer?.cancel();
+      lastStage = c.presented ? 'presented' : 'received';
+      _set({'remoteReceived': true, 'remotePresented': c.presented});
+      return;
+    }
     if (k == 'accept' && c.role == 0 && _ringing) {
       if (ringRemaining == 0) {
         _finish(c, 'noanswer', 'end');

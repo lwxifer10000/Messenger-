@@ -1679,12 +1679,33 @@ class _SettingsViewState extends State<SettingsView> {
 
   bool _savingRelay = false;
   Widget _publicRelayCard(RipploState s, bool hasSmp) {
+    final callRelay = s.settings['callRelay198'] == true;
+    final callDetail = _tr(
+      'Opțional pe ambele telefoane. Pentru contacte verificate, EMQX și HiveMQ pot transmite semnalizarea criptată a apelurilor chiar dacă asocierea SimpleX lipsește. Releele văd IP-ul, orele, volumul și identificatorii canalelor. Fără mesaje sau flux audio/video prin această opțiune. Oprit în Maximum Privacy.',
+      'Optional on both phones. For verified contacts, EMQX and HiveMQ can carry encrypted call signaling even without a SimpleX pairing. Relays see IP, timing, volume and channel identifiers. This option carries no chat messages or audio/video streams. Off in Maximum Privacy.');
     final enabled = s.settings['publicRelays'] == true ||
         (!hasSmp && s.settings['publicRelays'] == null);
     final detail = _tr(
-      'EMQX și HiveMQ pot vedea IP-ul, orele, volumul și identificatorii canalelor. Ambele telefoane trebuie să fie online. MQTT este suspendat când SimpleX este activ.',
-      'EMQX and HiveMQ can see IP, times, traffic volume and channel identifiers. Both devices must be online. MQTT pauses while SimpleX is enabled.');
+      'EMQX și HiveMQ pot vedea IP-ul, orele, volumul și identificatorii canalelor. Ambele telefoane trebuie să fie online. MQTT pentru mesaje este suspendat când SimpleX este activ.',
+      'EMQX and HiveMQ can see IP, times, traffic volume and channel identifiers. Both devices must be online. Messaging over MQTT pauses while SimpleX is enabled.');
     return RCard(children: [
+      if (hasSmp) ...[
+        REntry(LucideIcons.phone, _tr('Rută de rezervă pentru apeluri', 'Backup call signaling'),
+            subtitle: RHint(callDetail)),
+        RBtn(text: callRelay ? _tr('Oprește ruta de rezervă', 'Disable backup signaling')
+            : _tr('Permite ruta de rezervă', 'Allow backup signaling'),
+          onTap: _savingRelay ? null : () async {
+            setState(() => _savingRelay = true);
+            try {
+              if (!callRelay && !await confirmPrivacy(context, 'security', details: [callDetail])) return;
+              if (mounted && identical(s, api.state)) await api.core.setCallRelay(!callRelay);
+            } catch (_) {
+              if (mounted) toast(t('saveFailed'));
+            } finally {
+              if (mounted) setState(() => _savingRelay = false);
+            }
+          }),
+      ],
       REntry(LucideIcons.wifi, 'MQTT · EMQX / HiveMQ', subtitle: RHint(detail)),
       RBtn(text: enabled ? _tr('Dezactivează MQTT', 'Disable MQTT') : _tr('Permite MQTT', 'Allow MQTT'),
         onTap: _savingRelay ? null : () async {

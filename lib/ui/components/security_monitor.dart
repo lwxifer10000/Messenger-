@@ -142,7 +142,7 @@ class _Monitor extends StatelessWidget {
     final selected = smp ? ids.where(core.mobile.selected).length : 0;
     final paired = smp ? ids.where(core.mobile.paired).length : 0;
     final invite = smp && !group && selected > 0 &&
-        core.rtc.connectionHint(id) == 'rtcInvite';
+        !core.callRelayReady(id) && core.rtc.connectionHint(id) == 'rtcInvite';
     final viaSmp = smp ? ids.where(core.mobile.available).length : 0;
     final viaMqtt = online && !incomplete
         ? ids.where(core.relayConnected).length
@@ -347,7 +347,7 @@ class _Monitor extends StatelessWidget {
             if (directCall > 0)
               row(
                 LucideIcons.phone,
-                t('directCallTitle'),
+                t('directAllowed198'),
                 count(directCall),
                 t('monitorDirectCall'),
                 info,
@@ -364,7 +364,7 @@ class _Monitor extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         if (online) ...[
-          if (smp && !group && selected > 0 && viaSmp == 0) ...[
+          if (smp && !group && selected > 0 && viaSmp == 0 && !core.callRelayReady(id)) ...[
             RHint(t(core.rtc.connectionHint(id))),
             if (invite)
               RBtn(
@@ -389,6 +389,7 @@ class _Monitor extends StatelessWidget {
             onTap: () async {
               try {
                 await copySensitive(
+                  'lastCallStage=${core.calls.lastStage} retries=${core.calls.retries} callRelay=${core.callRelayReady(id)}\n'
                   'SMP $viaSmp · selected $selected · paired $paired · Tor ${smp && core.mobile.torReady} · reads ${prefs.readReceipts} · sessions $known · SPQR ${flags.where((v) => v & 47 == 35).length} · PQXDH ${flags.where((v) => v & 16 != 0).length} · MQTT $viaMqtt · Wi-Fi $wifi · Bluetooth $bluetooth · LoRa $radio · ${t("peerWaiting")} $queued',
                 );
                 if (context.mounted) toast(t('diagCopied'));

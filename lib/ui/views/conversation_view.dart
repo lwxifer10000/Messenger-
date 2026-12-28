@@ -1326,24 +1326,9 @@ class ChatViewState extends State<ChatView> {
             _dialVideo = video;
             _dialAttempt = attempt;
           });
-          void Function()? recovery;
-          void tryRecovery() {
-            final next = access?.recover;
-            if (next != null && recovery == null) {
-              recovery = next;
-              next();
-            }
-          }
-          tryRecovery();
-          final limit = access.simplex == SimplexCallStatus.unpaired ? 100 : 40;
-          for (var i = 0; i < limit; i++) {
-            await Future<void>.delayed(const Duration(milliseconds: 150));
-            if (!current()) return;
-            access = core.callAccess(peer);
-            if (access == null || access.ready) break;
-            tryRecovery();
-          }
+          final ready = await core.awaitCallRoute(peer, access, current);
           if (!current()) return;
+          access = ready ? core.callAccess(peer) : null;
         }
         if (access?.ready != true) {
           toast(t(access?.simplex == SimplexCallStatus.disabled

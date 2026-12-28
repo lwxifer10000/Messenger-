@@ -1,4 +1,6 @@
 import 'support/audio_proxy.dart';
+import 'support/relay_fixture.dart';
+import 'package:ripplo/routing/mqtt_relay.dart';
 import 'package:ripplo/simplex/call_quic.dart';
 import 'dart:async';
 import 'dart:io';
@@ -248,6 +250,7 @@ void main() {
     RtcLink Function()? rtc,
     TorGateway? gateway,
     bool verified = false,
+    RelayDial? callDial,
   }) async {
     final mesh = verified ? _VerifiedAlertMesh() : _AlertMesh();
     final core = Core(
@@ -255,6 +258,8 @@ void main() {
       raw: raw ?? MemoryRawStore(),
       notifier: (_) {},
       timing: {...timing, 'callHold': 300, 'callRing': 8000},
+      relayDial: callDial,
+      legacyRouteAdapters: callDial == null,
       mobileFactory: client == null ? null : () async => client,
       rtcFactory: rtc,
       torGateway: gateway,
@@ -386,6 +391,72 @@ void main() {
     }
     expect(IrohSession.publicSocket('[2606:4700:4700::1111]:56000'), isTrue);
   });
+
+  for (final video in [false, true]) {
+    test('198 verified mobile call retries a lost invitation without SMP video=$video', () async {
+      final broker = RelayFixture();
+      await broker.start();
+      addTearDown(broker.close);
+      final left = _LoopRtc(), right = _LoopRtc();
+      left.other = right;
+      right.other = left;
+      Future<WebSocket> dial(String url) => broker.connect();
+      a = await make('Ada', voiceA, cameraA, verified: true, client: _NoSmpMailbox(),
+          rtc: () => left, callDial: dial);
+      b = await make('Ana', voiceB, cameraB, verified: true, client: _NoSmpMailbox(),
+          rtc: () => right, callDial: dial);
+      network(a, 'mobile', 1);
+      network(b, video ? 'wifi' : 'mobile', 1);
+      connect(a.mesh, b.mesh);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      for (final (u, other) in [(a, b), (b, a)]) {
+        u.mesh.offline = true;
+        u.mesh.neighbors.clear();
+        u.mesh.emit('neighbor', {'node': other.mesh.node, 'up': false});
+        await waitFor(() => u.core.neighborOf(other.id, null) == null, 2000);
+        await u.core.setVerified(other.id, 'manual');
+        await u.core.mobile.enable(await u.core.mobile.policy());
+        u.core.rtc.approveDirectCall = (peers) async => peers.single == other.id;
+        expect(u.core.callRelayReady(other.id), false);
+        expect(u.core.mobile.paired(other.id), false);
+        await u.core.setCallRelay(true);
+      }
+      await waitFor(() => a.core.callRelayReady(b.id) && b.core.callRelayReady(a.id), 7000);
+      expect(a.core.relayConnected(b.id), false);
+      expect(a.core.callAccess(b.id)?.ready, true);
+      broker.drop = true;
+      if (video) {
+        await a.core.startVideoCall(b.id);
+      } else {
+        await a.core.startCall(b.id);
+      }
+      await waitFor(() => a.core.calls.lastStage == 'submitted', 2000);
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      expect(b.state.call, isNull);
+      expect(a.state.call?['remotePresented'], isNot(true));
+      broker.drop = false;
+      broker.duplicate = true;
+      await waitFor(() => b.state.call?.status == 'ringing', 5000);
+      await waitFor(() => a.state.call?['remoteReceived'] == true, 2500);
+      expect(a.core.calls.retries, 1);
+      final id = b.state.call!.id!;
+      b.core.calls.presented(a.id, id, blocked: true);
+      expect(b.core.calls.lastStage, 'alertBlocked');
+      expect(a.state.call?['remotePresented'], isNot(true));
+      b.core.calls.presented(a.id, id);
+      await waitFor(() => a.state.call?['remotePresented'] == true, 2000);
+      expect((b.mesh as _AlertMesh).alerts.where((e) => e.$3 == 'ringing').length, 1);
+      await b.core.acceptCall();
+      await waitFor(() => a.state.call?.status == 'active' &&
+          b.state.call?.status == 'active', 9000);
+      expect(a.core.mobile.paired(b.id), false);
+      a.core.hangUp();
+      await waitFor(() => a.state.call == null && b.state.call == null, 4000);
+      await a.core.setCallRelay(false);
+      expect(a.core.callRelayReady(b.id), false);
+    });
+  }
 
   test('197 verified private route rings and connects video without SMP pairing', () async {
       TestWidgetsFlutterBinding.ensureInitialized();

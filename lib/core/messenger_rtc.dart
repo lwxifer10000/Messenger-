@@ -8,7 +8,7 @@ class _RtcSession {
   CallFeedback? feedback;
   bool connected = false, answered = false;
   bool resumable = false, moving = false, retrySetup = false;
-  bool posted = false, acceptedHere = false;
+  bool posted = false, acceptedHere = false, preferBus = false;
   bool incremental = false;
   bool capable = false, proposed = false, reserve = false, video = false;
   Object? profile, identity;
@@ -192,7 +192,7 @@ class SimplexCalls {
   bool available(String id) =>
       allowed(id) &&
       (!_core.state.settings.maximum || _core.mobile.torReady) &&
-      (_core.mobile.available(id) || _privateSignal(id));
+      (_core.mobile.available(id) || _privateSignal(id) || _core.callRelayReady(id));
   bool owns(String peer) => _session?.peer == peer;
   bool active(String peer) => owns(peer) && allowed(peer);
   bool get connected => _session?.connected == true;
@@ -412,14 +412,38 @@ class SimplexCalls {
     return ok;
   }
 
+  Future<bool> _postBus(String id, Map<String, Object?> frame,
+      bool Function()? needed) async {
+    final peer = _core.contactOf(id);
+    final epoch = _core._callEpoch;
+    bool valid() => epoch == _core._callEpoch && identical(_core.contactOf(id), peer) &&
+        _core.callRelayReady(id) && allowed(id) && (needed == null || needed());
+    if (peer == null || !valid()) return false;
+    final packet = await _core.buildPacket(peer, frame, true);
+    if (!valid()) return false;
+    final bytes = decodePacket(packet).payload;
+    final links = [for (final bus in _core._callBuses)
+        if (bus.peers[id] case final RelayPeer link) link];
+    if (links.isEmpty) return false;
+    for (var i = 0; i < links.length && valid(); i++) {
+      final link = links[(i + _core.calls.retries) % links.length];
+      if (link.connected && await link.send(bytes)) return true;
+    }
+    return false;
+  }
+
   Future<bool> _post(
     String peer,
     Map<String, Object?> msg, {
     bool Function()? needed,
   }) async {
     if (!available(peer)) return false;
-    final frame = {...msg, 't': 'rtcCall', 'v': 1, 'ts': now()};
+    final frame = {...msg, 't': 'rtcCall', 'v': 1, 'ts': msg['ts'] ?? now()};
+    final useBus = _core.callRelayReady(peer) &&
+        (!_core.mobile.available(peer) || _session?.preferBus == true ||
+            (msg['k'] == 'offer' && _core.calls.retries == 1));
     try {
+      if (useBus && await _postBus(peer, frame, needed)) return true;
       if (!_core.mobile.available(peer)) {
         return await _postPrivate(peer, frame, needed);
       }
@@ -432,7 +456,12 @@ class SimplexCalls {
       );
       // A revoked route or a cancelled session can short-circuit _post
       // while Signal is sealing. Only count an actual native enqueue.
-      return submitted;
+      if (submitted) return true;
+    } catch (_) {
+      // Only a separately authorized transport may carry a failed control frame.
+    }
+    try {
+      return !useBus && await _postBus(peer, frame, needed);
     } catch (_) {
       return false;
     }
@@ -864,8 +893,8 @@ class SimplexCalls {
 
   Future<bool> _signal(String peer, Map<String, Object?> msg) async {
     final id = msg['id'] as String;
-    if (msg['k'] == 'offer') {
-      if (_session != null || !available(peer)) return false;
+    if (msg['k'] == 'offer' && _session == null) {
+      if (!available(peer)) return false;
       if (!await _approve([peer]) ||
           _session != null ||
           !available(peer) ||
@@ -882,6 +911,9 @@ class SimplexCalls {
     final s = _session;
     if (s == null || s.peer != peer || s.id != id) return false;
     if (msg['k'] == 'offer') {
+      if (!s.caller || _core.state.call?.status != 'ringing' ||
+          s.profile != _core.state.settings.profile ||
+          s.identity != _core.contactOf(peer)?.ik) return false;
       final sent = await _post(peer, {
         ...msg,
         if (s.capable) 'reserve192': 1,
@@ -889,7 +921,9 @@ class SimplexCalls {
         'resume': 1,
         'iceRetry': 1,
         'incremental': 1,
-      }, needed: () => identical(s, _session) && active(peer));
+      }, needed: () => identical(s, _session) && active(peer) &&
+          _core.state.call?.status == 'ringing' &&
+          _core.state.call?['remoteReceived'] != true);
       if (!sent) _diagnose(s, 'signal');
       return sent;
     }
@@ -911,13 +945,15 @@ class SimplexCalls {
   }
 
   // Called exclusively after Signal decryption and contact identity checks.
-  Future<void> _receive(String peer, Map<String, dynamic> msg) async {
+  Future<void> _receive(String peer, Map<String, dynamic> msg,
+      {bool fromBus = false}) async {
     final id = msg['id'], stamp = msg['ts'], kind = msg['k'];
     // Signal has already authenticated and consumed this frame. Losing the
     // socket while opening it must not discard an end/decline or strand
     // an accepted call. Keep consent and the paired identity mandatory.
     if (!allowed(peer) ||
-        (!_core.mobile.paired(peer) && !_privateSignal(peer)) ||
+        (fromBus ? !_core.callRelayReady(peer) :
+            (!_core.mobile.paired(peer) && !_privateSignal(peer))) ||
         msg['v'] != 1 ||
         id is! String ||
         id.length > 24 ||
@@ -940,6 +976,7 @@ class SimplexCalls {
     if (id.length > 16 ||
         !const {
           'offer',
+          'received198', 'presented198',
           'accept',
           'answer',
           'iceFinal',
@@ -991,12 +1028,18 @@ class SimplexCalls {
       if (_ended.containsKey('$peer/$id')) return;
       if (s != null ||
           (_core.state.call != null && _core.state.call?.status != 'ended')) {
+        if (s != null && !s.caller && s.peer == peer && s.id == id) {
+          if (fromBus) s.preferBus = true;
+          _core.calls.repeatProgress(peer, id);
+          return;
+        }
         if (s?.peer != peer || s?.id != id) {
           fire(_post(peer, {'k': 'decline', 'id': id, 'r': 'busy'}));
         }
         return;
       }
       _session = _RtcSession(peer, id, false)
+        ..preferBus = fromBus
         ..capable = msg['reserve192'] == 1
         ..enhanced = msg['enhanced193'] == 1
         ..video = msg['wantVideo'] == 1
@@ -1012,6 +1055,7 @@ class SimplexCalls {
       return;
     }
     if (s == null || s.peer != peer || s.id != id) return;
+    if (fromBus) s.preferBus = true;
     if (kind == 'video193' || kind == 'direct193' || kind == 'reply193') {
       _enhancedSignal(s, msg);
       return;

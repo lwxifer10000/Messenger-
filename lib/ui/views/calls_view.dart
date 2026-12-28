@@ -1,3 +1,4 @@
+import 'dart:ui' show AppLifecycleState;
 import '../components/rtc_settings.dart';
 import '../components/group_call.dart';
 
@@ -192,10 +193,29 @@ class _CallsViewState extends State<CallsView> {
         if (picking) reset();
         if (core.chatOf(peer)?.type == 'group') {
           await pickParticipants(context, core, peer, video);
-        } else if (video) {
-          await core.startVideoCall(peer);
         } else {
-          await core.startCall(peer);
+          final access = core.callAccess(peer);
+          if (access != null && !access.ready) {
+            if (access.simplex == SimplexCallStatus.disabled ||
+                access.simplex == SimplexCallStatus.unsupported) {
+              toast(t('rtcOff'));
+              return;
+            }
+            toast(t('callConnecting'));
+            bool current() => valid() && !widget.state.lockedCall &&
+                WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+            final ready = await core.awaitCallRoute(peer, access, current);
+            if (!current()) return;
+            if (!ready) {
+              toast(t('call_unreachable'));
+              return;
+            }
+          }
+          if (video) {
+            await core.startVideoCall(peer);
+          } else {
+            await core.startCall(peer);
+          }
         }
       }
     } catch (e) {

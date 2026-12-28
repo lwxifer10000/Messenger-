@@ -1166,6 +1166,20 @@ class MeshBridge
   @override
   bool get supportsRelayAlerts => Platform.isAndroid;
 
+  Future<String> presentInternetCall(
+    String peer, String id, String? title, int remaining,
+  ) async {
+    try {
+      final result = await _call('relayCallAlert', {
+        'peer': peer, 'id': id, 'phase': 'ringing',
+        'remaining': '$remaining', 'title': ?title,
+      });
+      return _map(result)['presentation'] as String;
+    } catch (_) {
+      return 'unknown';
+    }
+  }
+
   @override
   Future<void> relayCallAlert(
     String peer,

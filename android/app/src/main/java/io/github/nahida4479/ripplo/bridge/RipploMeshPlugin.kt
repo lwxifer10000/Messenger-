@@ -605,7 +605,12 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             relayTimeout = Runnable {
                 if (relayOffer === offer) clearRelayOffer(missed = true)
             }.also { alertHandler.postDelayed(it, remaining) }
-            if (!foreground) Opener.present(context, offer)
+            val presentation = when {
+                foreground -> "foreground" // Flutter acknowledges after a rendered frame.
+                Opener.present(context, offer) -> "posted"
+                else -> "blocked"
+            }
+            return call.resolve(JSONObject().put("presentation", presentation))
         } else if (old?.peer == peer && old.id == id) {
             clearRelayOffer(missed = phase == "missed")
         }

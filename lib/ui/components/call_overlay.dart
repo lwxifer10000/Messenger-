@@ -241,7 +241,10 @@ class _CallOverlayState extends State<CallOverlay> {
         if (call?['startCamera'] == true) call!['startCamera'] = false;
         _video?.stop();
       },
-      onResume: () => _video?.restoreView(),
+      onResume: () {
+        _video?.restoreView();
+        if (_state.call?.dir == 'in') setState(() {});
+      },
     );
     _pip.setMethodCallHandler((action) async {
       if (!mounted) return;
@@ -349,6 +352,18 @@ class _CallOverlayState extends State<CallOverlay> {
   }
 
   String _status(CallInfo c) {
+    if (c.dir == 'out' && c['progress198'] == true) {
+      if (c.status == 'ringing') {
+        if (c['remotePresented'] == true) return t('remoteRinging198');
+        if (c['remoteReceived'] == true) return t('remoteReceived198');
+        return t('dialing198');
+      }
+      if (c.status == 'ended' && c.reason == 'unreachable' &&
+          c['remotePresented'] != true && c['rtcFailure'] == null &&
+          c.startedAt == 0) {
+        return t(c['remoteReceived'] == true ? 'noAlert198' : 'noReceipt198');
+      }
+    }
     if (c.status == 'ended' &&
         c['simplexCall'] == true &&
         (c.reason == 'unreachable' || c.reason == 'lost')) {
@@ -382,6 +397,14 @@ class _CallOverlayState extends State<CallOverlay> {
       _keepAwake(c != null && c.status != 'ended');
       final incoming = c != null && c.status == 'ringing' && c.dir == 'in';
       _ring(incoming);
+      if (incoming && c.id != null && identical(_state, api.state)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && identical(_state, api.state) &&
+              WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+            api.core.calls.presented(c.peer, c.id!);
+          }
+        });
+      }
       if (_pipId != null) return _compact(c);
       if (_pipSupported) {
         final eligible =
