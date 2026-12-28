@@ -41,6 +41,12 @@ class SxException implements Exception {
 /// message text or profile fields into the SimpleX CLI grammar.
 class SimplexChat {
   SimplexChat(this._transport, {this.filesFolder});
+  // Preset operators apply one allowance across all queues of the same
+  // recipient. The production SDK may contact a public server even when
+  // our own receive queue is private. Do not infer this from local hosts.
+  static const presetPendingLimit = 128;
+  int? get pendingLimit => presetPendingLimit;
+
   final String? filesFolder;
   bool filesReady = false;
   final SimplexTransport _transport;

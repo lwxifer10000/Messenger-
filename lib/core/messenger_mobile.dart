@@ -3739,6 +3739,8 @@ class MobileFallback {
   final _submitting = <String, Set<String>>{};
 
   bool _roomFor(String peer, String mid) {
+    final limit = _client?.pendingLimit;
+    if (limit == null) return true;
     if (_core.state.outbox[mid] case final existing?) {
       if (_value(existing, 'smpItems', peer) != null) return true;
     }
@@ -3748,10 +3750,10 @@ class MobileFallback {
           _value(m, 'smpItems', peer) != null &&
           (m.undelivered?.contains(peer) ?? false)) {
         ids.add(m.id);
-        if (ids.length >= 128) return false;
+        if (ids.length >= limit) return false;
       }
     }
-    return ids.length < 128;
+    return ids.length < limit;
   }
 
   Future<void> _post(

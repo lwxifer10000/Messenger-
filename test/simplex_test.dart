@@ -62,6 +62,10 @@ class _Unavailable extends Mailbox {
 }
 
 class Mailbox implements SimplexChat {
+  // A local, in-memory queue has no public operator. Keep high-volume
+  // receiver journal tests independent of the public SMP sender limit.
+  @override
+  int? pendingLimit;
   late Mailbox other;
   @override
   Stream<void>? activity;
@@ -1111,7 +1115,9 @@ void main() {
   });
 
   test('128 pending SMP messages hold the next message locally', () async {
-    final x = Mailbox(), y = Mailbox();
+    expect(client.pendingLimit, 128);
+    final x = Mailbox()..pendingLimit = client.pendingLimit;
+    final y = Mailbox();
     x.other = y;
     y.other = x;
     final (a, b) = await pair(x, y);
