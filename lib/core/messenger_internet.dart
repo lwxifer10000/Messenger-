@@ -19,7 +19,7 @@ extension _Internet on _Base {
         row['text'] is String;
   }
 
-  bool _onlineInputAllowed(int? lane) => lane != null && mobile.torReady;
+  bool _onlineInputAllowed(int? lane) => lane != null && mobile.enabled && mobile._verifiedSmpRoute;
 
   Future<bool> _relayInput(
     String id,
@@ -35,7 +35,10 @@ extension _Internet on _Base {
     PrivateRoute? privateRoute,
     void Function(String, String?)? privateSaved,
   }) async {
-    if (!_onlineInputAllowed(lane)) return false;
+    if (!_onlineInputAllowed(lane)) {
+      if (lane != null) onBlocked?.call();
+      return false;
+    }
     bool accepted = false;
     bool backpressure = false;
     final session = _delivery;

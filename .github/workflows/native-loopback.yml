@@ -46,7 +46,7 @@ jobs:
           mkdir -p build/check
           sed 's@package:iroh_flutter/iroh_flutter.dart@package:iroh_quic/iroh_quic.dart@' lib/simplex/call_quic.dart >build/check/link.dart
           cp tool/iroh/session.dart.in build/check/session.dart
-          sudo unshare -n bash -ec 'ip link set lo up; ip link add test0 type dummy; ip addr add 11.12.13.14/24 dev test0; ip link set test0 up; exec runuser -u "$1" -- env PATH="$2" HOME="$3" FLUTTER_ROOT="$4" CI=true timeout 50 dart run build/check/session.dart' _ "$(id -un)" "$PATH" "$HOME" "$FLUTTER_ROOT"
+          sudo unshare -n bash -ec 'ip link set lo up; ip link add test0 type dummy; ip addr add 11.12.13.14/24 dev test0; ip link set test0 up; exec runuser -u "$1" -- env PATH="$2" HOME="$3" FLUTTER_ROOT="$4" CI=true timeout 50 dart build/check/session.dart' _ "$(id -un)" "$PATH" "$HOME" "$FLUTTER_ROOT"
       - name: Offline Tor ADD_ONION and DEL_ONION
         if: always()
         run: |

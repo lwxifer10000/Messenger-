@@ -1223,14 +1223,18 @@ class MobileFallback {
       _nextTorCheck > 0 &&
       _retryClock.elapsedMilliseconds < _nextTorCheck + 6000;
 
-  bool get torReady => torProxyReady(
+  bool get torReady => _syncFailures == 0 && _verifiedSmpRoute;
+
+  // A prior snapshot timeout is not a failure of a freshly checked
+  // circuit. Inbound scans must not discard the first page after recovery.
+  bool get _verifiedSmpRoute => _verifiedTorEpoch == _epoch && torProxyReady(
     permitted: _tor && _maintain && !offline,
     running: enabled ? _client?.running == true : _privateAllowed && briarTor,
     port: _torPort == _verifiedGatewayPort ? _torPort : null,
     networkReported: _reported == _epoch,
     nowMs: _retryClock.elapsedMilliseconds,
     nextCheckMs: _nextTorCheck,
-    syncFailures: _syncFailures,
+    syncFailures: 0,
   );
   String _webTunnel = '';
   String get webTunnel => _webTunnel;

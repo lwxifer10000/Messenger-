@@ -811,7 +811,8 @@ void main() {
       expect(y.preparations, baseline + 1);
       expect(y.networks.length, n);
       gate.complete();
-      await waitFor(() => m.status == 'delivered', 8000);
+      // Tor recovery includes the jittered proxy retry and route rebind.
+      await waitFor(() => m.status == 'delivered', 18000);
       expect(await b.core.db.hasMsg('${a.id}.${m.id}'), true);
     },
   );
@@ -1051,7 +1052,8 @@ void main() {
     final m = await a.core.sendText(b.id, 'late snapshot');
     await waitFor(() => y.frames.isNotEmpty);
     events.add(null);
-    await waitFor(() => m.status == 'delivered', 3000);
+    // Tor backoff alone is 3 to 3.75 seconds after a snapshot timeout.
+    await waitFor(() => m.status == 'delivered', 9000);
     stall.complete();
     await pause(300);
     expect(alerts.where((e) => e.body == m.text), hasLength(1));

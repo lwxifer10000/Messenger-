@@ -10,7 +10,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter/services.dart' show MethodCall, MethodChannel, StandardMethodCodec;
+import 'package:flutter/services.dart' show MethodCall, MethodChannel;
 import 'package:ripplo/core/app_state.dart' show Msg, SecurityProfile;
 import 'package:ripplo/simplex/tor.dart' show TorGateway;
 import 'automatic_routes_test.dart' show torCallHarness;
@@ -29,7 +29,7 @@ import 'support/fixtures.dart' show fixturePng;
 
 import 'package:ripplo/simplex/rtc.dart';
 import 'package:ripplo/simplex/chat.dart';
-import 'simplex_test.dart' show MailboxGateway, Mailbox, MailboxGateway, LocalEngine;
+import 'simplex_test.dart' show MailboxGateway, Mailbox, LocalEngine;
 import 'support/retired/native_simplex.dart';
 import 'package:ripplo/util/byte_encoding.dart' show random, hex;
 
@@ -433,7 +433,7 @@ void main() {
     });
   }
 
-  test('197 verified private route rings and connects video without SMP pairing', () async {
+  test('verified private route cannot signal video without SMP pairing', () async {
       TestWidgetsFlutterBinding.ensureInitialized();
       const channel = MethodChannel('messenger/nativeRoutes');
       final binary =
@@ -487,20 +487,15 @@ void main() {
         await u.core.setVerified(other.id, 'manual');
         await u.core.mobile.enable(await u.core.mobile.policy());
         u.core.rtc.approveDirectCall = (peers) async => peers.single == other.id;
-        await u.core.mobile.connectNostr(other.id, (u == a ? 'a' : 'b') * 64,
-            'wss://relay.invalid', (u == a ? 'b' : 'a') * 64, false, () => true);
+        await expectLater(u.core.mobile.connectNostr(other.id, (u == a ? 'a' : 'b') * 64,
+            'wss://relay.invalid', (u == a ? 'b' : 'a') * 64, false, () => true), throwsStateError);
         expect(u.core.mobile.paired(other.id), false);
-        expect(u.core.callAccess(other.id)?.privateReady, true);
+        expect(u.core.callAccess(other.id)?.privateReady, isNot(true));
       }
-      await b.core.mobile.prepareCallRoute(a.id);
-      await a.core.startVideoCall(b.id);
-      await waitFor(() => b.state.call?.status == 'ringing', 6500);
-      expect(b.state.call!.dir, 'in');
-      await b.core.acceptCall();
-      await waitFor(() => a.state.call?.status == 'active' &&
-          b.state.call?.status == 'active', 10000);
-      expect(a.core.mobile.paired(b.id), false);
-      a.core.hangUp();
+      expect(opened, isEmpty);
+      expect(a.core.rtc.available(b.id), false);
+      expect(b.state.call, isNull);
+      expect(left.started || right.started, false);
   });
 
   test('194 existing contacts pair without LAN, recover audio and confirm a visible message', () async {
@@ -1260,7 +1255,7 @@ void main() {
     for (final video in [false, true]) {
       for (final incoming in [true, false]) {
         test(
-          'Internet photo persists in encrypted chat history incoming=$incoming video=$video',
+          'RTC cannot bypass XFTP for media incoming=$incoming video=$video',
           () async {
             TestWidgetsFlutterBinding.ensureInitialized();
             final bridge = TestDefaultBinaryMessengerBinding
@@ -1281,11 +1276,7 @@ void main() {
                 : fixturePng(64, 48);
             final tag = video ? '${"a" * 32}:1' : null;
             final name = video ? 'Messenger.mp4' : 'view.png';
-            final dir = await Directory.systemTemp.createTemp('photo-view');
-            addTearDown(() => dir.delete(recursive: true));
-            final path = (await File(
-              '${dir.path}/test.png',
-            ).writeAsBytes(bytes)).path;
+            // No direct transfer should be staged.
             final docs = a.core.documents;
             if (incoming) {
               docs.receiveInternet(b.id, {
@@ -1312,122 +1303,26 @@ void main() {
                   photo: !video,
                   album: tag,
                 ),
-                true,
+                false,
               );
             }
-            final f = docs.current!;
-            final transfer = docs.start(f);
-            await waitFor(() => commands.isNotEmpty);
-            expect(
-              commands.single.method,
-              incoming ? 'receivePhoto' : 'sendStream',
-            );
-            expect(commands.single.arguments['photo'], true);
-            Future<bool> commit(Object token) async {
-              const codec = StandardMethodCodec();
-              final result = Completer<bool>();
-              await bridge.handlePlatformMessage(
-                documentChannel.name,
-                codec.encodeMethodCall(
-                  MethodCall('photoReady', {
-                    'file': token,
-                    'path': path,
-                    'mime': video ? 'video/mp4' : 'image/png',
-                  }),
-                ),
-                (reply) =>
-                    result.complete(codec.decodeEnvelope(reply!) as bool),
-              );
-              return result.future;
-            }
-
-            expect(await commit('stale'), false);
-            expect(await commit(commands.single.arguments['file']), true);
-            expect(await commit(commands.single.arguments['file']), false);
-            done.complete(true);
-            await transfer;
-            expect(f.inHistory, true);
-            final row = a.state
-                .msgs(b.id)!
-                .singleWhere((m) => m.att?.kind == (video ? 'video' : 'image'));
-            expect(row['album'], tag);
-            expect(row['askRead'], true);
-            if (incoming) {
-              expect(a.core.chatOf(b.id)!['unseenIds'], contains(f.id));
-              a.core.markRead(b.id, visibleIds: {row.id});
-              expect(a.core.chatOf(b.id)!['pendingReads'], contains(f.id));
-            }
-            expect(row.status, incoming ? 'received' : 'delivered');
-            expect(row.att!.bytes, bytes);
-            final saved = await a.core.db.get('messages', row.id) as Map;
-            expect(saved['att']['bytes'], isNull);
-            expect(await a.core.db.getBin('blobs', row.att!.attId!), bytes);
-            expect(a.state.outbox.containsKey(row.id), false);
+            expect(docs.current, isNull);
+            expect(commands, isEmpty);
+            expect(left.started || right.started, false);
           },
         );
       }
     }
-    test('file negotiation after save consent over SimpleX', () async {
-      TestWidgetsFlutterBinding.ensureInitialized();
-      final bridge =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      final commands = <MethodCall>[];
-      final sent = Completer<bool>(), saved = Completer<bool>();
-      bridge.setMockMethodCallHandler(documentChannel, (command) async {
-        commands.add(command);
-        if (command.method == 'sendStream') return sent.future;
-        if (command.method == 'saveStream') return saved.future;
-        return null;
-      });
-      addTearDown(() => bridge.setMockMethodCallHandler(documentChannel, null));
-      Future<void> readyFile(String token) async {
-        const codec = StandardMethodCodec();
-        await bridge.handlePlatformMessage(
-          documentChannel.name,
-          codec.encodeMethodCall(MethodCall('streamReady', token)),
-          (_) {},
-        );
-      }
 
-      for (final u in [a, b]) {
-        await u.core.saveSettings({'readReceipts': true});
+    test('online documents cannot negotiate a direct file channel', () async {
+      final sender = a.core.documents;
+      expect(sender.preferInternet(b.id), isFalse);
+      for (final size in [2000000001, 1048699]) {
+        expect(sender.stage(b.id, 'document.pdf', size, 'token'), isFalse);
       }
-      final sender = a.core.documents, receiver = b.core.documents;
-      expect(sender.preferInternet(b.id), isTrue);
-      expect(sender.stage(b.id, 'document.pdf', 2000000001, 'token'), isFalse);
-      expect(sender.stage(b.id, 'document.pdf', 1048699, 'token'), isTrue);
-      final send = sender.start(sender.current!);
-      await waitFor(() => commands.isNotEmpty);
-      final src = commands.single;
-      expect(src.method, 'sendStream');
-      await readyFile(src.arguments['file']);
-      await waitFor(() => receiver.current != null, 15000);
-      expect(receiver.current!.name, 'document.pdf');
-      expect(receiver.current!.internet, isTrue);
-      expect(left.started || right.started, isFalse);
-      final save = receiver.start(receiver.current!);
-      await waitFor(() => commands.length == 2);
-      final dst = commands.last;
-      expect(dst.method, 'saveStream');
-      expect(src.arguments['repair'], true);
-      expect(dst.arguments['repair'], true);
-      expect(dst.arguments['key'], src.arguments['key']);
-      expect(dst.arguments['token'], isNull);
-      await readyFile(src.arguments['file']);
-      expect(left.started || right.started, isFalse);
-      await readyFile(dst.arguments['file']);
-      await waitFor(() => left.opened && right.opened, 24000);
-      expect(a.state.call, isNull);
-      expect(b.state.call, isNull);
-      sent.complete(true);
-      saved.complete(true);
-      await Future.wait([send, save]);
-      expect(sender.current!.outcome, 'status_delivered');
-      expect(receiver.current!.outcome, 'documentSaved');
-      expect(sender.current!.readByPeer, false);
-      expect(receiver.current!.askRead, true);
-      receiver.visible(receiver.current!);
-      await waitFor(() => sender.current!.readByPeer, 5000);
+      expect(sender.current, isNull);
+      expect(b.core.documents.current, isNull);
+      expect(left.started || right.started, false);
     });
 
     if (const bool.fromEnvironment('TEST_DIRECT_RTC')) {
@@ -1562,10 +1457,7 @@ void main() {
         expect(stored, {'v': 1, 'mode': 'off'});
         expect(a.core.callAccess(b.id)?.simplex, SimplexCallStatus.disabled);
         expect(a.core.callAccess(b.id)?.ready, false);
-        await a.core.rtc.configure(
-          b.id,
-          RtcOptions.turn('turns:relay.example.org:443', 'user', 'test'),
-        );
+        await a.core.rtc.enableDirect(b.id);
         a.mesh.emit('networkRoute', {
           'kind': 'mobile',
           'generation': 3,
@@ -1602,32 +1494,11 @@ void main() {
       );
     }
 
-    Future<void> localStart({
-      bool outgoing = true,
-      bool incoming = true,
-      bool turn = false,
-    }) async {
-      for (final (u, other, enabled) in [(a, b, outgoing), (b, a, incoming)]) {
+    Future<void> localStart() async {
+      for (final (u, other) in [(a, b), (b, a)]) {
         network(u, 'wifi', 3);
         u.mesh.offline = false;
-        // The direct call uses the original setup, without touching the switch.
-        if (turn || !enabled) {
-          await u.core.rtc.configure(
-            other.id,
-            turn
-                ? RtcOptions.turn('turn.example:5349', 'user', 'test')
-                : RtcOptions.turn(
-                    'turns:relay.example.org:443',
-                    'user',
-                    'test',
-                    wifiHandover: false,
-                  ),
-          );
-        }
-        final row = await u.core.db.get('kv', 'rtcCalls/${u.id}/${other.id}');
-        expect((row as Map)['wifiHandover'], enabled);
-        expect(row['mode'], 'turn');
-        expect(u.core.rtc.options(other.id)?.wifiHandover, enabled);
+        expect(u.core.rtc.options(other.id)?.wifiHandover, false);
       }
       connect(a.mesh, b.mesh);
       await waitFor(
@@ -1748,68 +1619,20 @@ void main() {
       },
     );
 
-    test('local Wi-Fi moves to SimpleX without ringing again', () async {
-      await localStart();
-      final id = a.state.call!.id;
-      final since = a.state.call!.startedAt;
-      expect(a.state.call!['wifiHandover'], true);
-      a.core.calls.video!.toggle();
-      await waitFor(() => cameraA.starts == 1);
-      network(a, 'mobile', 4);
-      loseWifi(a, b);
-      loseWifi(b, a);
-      await waitFor(
-        () =>
-            left.started &&
-            right.started &&
-            a.core.rtc.connected &&
-            b.core.rtc.connected,
-        20000,
-      );
-      await speak(62);
-      b.core.calls.video!.toggle();
-      await waitFor(
-        () =>
-            a.core.calls.video!.remote.value != null &&
-            b.core.calls.video!.remote.value != null &&
-            left.sent.any((p) => p.first == 4) &&
-            right.sent.any((p) => p.first == 4),
-        5000,
-      );
-      expect(a.state.call!.id, id);
-      expect(b.state.call!.id, id);
-      expect(a.state.call!.startedAt, since);
-      expect(a.state.call!['simplexCall'], true);
-      expect(a.state.call!['internetPath'], 'mobile');
-      expect(b.state.call!['repairRtc'], false);
-      expect(cameraA.starts, 1);
-      expect(alerts(), 0);
-      a.core.hangUp();
-      await waitFor(() => b.state.call?.status == 'ended');
-    });
-
-    test('local Wi-Fi stale on both phones after a mobile switch', () async {
-      await localStart();
-      a.mesh.neighbors.clear();
-      b.mesh.neighbors.clear();
-      network(a, 'mobile', 4);
-      await waitFor(() => a.core.rtc.connected && b.core.rtc.connected, 15000);
-      await speak(34);
-      expect(alerts(), 0);
-    });
-
-    test('stale LAN neighbors on both sides allow recovery on Wi-Fi', () async {
-      await localStart();
-      final id = a.state.call!.id;
-      a.mesh.neighbors.clear();
-      b.mesh.neighbors.clear();
-      network(a, 'wifi', 4);
-      await waitFor(() => a.core.rtc.connected && b.core.rtc.connected, 15000);
-      await speak(34);
-      expect(a.state.call!.id, id);
-      expect(b.state.call!.id, id);
-      expect(alerts(), 0);
-    });
+    for (final kind in ['mobile', 'wifi']) {
+      test('local Wi-Fi loss on $kind cannot authorize IP disclosure', () async {
+        await localStart();
+        expect(a.core.calls.wifiRole(b.id, a.state.call!.id!), isNull);
+        expect(b.core.calls.wifiRole(a.id, b.state.call!.id!), isNull);
+        for (final (u, v) in [(a,b),(b,a)]) {
+          loseWifi(u, v);
+          network(u, kind, 4);
+        }
+        await Future<void>.delayed(const Duration(seconds: 4));
+        expect(left.started || right.started, false);
+        expect(a.core.rtc.connected || b.core.rtc.connected, false);
+      });
+    }
 
     test('local Wi-Fi brief interruption keeps the local call', () async {
       await localStart();
@@ -1830,82 +1653,13 @@ void main() {
       expect(left.started || right.started, false);
     });
 
-    test('local Wi-Fi hangup before negotiation ends both calls', () async {
+    test('local hangup after Wi-Fi loss never opens ICE', () async {
       await localStart();
       loseWifi(a, b);
       loseWifi(b, a);
       a.core.hangUp();
-      await waitFor(() => b.state.call?.status == 'ended', 3000);
+      await waitFor(() => a.state.call?.status == 'ended', 3000);
       expect(left.started || right.started, false);
-    });
-
-    test('local Wi-Fi requires both consents before the invitation', () async {
-      await localStart(incoming: false);
-      await b.core.rtc.configure(
-        a.id,
-        RtcOptions.turn(
-          'turns:relay.example.org:443',
-          'user',
-          'test',
-          wifiHandover: true,
-        ),
-      );
-      expect(a.core.calls.wifiRole(b.id, a.state.call!.id!), isNull);
-      expect(b.core.calls.wifiRole(a.id, b.state.call!.id!), isNull);
-      network(a, 'mobile', 4);
-      loseWifi(a, b);
-      loseWifi(b, a);
-      await Future<void>.delayed(const Duration(seconds: 3));
-      expect(left.started || right.started, false);
-    });
-
-    test('local Wi-Fi respects caller opt-out', () async {
-      await localStart(outgoing: false);
-      expect(b.core.calls.wifiRole(a.id, b.state.call!.id!), isNull);
-      expect(a.core.calls.wifiRole(b.id, a.state.call!.id!), isNull);
-    });
-
-    test(
-      'local Wi-Fi caller recovers after offline gap using TURN only',
-      () async {
-        await localStart(turn: true);
-        a.core.setMuted(true);
-        network(a, 'none', 4);
-        loseWifi(a, b);
-        b.mesh.neighbors.clear(); // The recipient still sees a stale LAN route.
-        await Future<void>.delayed(const Duration(seconds: 3));
-        expect(left.started || right.started, false);
-        network(a, 'mobile', 5);
-        await waitFor(
-          () => a.core.rtc.connected && b.core.rtc.connected,
-          20000,
-        );
-        expect(left.options?.relayOnly, true);
-        expect(right.options?.relayOnly, true);
-        expect(a.state.call!.muted, true);
-        a.core.setMuted(false);
-        await speak(70);
-      },
-    );
-
-    test('local Wi-Fi revocation prevents a new link', () async {
-      await localStart();
-      await a.core.rtc.configure(
-        b.id,
-        RtcOptions.turn(
-          'turns:relay.example.org:443',
-          'user',
-          'test',
-          wifiHandover: false,
-        ),
-      );
-      expect(a.core.calls.wifiRole(b.id, a.state.call!.id!), isNull);
-      await speak(84);
-      loseWifi(b, a);
-      loseWifi(a, b);
-      await Future<void>.delayed(const Duration(seconds: 3));
-      expect(left.started, false);
-      expect(a.core.rtc.connected, false);
     });
 
     test(
@@ -2028,11 +1782,9 @@ void main() {
     );
 
     test(
-      'both links can fail together without changing TURN or mute',
+      'both links can fail together without changing direct consent or mute',
       () async {
-        final cfg = RtcOptions.turn('turn.example:5349', 'user', 'test');
-        await a.core.rtc.configure(b.id, cfg);
-        await b.core.rtc.configure(a.id, cfg);
+        const cfg = RtcOptions.direct();
         await call();
         await speak(10);
         final id = a.state.call!.id;
