@@ -153,8 +153,8 @@ void main() {
           session.stop();
           await tester.pumpAndSettle();
           expect(gps, 0);
-          expect(find.byKey(const ValueKey('live-atlas-location')), findsOneWidget);
-          await tester.tap(find.byKey(const ValueKey('live-atlas-location')));
+          expect(find.text(t('mapMe')), findsOneWidget);
+          await tester.tap(find.text(t('mapMe')));
           await tester.pumpAndSettle();
           expect(gps, 1);
           expect(ChatLiveSession.of(s), isNull);

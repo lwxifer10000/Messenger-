@@ -1,6 +1,5 @@
 import 'package:ripplo/core/direct_call.dart';
 
-import 'package:ripplo/translations.dart';
 
 import 'dart:async';
 

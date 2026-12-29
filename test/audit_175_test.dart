@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'dart:convert';
 
-import 'package:ripplo/translations.dart';
 import 'package:ripplo/services/atlas_tiles.dart';
 
 import 'dart:async';
