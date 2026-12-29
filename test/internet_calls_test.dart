@@ -737,7 +737,7 @@ void main() {
           throwsStateError,
         );
       }
-      final proxy = AudioProxy();
+      final proxy = AudioProxy(allowReset: mode == 'onionAckLoss');
       await proxy.start();
       addTearDown(proxy.close);
       a.core.rtc.audioControl = b.core.rtc.audioControl = proxy;
