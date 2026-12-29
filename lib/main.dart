@@ -73,6 +73,7 @@ Future<void> _launch({required bool service}) async {
         !state.lockedCall &&
         state.call == null &&
         !ui.hasSheet,
+    senderOnly: () => state.settings['senderOnlyAlerts'] == true,
     hidePreview: () =>
         state.settings.privateAlerts ||
         state.settings.appLock ||
