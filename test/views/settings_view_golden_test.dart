@@ -152,7 +152,9 @@ void main() {
         ('artUltra', BackdropArt.orbit),
       ]) {
         for (final key in [category, art.label]) {
-          final label = find.text(key == category ? '${t(key)} · 20' : t(key));
+          expect(find.text('${t(category)} · 20'), findsNothing);
+          final label = find.text(t(key));
+          expect(label, findsOneWidget);
           await tester.ensureVisible(label);
           await tester.pumpAndSettle();
           await tester.tap(label);
