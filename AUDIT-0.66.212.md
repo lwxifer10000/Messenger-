@@ -17,8 +17,8 @@ Dacă lipsește ruta, deschide Diagnosticare conexiuni în conversație. Reparar
 
 ## Interfață și resurse
 
-- Lățimea etichetelor de stare este limitată pentru texte lungi. Testele noi acoperă româna și engleza la 320 de pixeli logici și scalare 140%. Comparațiile vizuale existente sunt păstrate.
-- Setări → Monitor → Test de conexiune și trafic. Datele Android sunt estimări pe 24 de ore pentru UID-ul aplicației și pot întârzia. Testul nu verifică telefonul destinatar. Testul multimedia deschide o cameră fără captură, caută semnal audio și pornește un ton pe ieșirea curentă. Verifică audibilitatea separat.
+- Lățimea etichetelor de stare este limitată pentru texte lungi. Etichetele de rețea folosesc un rând suplimentar sub 360 de pixeli logici. Testele noi acoperă româna și engleza la 320 de pixeli logici și scalare 140%. Comparațiile vizuale existente sunt păstrate.
+- Setări → Securitate și confidențialitate → Monitor de securitate → Test de conexiune și trafic. Datele Android sunt estimări pe 24 de ore pentru UID-ul aplicației și pot întârzia. Testul nu verifică telefonul destinatar. Testul multimedia deschide o cameră fără captură, caută semnal audio și pornește un ton pe ieșirea curentă. Verifică audibilitatea separat.
 - Nu au fost găsite dependențe directe fără referințe în lib. Nu s-au eliminat migrările, protocoalele dezactivate sau modulele necesare restaurării. Nu se presupune o reducere a APK-ului sau a memoriei fără măsurători.
 
 ## Verificări fizice rămase

@@ -38,6 +38,23 @@ void main() {
   Map<String, dynamic> args() =>
       Map<String, dynamic>.from(calls.single.arguments as Map);
 
+  test('212 backup inspection requests verification only and rejects a trial response', () async {
+    respond((_) => {'verified': true});
+    expect(await bridge.verifyArchive('test'), true);
+    expect(calls.single.method, 'backupRestore');
+    expect(args(), {'code': 'test', 'verifyOnly': true});
+    calls.clear();
+    respond((_) => {'trial': 'unrelated'});
+    expect(await bridge.verifyArchive('test'), false);
+    expect(calls.single.method, 'backupRestore');
+  });
+
+  test('212 traffic counters never trigger the multimedia test', () async {
+    respond((_) => {'wifi': 42});
+    expect(await bridge.deviceCheck(media: false), {'wifi': 42});
+    expect(args(), {'media': false});
+  });
+
   test(
     'Signal invitation and session methods keep the two key bundles distinct',
     () async {

@@ -524,14 +524,14 @@ class _DetailState extends State<_Detail> {
     trailing: ConstrainedBox(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .40),
       child: AnimatedContainer(
-      duration: motion(context, kMotion),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: widget.color.withValues(alpha: expanded ? 0.17 : 0.09),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: widget.color.withValues(alpha: .19)),
-      ),
-      child: RHint(widget.value, color: widget.color),
+        duration: motion(context, kMotion),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: widget.color.withValues(alpha: expanded ? 0.17 : 0.09),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: widget.color.withValues(alpha: .19)),
+        ),
+        child: RHint(widget.value, color: widget.color),
       ),
     ),
     subtitle: expanded ? RHint(widget.hint) : null,

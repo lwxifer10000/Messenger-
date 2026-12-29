@@ -146,7 +146,7 @@ class _ConnectionDiagnosticsState extends State<ConnectionDiagnostics> {
           if (value != null) ...[
             const SizedBox(width: 8),
             Flexible(
-              flex: 1,
+              flex: 0,
               child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
                 decoration: BoxDecoration(
@@ -183,7 +183,8 @@ class _ConnectionDiagnosticsState extends State<ConnectionDiagnostics> {
       'waiting' => t('loraConnecting'),
       _ => radio?.state ?? '',
     };
-    final large = MediaQuery.textScalerOf(context).scale(14) > 18;
+    final large = MediaQuery.sizeOf(context).width < 360 ||
+        MediaQuery.textScalerOf(context).scale(14) > 18;
     return SettingsStyle(
       child: RSheet(
         label: t('diagnose'),

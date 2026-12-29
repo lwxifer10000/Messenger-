@@ -3612,10 +3612,10 @@ class MobileFallback {
     if (offline || _core.internet.radioOnly) return 'rtcOffline';
     if (!_known(id)) return 'trust212';
     if (_joining(id)) return 'join212';
-    if (!torReady || !_loaded.contains(id) || _busy.contains(id)) return 'routeWaiting';
     if (blockedFor(id)) return 'quota212';
-    if (_suspended(id)) return 'd209Suspended';
     if (contactFailed(id)) return 'net_retry';
+    if (!torReady || !_loaded.contains(id) || _busy.contains(id)) return 'routeWaiting';
+    if (_suspended(id)) return 'd209Suspended';
     if (!paired(id)) return canBootstrap(id) ? 'routeWaiting' : 'pair212';
     if (!available(id)) return 'routeWaiting';
     return hasSubscription(id) ? 'connected' : 'smpUnknown208';
@@ -3648,7 +3648,9 @@ class MobileFallback {
       await sync().timeout(const Duration(seconds: 10));
       if (!_allowed || epoch != _epoch || offline) return 'changed';
       if (_syncFailures > 0 || !torReady || _reported != epoch ||
-          _client?.running != true || _lastSync == 0) return 'pending';
+          _client?.running != true || _lastSync == 0) {
+        return 'pending';
+      }
       return 'checked';
     } catch (_) {
       return 'failed';

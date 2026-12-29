@@ -1139,6 +1139,8 @@ void main() {
       });
       await u.core.mobile.enable(localPolicy, only: peer.id);
       await waitFor(() => u.core.mobile.contactStatus(peer.id) == 'smpPrivateHint');
+      expect(u.core.mobile.monitorRoute(peer.id), 'pair212');
+      expect(u.core.mobile.monitorHint(peer.id), 'remote212');
       expect(u.core.mobile.contactReady(peer.id), false);
     }
     final scans = left.snapshots + right.snapshots;
@@ -1173,6 +1175,8 @@ void main() {
       await u.core.db.put('kv', '$key/1', {'conn': 1, 'cursor': 0});
       await u.core.mobile.enable(localPolicy, only: peer.id);
       await waitFor(() => u.core.mobile.contactStatus(peer.id) == 'smpPrivateHint');
+      expect(u.core.mobile.monitorRoute(peer.id), 'pair212');
+      expect(u.core.mobile.monitorHint(peer.id), 'remote212');
     }
     final queued = await a.core.sendText(b.id, 'restore automatically');
     x.linked = y.linked = true;
