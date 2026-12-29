@@ -114,7 +114,6 @@ enum _Panel {
   monitor('monitorTitle', LucideIcons.pulse),
   advanced('setConnection', LucideIcons.channelSliders),
   files('privatePhotos', LucideIcons.folder),
-  location('atlasDetails', LucideIcons.foldedMap),
   alerts('setAlerts', LucideIcons.bell),
   profile('profile', LucideIcons.pencil),
   privacy('security', LucideIcons.shieldCheck),
@@ -183,7 +182,7 @@ class _SettingsViewState extends State<SettingsView> {
     _Panel.network => _tr('Conectivitate', 'Connectivity'),
     _Panel.advanced => _tr('Avansat', 'Advanced'),
     _Panel.backup => _tr('Backup și restaurare', 'Backup and restore'),
-    _Panel.location => _tr('Locație', 'Location'),
+    _Panel.atlas => _tr('Hărți offline', 'Offline maps'),
     _Panel.files => _tr('Protecția fișierelor', 'File protection'),
     _Panel.about => _tr('Despre aplicație', 'About the app'),
     _ => t(panel.title),
@@ -248,9 +247,9 @@ class _SettingsViewState extends State<SettingsView> {
     }
   }
 
-  Widget _alertChoice(String label, String key, Object current,
+  Widget _settingsChoice(String label, String key, Object current,
       Map<Object, String> options, {bool locked = false}) {
-    return REntry(LucideIcons.bell, label,
+    return REntry(key == 'videoMode' ? LucideIcons.play : LucideIcons.bell, label,
       subtitle: RHint(options[current] ?? '–'),
       opens: !locked,
       onTap: locked ? null : () async {
@@ -275,9 +274,15 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         );
         if (!mounted || choice == null || choice == current) return;
-        if (_state.settings.maximum) return;
+        if (_state.settings.maximum && (key != 'videoMode' || choice == 'auto')) return;
         try {
-          if (key == 'privateAlerts') {
+          if (key == 'videoMode') {
+            await api.saveSettings({
+              'disableVideoPreviews': choice == 'off',
+              'askVideo': choice != 'auto',
+              'autoVideoPreview': choice == 'auto',
+            });
+          } else if (key == 'privateAlerts') {
             if (_state.settings.appLock || _state.lockedCall) return;
             await api.saveSettings({
               'privateAlerts': choice == 'private',
@@ -316,7 +321,7 @@ class _SettingsViewState extends State<SettingsView> {
       ],
       SectionHead(_tr('Confidențialitate', 'Privacy')),
       RCard(children: [
-        _alertChoice(_tr('Conținutul notificărilor', 'Notification content'),
+        _settingsChoice(_tr('Conținutul notificărilor', 'Notification content'),
             'privateAlerts', locked || prefs.privateAlerts ? 'private'
                 : prefs['senderOnlyAlerts'] == true ? 'sender' : 'full', {
           'full': _tr('Nume și conținut', 'Name and message'),
@@ -334,15 +339,15 @@ class _SettingsViewState extends State<SettingsView> {
               (on) => _saveOption('buzzAlerts', on), leading: const RIconFrame(LucideIcons.bell)),
           if (native && prefs.buzzAlerts) ...[
             if (_alerts['amplitude'] == true)
-              _alertChoice(_tr('Intensitate', 'Intensity'), 'buzzStrength',
+              _settingsChoice(_tr('Intensitate', 'Intensity'), 'buzzStrength',
                   prefs['buzzStrength'] ?? 'default', {
                 'soft': _tr('Slabă', 'Soft'),
                 'default': _tr('Implicită', 'System default'),
                 'strong': _tr('Puternică', 'Strong'),
               }),
-            _alertChoice(_tr('Vibrații pe serie', 'Vibrations per round'),
+            _settingsChoice(_tr('Vibrații pe serie', 'Vibrations per round'),
                 'buzzPulses', prefs['buzzPulses'] ?? 3, {for (var i = 1; i <= 5; i++) i: '$i'}),
-            _alertChoice(_tr('Număr de serii', 'Rounds'),
+            _settingsChoice(_tr('Număr de serii', 'Rounds'),
                 'buzzRounds', prefs['buzzRounds'] ?? 3, {for (var i = 1; i <= 3; i++) i: '$i'}),
             RBtn(text: _tr('Testează Buzz', 'Test Buzz'), kind: RBtnKind.ghost,
                 onTap: _testingAlert ? null : () => _refreshAlerts(preview: true)),
@@ -2918,7 +2923,7 @@ class _SettingsViewState extends State<SettingsView> {
       RCard(children: [
         _menuItem(_Panel.privacy, _mode(s.settings.profile), first: true,
           highlight: s.insecureStorage || s.devCrypto || s.integrity.status == 'mismatch'),
-        _menuItem(_Panel.chats, _tr('Media, fișiere și locație', 'Media, files and location')),
+        _menuItem(_Panel.chats, _tr('Confidențialitate, video și hărți', 'Privacy, video and maps')),
         _menuItem(_Panel.alerts, _tr('Mesaje, apeluri și Buzz', 'Messages, calls and Buzz')),
         _menuItem(_Panel.appearance, _tr('Temă, text și limbă', 'Theme, text and language')),
       ]),
@@ -2978,25 +2983,38 @@ class _SettingsViewState extends State<SettingsView> {
     ],
     _Panel.alerts => _notificationPanel(s),
     _Panel.chats => [
+      SectionHead(_tr('Confidențialitate', 'Privacy')),
       RCard(children: [
-        _toggle2(_tr('Ascunde previzualizările', 'Hide message previews'),
+        _toggle2(_tr('Ascunde previzualizarea mesajelor', 'Hide message previews'),
           s.settings['hidePreviews'] == true, (on) => _saveOption('hidePreviews', on)),
-        _toggle2(_tr('Ascunde activitatea', 'Hide chat activity'),
-          s.settings['hideActivity'] == true, (on) => _saveOption('hideActivity', on)),
+        _toggle(_tr('Ascunde indicatorii de activitate', 'Hide activity indicators'),
+          _tr('Nu mai trimiți sau vezi indicii despre tastare, înregistrare ori trimiterea fișierelor.',
+              'Neither side sees when you type, record audio or send files.'),
+          s.settings['hideActivity'] == true, (on) => _saveOption('hideActivity', on),
+          leading: const RIconFrame(LucideIcons.shieldCheck)),
       ]),
+      SectionHead('Video'),
       RCard(children: [
-        _privacyOption(s, 'askVideo', LucideIcons.play, s.settings.askVideo),
-        if (!s.settings.askVideo)
-          _toggle(t('autoVideoPreview'), t('autoVideoHint'), s.settings.autoVideoPreview,
-            (on) => _saveOption('autoVideoPreview', on), leading: const RIconFrame(LucideIcons.play)),
+        _settingsChoice(_tr('Previzualizări video', 'Video previews'), 'videoMode',
+          s.settings['disableVideoPreviews'] == true ? 'off'
+            : !s.settings.askVideo && s.settings.autoVideoPreview ? 'auto' : 'tap',
+          {
+            if (!s.settings.maximum) 'auto': _tr('Automat', 'Automatic'),
+            'tap': _tr('Doar la apăsare', 'On tap only'),
+            'off': _tr('Dezactivate', 'Off'),
+          }),
+        if (s.settings['disableVideoPreviews'] != true)
+          Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: RHint(t('askVideoHint'))),
       ]),
+      SectionHead(_tr('Fișiere și hărți', 'Files and maps')),
       RCard(children: [
         _menuItem(_Panel.files, _tr('Galerie și descărcări', 'Gallery and downloads'), first: true),
-        _menuItem(_Panel.location, t('atlasDetails')),
+        _menuItem(_Panel.atlas, t('atlasAreaHint')),
       ]),
     ],
     _Panel.files => _files(s),
-    _Panel.location => [RCard(children: [_menuItem(_Panel.atlas, t('atlasAreaHint'), first: true)])],
+
     _Panel.network => [
       RCard(children: [
         REntry(LucideIcons.wifi, _tr('Gestionare automată', 'Automatic routing'),
