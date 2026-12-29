@@ -113,6 +113,8 @@ void main() {
     expect(MobileFallback.torPollDelay(38000, 3000), 35000);
     expect(MobileFallback.torPollDelay(38000, 36001), 2000);
     expect(MobileFallback.torPollDelay(0, 36001), 2000);
+    expect(MobileFallback.torPollDelay(0, 36001, starting: true), 1000);
+    expect(MobileFallback.torPollDelay(38000, 3000, starting: true), 35000);
   });
 
   test(

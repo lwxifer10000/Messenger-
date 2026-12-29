@@ -601,7 +601,7 @@ void main() {
     a.core.hangUp();
   }, timeout: const Timeout(Duration(seconds: 65)));
 
-  for (final mode in ['allow', 'decline', 'tls', 'hot', 'onion', 'onionAckLoss', 'forced', 'forcedOffline']) {
+  for (final mode in ['allow', 'decline', 'tls', 'hot', 'hotOneSided', 'onion', 'onionAckLoss', 'forced', 'forcedOffline']) {
   test(
     'direct 190 Maximum Tor signaling and isolated chat: $mode',
     () async {
@@ -687,7 +687,7 @@ void main() {
         return;
       }
       if (mode == 'forced') a.core.rtc.armTorTest(true);
-      if (mode == 'onion' || mode == 'hot' || mode == 'forced' ||
+      if (mode == 'onion' || mode.startsWith('hot') || mode == 'forced' ||
           mode == 'onionAckLoss') {
         right.reject = mode == 'onion' || mode == 'onionAckLoss';
         if (mode == 'onionAckLoss') {
@@ -710,10 +710,10 @@ void main() {
         } else {
           await call();
         }
-        if (mode == 'hot') {
+        if (mode.startsWith('hot')) {
           expect(left.opened && right.opened, true);
           left.connection(false);
-          right.connection(false);
+          if (mode == 'hot') right.connection(false);
         }
         expect(approved, [b.id, a.id]);
         expect(cameraA.starts + cameraB.starts, 0);

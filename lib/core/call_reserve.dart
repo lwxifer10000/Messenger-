@@ -55,7 +55,7 @@ extension _ReserveCalls on SimplexCalls {
 
   void _propose(_RtcSession s) {
     if (s.caller || !identical(s, _session) || !s.capable || !_switchable(s) ||
-        s.reserve || s.proposed || s.connected || s.accept == null ||
+        s.reserve || s.proposed || s.accept == null ||
         _core.state.call?.id != s.id || _core.state.call?.status == 'ended' ||
         s.profile != _core.state.settings.profile ||
         s.identity != _core.contactOf(s.peer)?.ik || !active(s.peer)) {
@@ -75,7 +75,7 @@ extension _ReserveCalls on SimplexCalls {
     s.deadline = Timer(Duration(seconds: attempt == 1 ? 4 : 9), () {
       if (!identical(s, _session) || s.reserve || attempt != s.attempt) return;
       s.proposed = false;
-      if (!s.connected) _propose(s);
+      if (!s.connected || (s.hot && _canResume(s))) _propose(s);
     });
     fire(_post(s.peer, {
       ...s.accept!,
@@ -182,6 +182,7 @@ extension _ReserveCalls on SimplexCalls {
     if (!s.capable || !_eligible(s) || !_switchable(s)) return;
     switch (msg['k']) {
       case 'retry192':
+        // ICE can report a loss on just one side of an otherwise active call.
         _propose(s);
       case 'reserve192':
         if (!s.caller || (s.reserve && s.connected)) return;

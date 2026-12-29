@@ -2082,8 +2082,14 @@ class MobileFallback {
 
   // Avoid periodic no-op polls during Tor startup backoff. A network
   // change resets the retry deadline and reschedules independently.
-  static int torPollDelay(int retryAt, int elapsed) =>
-      max(2000, retryAt - elapsed);
+  static int torPollDelay(int retryAt, int elapsed, {bool starting = false}) =>
+      max(starting ? 1000 : 2000, retryAt - elapsed);
+
+  // Shorten only the first two local listener checks. Circuit validation,
+  // bridge rotation and all subsequent backoff remain mandatory.
+  bool get _fastBootstrap =>
+      _tor && _torPort == null && !_core.state.settings.torBridges &&
+      (!_background || _core.state.call != null);
 
   void _scheduleMaintenance() {
     if (!_maintain || _offlineIdle) {
@@ -2111,7 +2117,8 @@ class MobileFallback {
         : offline
         ? max(10000, _core.tm('smpBackground'))
         : _tor && _torPort == null
-        ? torPollDelay(_retryAt, _retryClock.elapsedMilliseconds)
+        ? torPollDelay(_retryAt, _retryClock.elapsedMilliseconds,
+            starting: _fastBootstrap && _syncFailures <= 2)
         : _background
         ? idle && _receiver != null && !failed && suspended == 0
               ? _nextBackground(now())
@@ -3046,7 +3053,9 @@ class MobileFallback {
       }
     } catch (_) {
       if (!current()) return;
-      final delay = max(_tor ? 3000 : 0, 500 << min(_syncFailures, 6));
+      final delay = _fastBootstrap && _syncFailures < 2
+          ? 1000 << _syncFailures
+          : max(_tor ? 3000 : 0, 500 << min(_syncFailures, 6));
       if (_syncFailures < 6) _syncFailures++;
       _retryAt =
           _retryClock.elapsedMilliseconds + delay + _jitter.nextInt(delay ~/ 4);

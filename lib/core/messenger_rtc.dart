@@ -759,7 +759,9 @@ class SimplexCalls {
               s.reopened = Stopwatch()..start();
               _core.calls.transportReady(s.peer, s.id);
             }
-            s.deadline?.cancel();
+            // Once a reserve offer is in flight, its peer may already have
+            // detached ICE. Let its acknowledgement finish the handover.
+            if (!s.proposed) s.deadline?.cancel();
             if (!s.ready.isCompleted) s.ready.complete(true);
           } else {
             final stage = link is AndroidRtcLink ? link.failureStage : null;

@@ -13,12 +13,10 @@ dependencies:
   ffi: ^2.2.0
   flutter:
     sdk: flutter
-  flutter_svg: ^2.5.0
   flutter_zxing: ^4.0.0
   html: ^0.15.7
   image: ^4.13.1
   image_picker: ^1.2.4
-  intl: ^0.20.3
   just_audio: ^0.10.6
   material_ui: ^1.11.1
   opus_dart: ^3.0.1
