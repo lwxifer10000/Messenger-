@@ -70,6 +70,7 @@ class _DeliveryQueue {
   final reviews = <String, ({int next, int delay})>{};
   // Keep only the most recent encrypted file while successive batches arrive.
   ({String mid, _TransferData enc, Map<String, Object?> body})? mediaBatch;
+  final photoRetries = <(String, String), Timer>{};
   Timer? mediaExpiry;
   void clearMedia() {
     mediaExpiry?.cancel();
@@ -101,6 +102,10 @@ class _DeliveryQueue {
   void close() {
     closed = true;
     clearMedia();
+    for (final timer in photoRetries.values) {
+      timer.cancel();
+    }
+    photoRetries.clear();
     frames.clear();
     for (final wait in saved.values) {
       if (!wait.isCompleted) wait.complete(false);
