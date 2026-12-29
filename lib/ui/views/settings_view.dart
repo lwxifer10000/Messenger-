@@ -215,6 +215,143 @@ class _SettingsViewState extends State<SettingsView> {
     }
   }
 
+  Map<String, Object?> _alerts = {};
+  AppLifecycleListener? _alertsLifecycle;
+  bool _testingAlert = false;
+
+  Future<void> _refreshAlerts({bool test = false, bool preview = false}) async {
+    final platform = _mesh;
+    if (platform is! bridge.MeshBridge || _testingAlert) return;
+    if (test || preview) setState(() => _testingAlert = true);
+    try {
+      final status = await platform.alertStatus(
+        ro: locale.value == 'ro', test: test, preview: preview,
+      ).timeout(const Duration(seconds: 5));
+      if (!mounted || _panel != _Panel.alerts) return;
+      setState(() => _alerts = status);
+      if (test) {
+        toast(status['posted'] == true
+            ? _tr('Test trimis către Android', 'Test sent to Android')
+            : _tr('Verifică permisiunile', 'Check notification permissions'));
+      }
+      if (preview && (status['buzz'] != true || status['vibrator'] != true)) {
+        toast(_tr('Verifică vibrațiile și modul Nu deranja',
+            'Check vibration and Do Not Disturb'));
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _alerts = {});
+        if (test || preview) toast(t('diagUnavailable'));
+      }
+    } finally {
+      if (mounted && (test || preview)) setState(() => _testingAlert = false);
+    }
+  }
+
+  Widget _alertChoice(String label, String key, Object current,
+      Map<Object, String> options, {bool locked = false}) {
+    return REntry(LucideIcons.bell, label,
+      subtitle: RHint(options[current] ?? '–'),
+      opens: !locked,
+      onTap: locked ? null : () async {
+        final choice = await showGeneralDialog<Object>(
+          context: context,
+          transitionDuration: Duration.zero,
+          pageBuilder: (ctx, _, _) => RSheet(
+            label: label,
+            onDismiss: () => Navigator.pop(ctx),
+            children: [
+              SectionHead(label),
+              for (final item in options.entries)
+                RRow(
+                  onTap: () => Navigator.pop(ctx, item.key),
+                  children: [
+                    _oneLine(ctx, item.value),
+                    if (current == item.key)
+                      Lucide(LucideIcons.check, size: 20, color: ctx.rc.ok),
+                  ],
+                ),
+            ],
+          ),
+        );
+        if (!mounted || choice == null || choice == current) return;
+        if (_state.settings.maximum) return;
+        try {
+          if (key == 'privateAlerts') {
+            if (_state.settings.appLock || _state.lockedCall) return;
+            await api.saveSettings({
+              'privateAlerts': choice == 'private',
+              'senderOnlyAlerts': choice == 'sender',
+            });
+          } else {
+            await api.saveSettings({key: choice});
+          }
+        } catch (_) {
+          if (mounted) toast(t('saveFailed'));
+        }
+      },
+    );
+  }
+
+  List<Widget> _notificationPanel(RipploState s) {
+    final prefs = s.settings;
+    final locked = prefs.maximum || prefs.appLock || s.lockedCall;
+    final native = _android && _mesh is bridge.MeshBridge;
+    String status(String key) => _alerts[key] == false
+        ? _tr('Blocat de Android', 'Blocked by Android')
+        : _alerts[key] == true
+            ? _tr('Permis · Sunet și vibrații', 'Allowed · Sound and vibration')
+            : _tr('Setări Android', 'Android settings');
+    return [
+      if (native) ...[
+        SectionHead(_tr('Mesaje și apeluri', 'Messages and calls')),
+        RCard(children: [
+          REntry(LucideIcons.messageCircle, _tr('Mesaje', 'Messages'),
+              subtitle: RHint(status('messages')), opens: true, onTap: () => _channel('messages')),
+          REntry(LucideIcons.phone, t('setCalls'),
+              subtitle: RHint(status('calls')), opens: true, onTap: () => _channel('calls')),
+          RBtn(text: _tr('Testează notificările', 'Test notifications'),
+              kind: RBtnKind.ghost, onTap: _testingAlert ? null : () => _refreshAlerts(test: true)),
+        ]),
+      ],
+      SectionHead(_tr('Confidențialitate', 'Privacy')),
+      RCard(children: [
+        _alertChoice(_tr('Conținutul notificărilor', 'Notification content'),
+            'privateAlerts', locked || prefs.privateAlerts ? 'private'
+                : prefs['senderOnlyAlerts'] == true ? 'sender' : 'full', {
+          'full': _tr('Nume și conținut', 'Name and message'),
+          'sender': _tr('Doar numele expeditorului', 'Sender only'),
+          'private': _tr('Complet privat · Mesaj nou', 'Private · New message'),
+        }, locked: locked),
+        if (locked) _hintRow(prefs.maximum ? t('monitorLocked')
+            : _tr('Blocarea aplicației ascunde detaliile.', 'App lock hides notification details.')),
+      ]),
+      if (_android && _mesh.isNative) ...[
+        SectionHead('Buzz'),
+        RCard(children: [
+          _toggle('Buzz', _tr('Respectă modul Nu deranja și conversațiile silențioase.',
+              'Respects Do Not Disturb and muted chats.'), prefs.buzzAlerts,
+              (on) => _saveOption('buzzAlerts', on), leading: const RIconFrame(LucideIcons.bell)),
+          if (native && prefs.buzzAlerts) ...[
+            if (_alerts['amplitude'] == true)
+              _alertChoice(_tr('Intensitate', 'Intensity'), 'buzzStrength',
+                  prefs['buzzStrength'] ?? 'default', {
+                'soft': _tr('Slabă', 'Soft'),
+                'default': _tr('Implicită', 'System default'),
+                'strong': _tr('Puternică', 'Strong'),
+              }),
+            _alertChoice(_tr('Vibrații pe serie', 'Vibrations per round'),
+                'buzzPulses', prefs['buzzPulses'] ?? 3, {for (var i = 1; i <= 5; i++) i: '$i'}),
+            _alertChoice(_tr('Număr de serii', 'Rounds'),
+                'buzzRounds', prefs['buzzRounds'] ?? 3, {for (var i = 1; i <= 3; i++) i: '$i'}),
+            RBtn(text: _tr('Testează Buzz', 'Test Buzz'), kind: RBtnKind.ghost,
+                onTap: _testingAlert ? null : () => _refreshAlerts(preview: true)),
+          ],
+        ]),
+      ],
+    ];
+  }
+
   Future<void> _channel(String id) async {
     final platform = _mesh;
     if (platform is! bridge.MeshBridge) return;
@@ -288,6 +425,7 @@ class _SettingsViewState extends State<SettingsView> {
 
   @override
   void dispose() {
+    _alertsLifecycle?.dispose();
     _offStage?.call();
     _offLora?.call();
     _logTimer?.cancel();
@@ -2528,6 +2666,12 @@ class _SettingsViewState extends State<SettingsView> {
       _draft = null;
       _draftCtl.clear();
     });
+    if (panel == _Panel.alerts) {
+      _alertsLifecycle ??= AppLifecycleListener(onResume: () {
+        if (mounted && _panel == _Panel.alerts) unawaited(_refreshAlerts());
+      });
+      unawaited(_refreshAlerts());
+    }
     if (panel == _Panel.developer) unawaited(_loadDev());
   }
 
@@ -2832,19 +2976,7 @@ class _SettingsViewState extends State<SettingsView> {
         _menuItem(_Panel.files, _tr('Galerie și descărcări', 'Gallery and downloads')),
       ]),
     ],
-    _Panel.alerts => [
-      if (_android && _mesh is bridge.MeshBridge)
-        RCard(children: [
-          REntry(LucideIcons.messageCircle, _tr('Mesaje', 'Messages'), opens: true, onTap: () => _channel('messages')),
-          REntry(LucideIcons.phone, t('setCalls'), opens: true, onTap: () => _channel('calls')),
-        ]),
-      RCard(children: [
-        _privacyOption(s, 'privateAlerts', LucideIcons.bell, s.settings.privateAlerts),
-        if (_android && _mesh.isNative)
-          _toggle('Buzz', t('buzzHint'), s.settings.buzzAlerts,
-            (on) => _saveOption('buzzAlerts', on), leading: const RIconFrame(LucideIcons.bell)),
-      ]),
-    ],
+    _Panel.alerts => _notificationPanel(s),
     _Panel.chats => [
       RCard(children: [
         _toggle2(_tr('Ascunde previzualizările', 'Hide message previews'),
