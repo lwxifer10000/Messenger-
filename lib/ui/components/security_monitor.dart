@@ -140,7 +140,7 @@ class _Monitor extends StatelessWidget {
     final online = core.dbOrNull != null && state.ready;
     final smp = online && !incomplete && core.mobile.supported;
     final viaSmp = smp ? ids.where(core.mobile.contactReady).length : 0;
-    final confirmedSmp = viaSmp > 0 && !group && core.mobile.hasSubscription(id);
+    final route = smp && !group ? core.mobile.monitorRoute(id) : null;
     final tor = smp && prefs.torSmp;
     final queued = state.outbox.values
         .where((m) => m.chatId == id && m.waiting)
@@ -282,14 +282,9 @@ class _Monitor extends StatelessWidget {
               row(
                 LucideIcons.shieldCheck,
                 'SimpleX SMP',
-                group ? count(viaSmp) : t(viaSmp > 0
-                    ? (confirmedSmp ? 'connected' : 'smpUnknown208')
-                    : const {'rtcPairing', 'smpTorWait', 'net_switching'}
-                        .contains(core.mobile.contactStatus(id))
-                        ? 'routeWaiting' : 'routeDown'),
-                group ? t('smpGuide')
-                    : t(core.mobile.contactStatus(id)),
-                viaSmp > 0 ? info : c.text2,
+                group ? count(viaSmp) : t(route!),
+                group ? t('smpGuide') : t(core.mobile.monitorHint(id)),
+                !group && queued > 0 && viaSmp == 0 ? c.warn : viaSmp > 0 ? info : c.text2,
               ),
             if (tor)
               row(
@@ -343,7 +338,7 @@ class _Monitor extends StatelessWidget {
         const SizedBox(height: 10),
         if (online) ...[
           if (smp && !group && viaSmp == 0) ...[
-            RHint(t(core.mobile.contactStatus(id))),
+            RHint(t(core.mobile.monitorHint(id))),
           ],
           if (smp && !group && known == 1 && (!evidence.both || !evidence.single))
             RHint([
@@ -430,9 +425,10 @@ class _ConnectionCheckState extends State<_ConnectionCheck> {
       _ => 'Internet',
     };
     final evidence = relay.proofStatus(id);
+    final route = relay.monitorRoute(id);
     return RCard(children: [
       REntry(LucideIcons.radioTower, t('diagnose'),
-        subtitle: RHint(t(evidence)),
+        subtitle: RHint(t(route == 'pair212' || route == 'join212' ? route : evidence)),
         trailing: AnimatedRotation(
           turns: expanded ? 0.25 : 0,
           duration: motion(context, kMotion),
@@ -450,7 +446,7 @@ class _ConnectionCheckState extends State<_ConnectionCheck> {
             RHint([
               '$path · ${t(relay.offline ? "routeDown" : "connected")}',
               t(relay.torReady ? 'torReady' : 'torPending'),
-              'SimpleX · ${t(relay.contactStatus(id))}',
+              'SimpleX · ${t(relay.monitorHint(id))}',
               'SMP · ${t(relay.subscriptionStatus(id))}',
               t('d209Queue', {'n': relay.queuedFor(id), 'r': relay.routeCount(id)}),
               t(rtc.directReady(id) ? 'd209P2P' : 'rtcOff'),
@@ -525,7 +521,9 @@ class _DetailState extends State<_Detail> {
     widget.icon,
     widget.label,
     iconColor: widget.color,
-    trailing: AnimatedContainer(
+    trailing: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .40),
+      child: AnimatedContainer(
       duration: motion(context, kMotion),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
@@ -534,6 +532,7 @@ class _DetailState extends State<_Detail> {
         border: Border.all(color: widget.color.withValues(alpha: .19)),
       ),
       child: RHint(widget.value, color: widget.color),
+      ),
     ),
     subtitle: expanded ? RHint(widget.hint) : null,
     onTap: () => setState(() => expanded = !expanded),

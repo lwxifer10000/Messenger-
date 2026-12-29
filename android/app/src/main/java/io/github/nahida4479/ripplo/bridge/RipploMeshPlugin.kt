@@ -151,6 +151,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         "getBleCaps" to ::getBleCaps,
         "getDiag" to ::getDiag,
         "deliveryHealth" to ::deliveryHealth,
+        "deviceCheck212" to ::deviceCheck,
         "clearDiag" to ::clearDiag,
         "setHello" to ::setHello,
         "usbLog" to ::usbLog,
@@ -1249,6 +1250,18 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         call.resolve(r)
     }
 
+    private fun deviceCheck(call: Call) {
+        fun active() = foreground && live === this && activity != null && !voiceActive
+        if (!active() || !checkingDevice.compareAndSet(false, true)) return call.reject("busy")
+        run(deviceExec, call) {
+            try {
+                check(active())
+                if (call.getBoolean("media", false)) DeviceCheck.media(context, ::active)
+                else DeviceCheck.usage(context)
+            } finally { checkingDevice.set(false) }
+        }
+    }
+
     private fun deliveryHealth(call: Call) {
         // Snapshot requested explicitly by the local diagnostics panel.
         // Unavailable fields stay absent, never assume that a check passed.
@@ -2111,6 +2124,10 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             } catch (e: Exception) {
                 throw backupFailure(e)
             }
+            if (call.getBoolean("verifyOnly", false)) {
+                be.discard(st)
+                return@run JSONObject().put("verified", true)
+            }
             val token = java.util.UUID.randomUUID().toString()
             try {
                 val result = JSONObject().put("meta", JSONObject(requireNotNull(st.meta))).put("trial", token)
@@ -2349,6 +2366,8 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
 
         @Volatile
         private var live: RipploMeshPlugin? = null
+        private val checkingDevice = java.util.concurrent.atomic.AtomicBoolean()
+        private val deviceExec = Executors.newSingleThreadExecutor()
         private val shareExec = Executors.newSingleThreadExecutor()
         private val drainExec = Executors.newSingleThreadExecutor()
         private val callExec = Executors.newSingleThreadExecutor()

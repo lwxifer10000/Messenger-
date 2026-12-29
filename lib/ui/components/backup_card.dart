@@ -62,7 +62,7 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
         state == AppLifecycleState.detached;
     if (!_hidden) return;
     if (_step == 'code' || _step == 'check') _close();
-    if (_step == 'restore') {
+    if (_step == 'restore' || _step == 'verifyArchive') {
       setState(() => _restoreCode.clear());
     }
   }
@@ -182,21 +182,23 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
   bool get _restoreOk =>
       _restoreCode.text.replaceAll(RegExp(r'\D'), '').length == 30 && !_busy;
 
+  Future<void> _openArchive(String step) => _run(() async {
+    final privacy = _mesh as bridge.RecoveryPrivacy;
+    try {
+      await _window.protect(privacy);
+      if (!mounted || _hidden) return;
+      setState(() => _step = step);
+    } finally {
+      if (_step != step) _window.release();
+    }
+  });
+
   void _askRestore() => ui.confirm = ConfirmRequest(
     title: t('restoreFromBackup'),
     text: t('restoreOverwrite'),
     ok: t('continue'),
     danger: true,
-    onOk: () => _run(() async {
-      final privacy = _mesh as bridge.RecoveryPrivacy;
-      try {
-        await _window.protect(privacy);
-        if (!mounted || _hidden) return;
-        setState(() => _step = 'restore');
-      } finally {
-        if (_step != 'restore') _window.release();
-      }
-    }),
+    onOk: () => _openArchive('restore'),
   );
 
   void _onRestoreCode(String v) {
@@ -210,8 +212,24 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
     setState(() => _restoreError = '');
   }
 
+  Future<void> _verifyArchive() async {
+    final platform = _mesh;
+    if (!_restoreOk || platform is! bridge.MeshBridge) return;
+    await _run(() async {
+      final verified = await platform.verifyArchive(
+          _restoreCode.text.replaceAll(RegExp(r'\D'), ''));
+      if (!mounted || _step != 'verifyArchive') return;
+      if (verified) {
+        _close();
+        toast(t('verified212'));
+      } else {
+        toast(t(backupErrorKey(null)));
+      }
+    });
+  }
+
   Future<void> _restore() async {
-    if (!_restoreOk) return;
+    if (!_restoreOk || _step != 'restore') return;
     setState(() {
       _busy = true;
       _restoreError = '';
@@ -236,6 +254,13 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  Widget _archiveButton() => RBtn(
+    text: t('checkBackup212'),
+    kind: RBtnKind.ghost,
+    block: true,
+    onTap: _busy ? null : () => _openArchive('verifyArchive'),
+  );
 
   Widget _restoreButton() => RBtn(
     icon: LucideIcons.historyClock,
@@ -582,11 +607,13 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
             ]),
           ]),
         ];
+      case 'verifyArchive':
       case 'restore':
+        final verify = _step == 'verifyArchive';
         return [
           _stack([
-            _bold(t('restoreFromBackup')),
-            _hint(t('restoreHint')),
+            _bold(t(verify ? 'checkBackup212' : 'restoreFromBackup')),
+            if (!verify) _hint(t('restoreHint')),
             _hint(t('backupSeparate')),
             RField(
               controller: _restoreCode,
@@ -596,7 +623,7 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
               keyboardType: TextInputType.number,
               autofillHints: const [AutofillHints.password],
               onChanged: _onRestoreCode,
-              onSubmitted: (_) => _restore(),
+              onSubmitted: (_) => verify ? _verifyArchive() : _restore(),
             ),
             if (_restoreError.isNotEmpty)
               Text(
@@ -611,9 +638,9 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
                 onTap: _busy ? null : _close,
               ),
               RBtn(
-                text: t('restore'),
+                text: t(verify ? 'checkBackup212' : 'restore'),
                 block: true,
-                onTap: _restoreOk ? _restore : null,
+                onTap: _restoreOk ? (verify ? _verifyArchive : _restore) : null,
               ),
             ]),
           ]),
@@ -649,6 +676,7 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
             onTap: _busy ? null : _enable,
           ),
           _restoreButton(),
+          if (_mesh is bridge.MeshBridge) _archiveButton(),
         ]),
       ];
     }
@@ -708,6 +736,7 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
           ),
         ]),
         _restoreButton(),
+        if (_mesh is bridge.MeshBridge) _archiveButton(),
       ]),
     ];
   }

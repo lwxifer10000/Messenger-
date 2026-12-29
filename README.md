@@ -1,6 +1,8 @@
-# Messenger 0.66.211 · candidat Android ARM64
+# Messenger 0.66.212 · candidat Android ARM64
 
-Pachetul Stable este `org.meshchat.messenger.stable` (6811). Compilarea din Actions produce un APK nesemnat. Pentru actualizarea de la 0.66.210 este necesară semnarea cu aceeași cheie. Păstrează datele aplicației.
+Pachetul Stable este `org.meshchat.messenger.stable` (6812). Compilarea din Actions produce un APK nesemnat. Pentru actualizarea de la 0.66.211 este necesară semnarea cu aceeași cheie. Păstrează datele aplicației.
+
+[Audit și verificări pentru 0.66.212](AUDIT-0.66.212.md)
 
 Mesajele online folosesc SimpleX prin Tor. Dacă Tor nu este disponibil, verifică starea conexiunii și coada de livrare. Wi-Fi local, Wi-Fi Direct, Bluetooth și LoRa rămân opțiuni locale. [Condiții SimpleX](assets/simplex-conditions.md) · [Licență AGPLv3](LICENSE)
 

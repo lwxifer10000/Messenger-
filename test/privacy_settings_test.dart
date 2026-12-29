@@ -57,6 +57,17 @@ void main() {
     s['privateAlerts'] = 'false';
     expect(s.privateAlerts, isTrue);
   });
+  test('212 exports strip invitations, private paths, codes and credentials', () {
+    final result = privateDiagnostic(
+        'smp://server/abc xftp://server/link content://documents/notes\n'
+        'hiddenservice.onion user@example.test 12345 12345 12345 12345 12345 12345\n'
+        'Authorization: Bearer example-secret\nqueued=3');
+    for (final item in ['server', 'documents', 'hiddenservice', 'example', '12345']) {
+      expect(result, isNot(contains(item)));
+    }
+    expect(result, contains('queued=3'));
+  });
+
   test('remove addresses and identifiers from diagnostic exports', () {
     final output = privateDiagnostic(
       'lan 192.168.3.4:42 fe80::f3%wlan0 DEADBEEF AA:BB:CC:DD:EE:FF '

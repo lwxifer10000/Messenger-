@@ -12,6 +12,7 @@ import '../components/backup_card.dart';
 import '../components/privacy_prompt.dart';
 import '../components/app_icon.dart' show AppIcon;
 import '../components/connection_diagnostics.dart';
+import '../components/device_check.dart';
 import '../components/portraits.dart';
 import '../components/radio_survey.dart';
 import '../components/radio_layout.dart';
@@ -1279,7 +1280,7 @@ class _SettingsViewState extends State<SettingsView> {
                         for (final f in health.entries) '${f.key}=${f.value}',
                       ].join('\n');
                       try {
-                        await copySensitive(report);
+                        await copySensitive(privateDiagnostic(report));
                         if (mounted) toast(t('copiedLog'));
                       } catch (_) {
                         if (mounted) toast(t('diagUnavailable'));
@@ -1662,7 +1663,7 @@ class _SettingsViewState extends State<SettingsView> {
             ].join('\n')),
             onTap: () async {
               try {
-                await copySensitive(report.entries.map((e) => '${e.key}=${e.value}').join('\n'));
+                await copySensitive(privateDiagnostic(report.entries.map((e) => '${e.key}=${e.value}').join('\n')));
                 if (mounted) toast(t('diagCopied'));
               } catch (_) {
                 if (mounted) toast(t('diagError'));
@@ -1734,6 +1735,32 @@ class _SettingsViewState extends State<SettingsView> {
         ],
         _settingsLink(LucideIcons.pulse, 'diagnose', _diagnostics),
       ]),
+      if (live && _android && _mesh is bridge.MeshBridge && !s.insecureStorage && !s.devCrypto)
+        DeviceCheck(
+          device: ({required bool media}) async {
+            if (!mounted || !s.ready || s.lockedCall || s.call != null || api.core.groupCalls.busy) {
+              return {};
+            }
+            return (_mesh as bridge.MeshBridge).deviceCheck(media: media);
+          },
+          network: () async {
+            final relay = api.core.mobile;
+            final result = await relay.checkTransport();
+            return [
+              switch (result) {
+                'checked' => _tr('Verificare locală încheiată', 'Local checks complete'),
+                'busy' => _tr('Verificare în curs sau recentă', 'Running or recently checked'),
+                'changed' => t('d209Changed'),
+                'pending' => t('routeWaiting'),
+                'skipped' => _tr('Test indisponibil momentan', 'Test currently unavailable'),
+                _ => t('diagUnavailable'),
+              },
+              t(relay.offline ? 'rtcOffline' : relay.torReady ? 'torReady' : 'torPending'),
+              t('diagQueues', {'active': relay.subscribed, 'pending': relay.suspended, 'missing': relay.unpaired}),
+              "${t('diagQueue')} · ${s.outbox.length}",
+            ].join('\n');
+          },
+        ),
       if (live && api.core.rtc.supported) ..._torDiagnostic(s),
     ];
   }

@@ -13,6 +13,15 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'pair212',
+      'join212',
+      'quota212',
+      'trust212',
+      'trustHelp212',
+      'pairHelp212',
+      'remote212',
+      'checkBackup212',
+      'verified212',
       'blockedAlert211',
       'loss210',
       'directCallShort',

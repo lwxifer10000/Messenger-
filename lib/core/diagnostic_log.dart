@@ -21,6 +21,10 @@ void diagClear() => _lines.clear();
 
 // Apply again when exporting logs received from older clients.
 String privateDiagnostic(String text) => text
+    .replaceAll(RegExp(r'\b(?:smp|xftp|socks5?|content|file|ripplo|messenger):\S+', caseSensitive: false), '[url]')
+    .replaceAll(RegExp(r'\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b', caseSensitive: false), '[email]')
+    .replaceAll(RegExp(r'\b[a-z2-7]+\.onion\b', caseSensitive: false), '[host]')
+    .replaceAll(RegExp(r'\b(?:[0-9][ -]?){29}[0-9]\b'), '[code]')
     .replaceAll(
       RegExp(r'(?:https?://|turns?:|stun:|simplex:)\S+', caseSensitive: false),
       '[url]',
@@ -40,7 +44,7 @@ String privateDiagnostic(String text) => text
     )
     .replaceAll(
       RegExp(
-        r'\b(?:ssid|name|node|peer|host|user|password|token|key)\s*[=:]\s*[^\r\n]+',
+        r'\b(?:ssid|name|node|peer|host|user|password|token|key|authorization|cookie|secret|pin|passphrase|invite|phone|address|filename)\s*[=:]\s*[^\r\n]+',
         caseSensitive: false,
       ),
       '[private]',

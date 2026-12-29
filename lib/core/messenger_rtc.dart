@@ -140,6 +140,7 @@ class SimplexCalls {
       ..._routeFacts(s.peer),
       'remoteReceived': _core.state.call?['remoteReceived'] == true,
       'remotePresented': _core.state.call?['remotePresented'] == true,
+      'remoteBlocked': _core.state.call?['remoteBlocked'] == true,
       'stage': const {'routing', 'noRoute', 'engine', 'turn', 'sdp', 'gather',
         'sending', 'submitted', 'received',
         'presented', 'negotiating', 'media', 'lost', 'declined', 'busy',

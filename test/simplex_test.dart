@@ -2029,6 +2029,19 @@ void main() {
     return (a, b);
   }
 
+  test('212 contact monitor separates an active route, peer evidence and offline state', () async {
+    final (a, b) = await cellular(Mailbox(), Mailbox());
+    final relay = a.core.mobile;
+    expect(relay.monitorRoute(b.id), anyOf('connected', 'smpUnknown208'));
+    final count = a.state.outbox.length;
+    expect(await relay.checkTransport(), anyOf('checked', 'busy', 'pending'));
+    expect(a.state.outbox.length, count);
+    path(a, 'none', 9);
+    await waitFor(() => relay.offline);
+    expect(relay.monitorRoute(b.id), 'rtcOffline');
+    expect(await relay.checkTransport(), 'skipped');
+  });
+
   test('211 delivery diagnostics separate network loss from peer proof', () async {
     final (a, b) = await cellular(Mailbox(), Mailbox());
     expect(a.core.mobile.deliveryReport(), contains('path211='));

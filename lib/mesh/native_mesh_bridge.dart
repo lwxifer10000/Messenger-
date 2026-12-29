@@ -609,6 +609,12 @@ class MeshBridge
   Future<List<Map<String, Object?>>> getNeighbors() async =>
       _maps(_map(await _call('getNeighbors'))['neighbors']);
 
+  Future<Map<String, Object?>> deviceCheck({required bool media}) async =>
+      _map(await _call('deviceCheck212', {'media': media}));
+
+  Future<bool> verifyArchive(String code) async =>
+      _map(await _call('backupRestore', {'code': code, 'verifyOnly': true}))['verified'] == true;
+
   Future<Map<String, bool>> deliveryHealth() async {
     final snapshot = _map(await _call('deliveryHealth'));
     return {

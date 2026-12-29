@@ -3503,9 +3503,12 @@ class MobileFallback {
       }
       if (!live()) return 'd209Changed';
       if (!available(id) || !torReady) {
+        if (torReady && _needsSnapshot(id)) {
+          await _refreshContactSnapshot(id, immediate: true);
+          if (!live()) return 'd209Changed';
+        }
         _probeContact(id);
-        _recoverNearby(id);
-        return contactStatus(id);
+        return monitorHint(id);
       }
       _core._wakeReads(id);
       if (!_verifiedForRepair(id)) return 'd209Verify';
@@ -3601,6 +3604,56 @@ class MobileFallback {
   bool blockedFor(String id) => (_quotaUntil[id] ?? 0) > now();
   bool contactReady(String id) =>
       available(id) && !contactFailed(id) && (_quotaUntil[id] ?? 0) <= now();
+
+  // Read only. An established Tor proxy and a Signal session do not
+  // establish a usable SMP mailbox for this contact.
+  String monitorRoute(String id) {
+    if (!enabled || !selected(id)) return 'monitorOff';
+    if (offline || _core.internet.radioOnly) return 'rtcOffline';
+    if (!_known(id)) return 'trust212';
+    if (_joining(id)) return 'join212';
+    if (!torReady || !_loaded.contains(id) || _busy.contains(id)) return 'routeWaiting';
+    if (blockedFor(id)) return 'quota212';
+    if (_suspended(id)) return 'd209Suspended';
+    if (contactFailed(id)) return 'net_retry';
+    if (!paired(id)) return canBootstrap(id) ? 'routeWaiting' : 'pair212';
+    if (!available(id)) return 'routeWaiting';
+    return hasSubscription(id) ? 'connected' : 'smpUnknown208';
+  }
+
+  String monitorHint(String id) {
+    final route = monitorRoute(id);
+    if (route == 'pair212') {
+      return _core.state.settings.maximum || _core.state.settings.nearbyOff
+          ? 'remote212' : 'pairHelp212';
+    }
+    if (route == 'trust212') return 'trustHelp212';
+    if (route == 'd209Suspended') return route;
+    return contactStatus(id);
+  }
+
+  int _selfTestAfter = 0;
+  Future<String> checkTransport() async {
+    if (!_allowed || offline || _core._suspendTraffic || _core.state.lockedCall ||
+        _core.state.insecureStorage || _core.state.call != null || _core.groupCalls.busy) {
+      return 'skipped';
+    }
+    final clock = _retryClock.elapsedMilliseconds;
+    if (_polling || clock < _selfTestAfter) return 'busy';
+    _selfTestAfter = clock + 15000;
+    final epoch = _epoch;
+    _lastSync = _lastInbox = _nextHealth = 0;
+    _notified = true;
+    try {
+      await sync().timeout(const Duration(seconds: 10));
+      if (!_allowed || epoch != _epoch || offline) return 'changed';
+      if (_syncFailures > 0 || !torReady || _reported != epoch ||
+          _client?.running != true || _lastSync == 0) return 'pending';
+      return 'checked';
+    } catch (_) {
+      return 'failed';
+    }
+  }
 
   String contactStatus(String id) {
     if (!enabled) return 'smpDisabledHint';

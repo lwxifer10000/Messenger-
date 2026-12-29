@@ -146,7 +146,7 @@ class _ConnectionDiagnosticsState extends State<ConnectionDiagnostics> {
           if (value != null) ...[
             const SizedBox(width: 8),
             Flexible(
-              flex: 0,
+              flex: 1,
               child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
                 decoration: BoxDecoration(
