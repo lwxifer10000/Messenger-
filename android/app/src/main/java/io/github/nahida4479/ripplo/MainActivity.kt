@@ -307,6 +307,7 @@ class MainActivity : FlutterFragmentActivity() {
         current = WeakReference(this)
         showOverLock(intent)
         super.onCreate(savedInstanceState)
+        coverRelay(intent)
         if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
     }
 
@@ -361,13 +362,48 @@ class MainActivity : FlutterFragmentActivity() {
         resumed = true
         if (!isInPictureInPictureMode) leavePip()
         val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager?
-        if (km != null && !km.isKeyguardLocked) overLock(false)
+        if (km != null && !km.isKeyguardLocked) { overLock(false); clearCover() }
         mesh.onHostResume()
     }
 
     override fun onNewIntent(intent: Intent) {
+        coverRelay(intent)
         showOverLock(intent)
         super.onNewIntent(intent)
+    }
+
+    private var cover: android.view.View? = null
+    private var coveredId: String? = null
+
+    private fun coverRelay(intent: Intent?) {
+        val token = intent?.getStringExtra("ripplo.answer") ?: return
+        val id = io.github.nahida4479.ripplo.platform.Opener.lockedRelay(token) ?: return
+        if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true) return
+        val mask = android.view.View(this).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            isClickable = true
+        }
+        addContentView(mask, android.view.ViewGroup.LayoutParams(-1, -1))
+        clearCover()
+        cover = mask
+        coveredId = id
+        mask.postDelayed({
+            if (cover === mask) {
+                overLock(false)
+                if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) finish()
+                else clearCover()
+            }
+        }, 8000L)
+    }
+
+    private fun clearCover() {
+        cover?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        cover = null
+        coveredId = null
+    }
+
+    internal fun revealCall(id: String) {
+        if (id == coveredId) clearCover()
     }
 
     private fun showOverLock(intent: Intent?) {
