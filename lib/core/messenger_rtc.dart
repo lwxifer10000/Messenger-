@@ -931,6 +931,10 @@ class SimplexCalls {
     }
     if (msg['k'] == 'accept') {
       if (options(peer)?.direct == true && !s.acceptedHere) return false;
+      // Receipt is independent of ICE and never starts the microphone.
+      bool needed() => identical(s, _session) && s.acceptedHere &&
+          !s.connected && !s.ready.isCompleted && _core.state.call?.id == s.id;
+      fire(_post(peer, {'id': s.id, 'k': 'answering216'}, needed: needed));
       if (s.capable && _eligible(s)) {
         if (s.hot) _frames(s);
         s.accept = {...msg, if (s.hot) 'hotOnion': 1};
@@ -997,7 +1001,7 @@ class SimplexCalls {
     if (id.length > 16 ||
         !const {
           'offer',
-          'received198', 'presented198',
+          'received198', 'presented198', 'answering216',
           'accept',
           'answer',
           'iceFinal',
@@ -1078,6 +1082,18 @@ class SimplexCalls {
       return;
     }
     if (s == null || s.peer != peer || s.id != id) return;
+    if (kind == 'answering216') {
+      final current = _core.state.call;
+      if (s.caller && !s.connected && current != null && current.id == id &&
+          current.peer == peer && current.status == 'ringing' &&
+          current.dir == 'out' && current['simplexCall'] == true &&
+          current['remoteAnswer216'] != true) {
+        _core.state.call = {...current, 'remoteAnswer216': true,
+          'remoteReceived': true, 'remoteBlocked': false};
+        _core.mobile._confirm209(peer);
+      }
+      return;
+    }
     if (reply != null && const {'received198', 'presented198', 'accept',
         'answer', 'resumeOffer', 'resumeAnswer', 'reserve192', 'ack192'}.contains(kind)) {
       s.replyPath = reply;
