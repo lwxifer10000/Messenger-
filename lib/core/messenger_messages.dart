@@ -1383,8 +1383,10 @@ mixin _Msgs on _Base {
         _delivery.lastBuzz = at;
       }
       (buzz ? buzzNotifier ?? notifier : notifier)((
-        title: chat?.type == 'group' ? '${chat!.name}: $who' : who,
-        body: notifyBody ?? preview,
+        title: state.settings['senderOnlyAlerts'] == true
+            ? who
+            : chat?.type == 'group' ? '${chat!.name}: $who' : who,
+        body: state.settings['senderOnlyAlerts'] == true ? t('newMessage') : notifyBody ?? preview,
         chatId: chatId,
       ));
     }
