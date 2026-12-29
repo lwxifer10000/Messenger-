@@ -484,6 +484,50 @@ void main() {
       expect(left.started || right.started, false);
   });
 
+  for (final video in [false, true]) {
+    test('204 automatic contact pairing supports calls across networks video=$video', () async {
+      final x = Mailbox(), y = Mailbox();
+      x.other = y;
+      y.other = x;
+      final left = _LoopRtc(), right = _LoopRtc();
+      left.other = right;
+      right.other = left;
+      a = await make('Ada', voiceA, cameraA, client: x, rtc: () => left);
+      b = await make('Ana', voiceB, cameraB, client: y, rtc: () => right);
+      network(a, 'wifi', 1);
+      network(b, 'wifi', 1);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      for (final (u, peer) in [(a, b), (b, a)]) {
+        await u.core.setVerified(peer.id, 'manual');
+        await u.core.mobile.enable(await u.core.mobile.policy());
+        u.core.rtc.approveDirectCall = (peers) async => peers.single == peer.id;
+      }
+      connect(a.mesh, b.mesh);
+      await waitFor(() => a.core.rtc.available(b.id) &&
+          b.core.rtc.available(a.id), 18000);
+      for (final (u, peer) in [(a, b), (b, a)]) {
+        u.mesh.offline = true;
+        u.mesh.emit('neighbor', {'node': peer.mesh.node, 'up': false});
+      }
+      final switched = video ? a : b;
+      network(switched, 'mobile', 2);
+      await waitFor(() => switched.core.internet.path == InternetPath.mobile &&
+          a.core.rtc.available(b.id) && b.core.rtc.available(a.id));
+      if (video) {
+        await a.core.startVideoCall(b.id);
+      } else {
+        await a.core.startCall(b.id);
+      }
+      await waitFor(() => b.state.call?.status == 'ringing', 6000);
+      await b.core.acceptCall();
+      await waitFor(() => a.state.call?.status == 'active' &&
+          b.state.call?.status == 'active', 6000);
+      expect(left.started && right.started, true);
+      a.core.hangUp();
+    }, timeout: const Timeout(Duration(seconds: 45)));
+  }
+
   test('203 one ordinary invitation enables messages and calls without a second pairing', () async {
     final x = Mailbox(), y = Mailbox();
     x.other = y;

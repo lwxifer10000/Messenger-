@@ -5,7 +5,7 @@ import '../shared_widgets.dart' show RSpin;
 
 part 'signal_receipt_paths.dart';
 
-/// An outlined pair means delivered. A filled pair means read.
+/// An outlined pair means delivered. Blue checks mean read.
 enum ReceiptState {
   pending,
   sent,
@@ -85,20 +85,23 @@ class _ReceiptPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..color = color;
     if (state == ReceiptState.read) {
-      // Draw a transparent tick inside each filled circle, matching the
-      // background of the message bubble in either theme.
-      for (final x in [6.0, 12.0]) {
-        final circle = Path()
-          ..addOval(Rect.fromCircle(center: Offset(x, 6), radius: 5.85));
-        final tick = _sentGlyph.first.shift(Offset(x - 6, 0));
-        final cut = Path.combine(PathOperation.difference, circle, tick);
-        final front = Path()
-          ..addOval(Rect.fromCircle(center: const Offset(12, 6), radius: 6.5));
-        canvas.drawPath(
-          x == 6 ? Path.combine(PathOperation.difference, cut, front) : cut,
-          paint,
-        );
-      }
+      final ticks = Path()
+        ..moveTo(1.5, 6)
+        ..lineTo(5, 9.5)
+        ..lineTo(11.5, 2)
+        ..moveTo(8, 7.5)
+        ..lineTo(10, 9.5)
+        ..lineTo(16.5, 2);
+      paint
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = 3
+        ..color = const Color(0xffffffff);
+      canvas.drawPath(ticks, paint);
+      canvas.drawPath(ticks, paint
+        ..strokeWidth = 1.8
+        ..color = const Color(0xff087aff));
       return;
     }
     if (state == ReceiptState.failed) {

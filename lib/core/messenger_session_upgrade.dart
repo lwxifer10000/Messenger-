@@ -14,7 +14,9 @@ extension _SessionUpgrade on _Base {
       !c.conflict &&
       c.ik != null &&
       consented(c) &&
-      (mobile.available(c.id) || _localLink(c.id) != null);
+      (mobile.available(c.id) ||
+          (!state.settings.maximum && !state.settings.nearbyOff &&
+              _localLink(c.id) != null));
 
   void _upgradeInput(String id, Map<String, Object?> body) {
     final c = contactOf(id);
@@ -71,7 +73,8 @@ extension _SessionUpgrade on _Base {
         final link = _localLink(id);
         if (link == null) return;
         final sealed = await buildPacket(c, packet, true);
-        if (active() && _localLink(id)?.node == link.node) {
+        if (active() && !state.settings.maximum && !state.settings.nearbyOff &&
+            _localLink(id)?.node == link.node) {
           await transmit(sealed, 5000, link.node);
         }
       }

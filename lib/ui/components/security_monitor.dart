@@ -140,7 +140,6 @@ class _Monitor extends StatelessWidget {
     final online = core.dbOrNull != null && state.ready;
     final smp = online && !incomplete && core.mobile.supported;
     final selected = smp ? ids.where(core.mobile.selected).length : 0;
-    final paired = smp ? ids.where(core.mobile.paired).length : 0;
     final viaSmp = smp ? ids.where(core.mobile.available).length : 0;
     final tor = smp && prefs.torSmp;
     final queued = state.outbox.values
@@ -264,7 +263,9 @@ class _Monitor extends StatelessWidget {
             row(
               LucideIcons.keyRound,
               'PQXDH',
-              count(flags.where((v) => v & 16 != 0).length),
+              !group && !evidence.single
+                  ? t('pqUnconfirmed')
+                  : count(flags.where((v) => v & 16 != 0).length),
               t(
                 evidence.single
                     ? (group ? 'pqGroup' : 'pqSingle')
@@ -345,24 +346,6 @@ class _Monitor extends StatelessWidget {
               if (!evidence.both) t(evidence.missing ? 'trMissing' : 'trWaiting'),
               if (!evidence.single) t('pqSinglePending'),
             ].join(' ')),
-          RSection(t('diagTitle')),
-          RHint(t('diagPrivacy')),
-          RBtn(
-            text: t('diagCopy'),
-            icon: LucideIcons.copy,
-            block: true,
-            onTap: () async {
-              try {
-                await copySensitive(
-                  'lastCallStage=${core.calls.lastStage} retries=${core.calls.retries}\n'
-                  'SMP $viaSmp · selected $selected · paired $paired · Tor ${smp && core.mobile.torReady} · reads ${prefs.readReceipts} · sessions $known · SPQR ${flags.where((v) => v & 47 == 35).length} · PQXDH ${flags.where((v) => v & 16 != 0).length} · Wi-Fi $wifi · Bluetooth $bluetooth · LoRa $radio · ${t("peerWaiting")} $queued',
-                );
-                if (context.mounted) toast(t('diagCopied'));
-              } catch (_) {
-                if (context.mounted) toast(t('diagError'));
-              }
-            },
-          ),
           const SizedBox(height: 10),
         ],
         _PrivacySection(

@@ -100,10 +100,7 @@ const Map<String, String> _en = {
   'monitorOff': 'Off',
   'routeReset': 'Reset transports for this profile',
   'routeEngine': 'Adaptive routing',
-  'diagTitle': 'Automatic diagnostics',
-  'diagPrivacy':
-      'Local checks only. The report includes routing status and counts. No messages, names, addresses or keys.',
-  'diagCopy': 'Copy diagnostic report',
+  'pqUnconfirmed': 'Unconfirmed',
   'diagCopied': 'Report copied',
   'diagError': 'Could not copy report',
   'diag_disabled': 'Disabled in this profile.',
@@ -442,7 +439,7 @@ const Map<String, String> _en = {
   'mobileSubmitted': 'Sent to relay · awaiting device confirmation',
   'mobileReconnect': 'Reconnect to relays',
   'mobileDisclosure':
-      'Messenger is an independent client for the SimpleX network. Pair by invitation or nearby. Online messages use SimpleX over Tor exclusively. Local routes remain available. Direct connections can reveal your IP to contacts. Operators ({providers}) temporarily store encrypted messages. Data charges may apply.',
+      'Messenger is an independent client for the SimpleX network. Enable automatic pairing for all current and future contacts by invitation or nearby. Online messages use SimpleX over Tor exclusively. Local routes remain available. Direct connections can reveal your IP to contacts. Operators ({providers}) temporarily store encrypted messages. Data charges may apply.',
   'operatorConfirm': 'By accepting, you confirm that you meet the age and parental permission requirements. Internet messages use SimpleX over Tor only. Direct calls can reveal your IP.',
   'sourceCodeLink': 'Source code on GitHub',
   'simplexRules':
@@ -1673,10 +1670,7 @@ const Map<String, String> _ro = {
   'monitorOff': 'Inactiv',
   'routeReset': 'Resetează transporturile acestui profil',
   'routeEngine': 'Rutare adaptivă',
-  'diagTitle': 'Diagnostic automat',
-  'diagPrivacy':
-      'Verificări locale. Raportul include starea rutelor și numărători, fără mesaje, nume, adrese sau chei.',
-  'diagCopy': 'Copiază raportul de diagnostic',
+  'pqUnconfirmed': 'Neconfirmat',
   'diagCopied': 'Raport copiat',
   'diagError': 'Copierea raportului a eșuat',
   'diag_disabled': 'Dezactivat în acest profil.',
@@ -2024,7 +2018,7 @@ const Map<String, String> _ro = {
   'mobileSubmitted': 'Preluat de releu · se așteaptă confirmarea telefonului',
   'mobileReconnect': 'Reconectează releele',
   'mobileDisclosure':
-      'Messenger este un client independent pentru rețeaua SimpleX. Asociere prin invitație sau în apropiere. Mesajele online folosesc exclusiv SimpleX prin Tor. Legăturile locale rămân disponibile. Conexiunile directe pot dezvălui contactelor adresa ta IP. Operatorii ({providers}) stochează temporar mesaje criptate. Se pot aplica tarife de date.',
+      'Messenger este un client independent pentru rețeaua SimpleX. Activezi asocierea automată pentru toate contactele actuale și viitoare, prin invitație sau în apropiere. Mesajele online folosesc exclusiv SimpleX prin Tor. Legăturile locale rămân disponibile. Conexiunile directe pot dezvălui contactelor adresa ta IP. Operatorii ({providers}) stochează temporar mesaje criptate. Se pot aplica tarife de date.',
   'operatorConfirm': 'Prin acceptare confirmi că îndeplinești cerințele de vârstă și acord parental. Mesajele online folosesc exclusiv SimpleX prin Tor. Apelurile directe pot dezvălui IP-ul.',
   'sourceCodeLink': 'Cod sursă pe GitHub',
   'simplexRules':

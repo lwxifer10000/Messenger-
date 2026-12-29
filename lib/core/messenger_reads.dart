@@ -72,10 +72,11 @@ extension _Reads on _Base {
     chat['pendingReads'] = pending
         .skip(max(0, pending.length - _window))
         .toList();
+    _delivery.readTimers.remove(chat.id)?.cancel();
     _wakeReads(chat.id);
   }
 
-  void _wakeReads(String peer) {
+  void _wakeReads(String peer, {int delayMs = 250}) {
     final q = _delivery;
     if (!_readsAllowed(peer) ||
         chatOf(peer)?['pendingReads'] == null ||
@@ -83,7 +84,7 @@ extension _Reads on _Base {
         q.reading.contains(peer)) {
       return;
     }
-    q.readTimers[peer] = Timer(const Duration(milliseconds: 250), () {
+    q.readTimers[peer] = Timer(Duration(milliseconds: delayMs), () {
       q.readTimers.remove(peer);
       if (!q.closed) fire(_sendReads(peer));
     });
@@ -173,6 +174,13 @@ extension _Reads on _Base {
             // Keep pendingReads for a later route.
           }
         }
+        if (!sent && waitForAck) {
+          for (final id in ids) {
+            if (attempts[(peer, id)] == time + 15000) {
+              attempts.remove((peer, id));
+            }
+          }
+        }
         if (!sent || !current()) return;
         if (waitForAck) continue;
         for (final id in ids) {
@@ -184,6 +192,15 @@ extension _Reads on _Base {
       }
     } finally {
       session.reading.remove(peer);
+      if (active() && (mobile.available(peer) || (!tor && _localLink(peer) != null))) {
+        final pending = _ids(chat, 'pendingReads');
+        if (pending.isNotEmpty) {
+          final time = now();
+          final due = pending.map((id) => session.readAttempts[(peer, id)] ?? time)
+              .reduce(min);
+          _wakeReads(peer, delayMs: (due - time).clamp(2000, 15000));
+        }
+      }
     }
   }
 

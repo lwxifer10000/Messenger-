@@ -12,7 +12,6 @@ import 'radio_layout.dart';
 Future<void> enableSimplexRelay(
   BuildContext context, {
   String? contact,
-  bool invitation = false,
   bool review = false,
 }) async {
   final relay = api.core.mobile;
@@ -42,7 +41,7 @@ Future<void> enableSimplexRelay(
       pageBuilder: (context, _, _) => RadioSheet(
         t('mobileFallback'),
         t(
-          contact == null && !invitation ? 'mobileDisclosure' : 'smpDisclosure',
+          contact == null ? 'mobileDisclosure' : 'smpDisclosure',
           {'providers': policy.providers},
         ),
         body: StatefulBuilder(
@@ -101,7 +100,7 @@ Future<void> enableSimplexRelay(
       if (review) {
         await relay.renewTerms(policy);
       } else {
-        await relay.enable(policy, only: contact, invitation: invitation);
+        await relay.enable(policy, only: contact);
       }
     } catch (_) {
       if (context.mounted) toast(t('mobileError'));

@@ -377,6 +377,12 @@ extension _Internet on _Base {
           body['id'] as String,
           onion: onionReceipt != null,
         );
+        // A one-way conversation can still negotiate an upgrade. Only use
+        // the pinned peer's authenticated capability on a live SMP lane.
+        if (lane != null && body['pq1'] == true && enabled() &&
+            peer != null && identical(contactOf(id), peer) && peer.ik == b64(r.ik)) {
+          fire(_upgrade(peer, 'hint', Uint8List(0)));
+        }
         accepted = true;
         return;
       }

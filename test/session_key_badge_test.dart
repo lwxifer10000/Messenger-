@@ -515,6 +515,8 @@ void main() {
         expect(find.byTooltip('Triple Ratchet\n${t(hint)}'), findsOneWidget);
         expect(badge, findsNothing);
         expect(keyIcon, findsOneWidget);
+        expect(find.text('Copy diagnostic report'), findsNothing);
+        if (!group) expect(find.text(t('pqUnconfirmed')), findsOneWidget);
         expect(
           find.byTooltip(t(group ? 'pqGroupPending' : 'pqSinglePending')),
           findsOneWidget,

@@ -1017,9 +1017,15 @@ class ChatViewState extends State<ChatView> {
           _window != page ||
           _pageBusy ||
           ModalRoute.isCurrentOf(context) == false ||
-          chat?.unread != unread ||
           !scroll.hasClients ||
           scroll.position.isScrollingNotifier.value) {
+        return;
+      }
+      if (chat?.unread != unread) {
+        // Another message arrived during layout. Re-evaluate visibility
+        // after that frame instead of losing the pending read.
+        _readAfterFrame(context);
+        WidgetsBinding.instance.ensureVisualUpdate();
         return;
       }
       final atEnd = page?.later != true && scroll.position.extentAfter < 2;

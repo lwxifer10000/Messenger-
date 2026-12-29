@@ -8,7 +8,7 @@ import 'package:ripplo/core/direct_document.dart' show documentChannel;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/messenger_core.dart';
-import 'package:ripplo/core/app_state.dart' show Msg;
+import 'package:ripplo/core/app_state.dart' show Msg, SecurityProfile;
 import 'package:ripplo/crypto/contact_card_codec.dart';
 import 'package:ripplo/util/js_compat.dart' as clock;
 import 'package:ripplo/data/app_database.dart';
@@ -767,6 +767,60 @@ void main() {
       await remotePair(a, b);
     },
   );
+  for (final restore in [false, true]) {
+    test('204 existing contacts recover automatically, wifi and mobile, reserve=$restore', () async {
+      final x = Mailbox(), y = Mailbox();
+      x.other = y;
+      y.other = x;
+      final a = await phone('Ada', x, legacy: false);
+      final b = await phone('Ana', y, legacy: false);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      var dropped = 0;
+      if (!restore) {
+        connect(a.mesh, b.mesh);
+        await waitFor(() => [a,b].every((u) =>
+            u.state.neighbors.any((n) => n['card'] != null)));
+      }
+      for (final (u, peer) in [(a, b), (b, a)]) {
+        await u.core.setVerified(peer.id, 'manual');
+        if (restore) {
+          x.linked = y.linked = true;
+          final key = 'smpFallback/${u.id}/${peer.id}';
+          await u.core.db.put('kv', '$key/spares', {'reserve': 1});
+          await u.core.db.put('kv', '$key/1', {'conn': 1, 'cursor': 0});
+        } else {
+          u.mesh.sendHook = (_) async { dropped++; return 0; };
+        }
+      }
+      await Future.wait([a.core.mobile.enable(localPolicy), b.core.mobile.enable(localPolicy)]);
+      if (!restore) {
+        await waitFor(() => dropped >= 2);
+        a.mesh.sendHook = b.mesh.sendHook = null;
+      }
+      bool ready() => a.core.mobile.available(b.id) && b.core.mobile.available(a.id);
+      await waitFor(ready, 12000);
+      for (final (u, peer) in [(a, b), (b, a)]) {
+        u.mesh.offline = true;
+        u.mesh.emit('neighbor', {'node': peer.mesh.node, 'up': false});
+        await u.core.saveSettings({'readReceipts': true});
+      }
+      path(b, 'mobile', 2);
+      final m = await a.core.sendText(b.id, 'wifi to cellular');
+      await waitFor(() => m.status == 'delivered', 12000);
+      expect(m['deliveredViaTor'], true);
+      b.core.markRead(a.id);
+      await waitFor(() => m['readByPeer'] == true, 10000);
+      for (final u in [a, b]) {
+        await u.core.changeSecurityProfile(SecurityProfile.maximum);
+      }
+      final reply = await b.core.sendText(a.id, 'private reply');
+      await waitFor(() => reply.status == 'delivered', 15000);
+      expect(reply['deliveredViaTor'], true);
+      expect(a.state.msgs(b.id)!.where((m) => m.text == reply.text), hasLength(1));
+    }, timeout: const Timeout(Duration(seconds: 70)));
+  }
+
   test('203 missed discovery events repair existing contacts without opening a chat', () async {
     final x = Mailbox(), y = Mailbox();
     x.other = y;

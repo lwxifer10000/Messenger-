@@ -1,5 +1,3 @@
-import '../../services/private_clipboard.dart';
-import '../ui_request_state.dart' show toast;
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';

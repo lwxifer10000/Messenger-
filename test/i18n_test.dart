@@ -36,9 +36,7 @@ void main() {
 
       'routeReset',
       'routeEngine',
-      'diagTitle',
-      'diagPrivacy',
-      'diagCopy',
+      'pqUnconfirmed',
       'diagCopied',
       'diagError',
       'diag_disabled',

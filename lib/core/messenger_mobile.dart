@@ -29,6 +29,7 @@ class MobileFallback {
   final _accepting = <int>{};
   final _busy = <String>{};
   final _lastProbe = <String, int>{};
+  final _probeDelay = <String, int>{};
   final _missingRoute = <String>{};
   static const _repairLane = '@repair';
   final _readyReply = <String, int>{};
@@ -562,6 +563,7 @@ class MobileFallback {
     _resetHealth();
     _ready.remove(id);
     _lastProbe.remove(id);
+    _probeDelay.remove(id);
     _readyReply.remove(id);
     _lastSync = _lastProbeScan = 0;
     _core.state.touch();
@@ -1157,9 +1159,9 @@ class MobileFallback {
     final gap = _core.tm('smpHealth');
     _nextHealth = clock + gap;
     final paths = <(int, int)>{
-      for (final entry in _slots.entries)
-        if (_known(entry.key))
-          for (final conn in [entry.value, ...?_spares[entry.key]?.values])
+      for (final id in {..._slots.keys, ..._spares.keys})
+        if (_known(id))
+          for (final conn in [if (_slots[id] case final int slot) slot, ...?_spares[id]?.values])
             if (links[conn] case final SxContact p) (p.id, conn),
     }.toList();
     final before = (subscribed, suspended);
@@ -2141,6 +2143,7 @@ class MobileFallback {
       _resetHealth();
       _ready.clear();
       _lastProbe.clear();
+      _probeDelay.clear();
       _readyReply.clear();
       _lastSync = _lastProbeScan = 0;
     } finally {
@@ -2281,6 +2284,7 @@ class MobileFallback {
     }
     _loaded.remove(id);
     _lastProbe.remove(id);
+    _probeDelay.remove(id);
     _readyReply.remove(id);
     if (enabled && !_all && _exceptions.contains(id)) {
       final next = {..._exceptions}..remove(id);
@@ -2369,6 +2373,7 @@ class MobileFallback {
   void reconnect() {
     if (!_maintain) return;
     _lastProbe.clear();
+    _probeDelay.clear();
     _readyReply.clear();
     _rebindAfter = null;
     _network();
@@ -2540,6 +2545,10 @@ class MobileFallback {
         _reported = epoch;
         if (!offline && reboundPeers != null) {
           // A new network can replace an apparently successful uplink.
+          for (final id in _ready.keys) {
+            _core._delivery.readTimers.remove(id)?.cancel();
+            _core._wakeReads(id);
+          }
           _core._delivery.readAttempts.updateAll((key, due) => 0);
         }
         _lastSync = 0;
@@ -2580,6 +2589,7 @@ class MobileFallback {
         // Relative retry deadlines must not freeze when wall time rolls back.
         _lastReconnect = 0;
         _lastProbe.clear();
+        _probeDelay.clear();
         _penaltyUntil.clear();
         _askedReceipt.updateAll(
           (_, r) => (
@@ -2677,9 +2687,13 @@ class MobileFallback {
       await _processInvites(engine, links, current);
       if (!current()) return;
       final reviews = <({String id, int contact, bool fresh})>[];
-      for (final entry in _slots.entries.toList()) {
-        final id = entry.key;
-        final queued = [entry.value, ...?_spares[id]?.values];
+      // A restored phone may retain a working reserve without the main row.
+      for (final id in {..._slots.keys, ..._spares.keys}) {
+        final primary = _slots[id];
+        final queued = <int>{
+          ?primary,
+          ...?_spares[id]?.values,
+        };
         final open = [
           for (final slot in queued)
             if (links[slot] != null) links[slot]!,
@@ -2695,6 +2709,7 @@ class MobileFallback {
           continue;
         }
         _missingRoute.remove(id);
+        _probeDelay.remove(id);
         final recovered = _spares[id]?[_repairLane];
         if (recovered != null && links.containsKey(recovered)) {
           final lane = links[recovered]!;
@@ -2731,7 +2746,7 @@ class MobileFallback {
           _laneRetry.remove(slot);
           var blocked = false;
           try {
-            final key = slot == entry.value ? _key(id) : '${_key(id)}/$slot';
+            final key = slot == primary ? _key(id) : '${_key(id)}/$slot';
             final row = await _core.db.get('kv', key);
             if (row is! Map || row['conn'] != slot) continue;
             final last = (row['cursor'] as int?) ?? 0;
@@ -2900,7 +2915,7 @@ class MobileFallback {
             }
             if (current() &&
                 available(id) &&
-                _slots[id] == entry.value &&
+                _slots[id] == primary &&
                 (pending ||
                     expired ||
                     last != page.cursor ||
@@ -3046,13 +3061,16 @@ class MobileFallback {
   void _probeContact(String id) {
     if (!_allowed || offline || !_known(id) || paired(id) ||
         _core._suspendTraffic || _core.state.insecureStorage || !torReady ||
-        !_loaded.contains(id) || (_slots.containsKey(id) && !_missingRoute.contains(id)) ||
+        !_loaded.contains(id) || ((_slots.containsKey(id) || _spares[id]?.isNotEmpty == true) && !_missingRoute.contains(id)) ||
         _joining(id) || _busy.contains(id) || !_canSignal(id)) {
       return;
     }
     final time = now();
     final last = _lastProbe[id];
-    if (last != null && time >= last && time - last < 30000) return;
+    // A lost first request must not outlast the call setup window.
+    final delay = _probeDelay[id] ?? 2000;
+    if (last != null && time >= last && time - last < delay) return;
+    _probeDelay[id] = last == null ? 2000 : min(30000, delay * 2);
     _lastProbe[id] = time;
     fire(_control(id, _routeRequest(id)));
   }
@@ -3072,7 +3090,9 @@ class MobileFallback {
   bool _readingContacts = false;
 
   bool _needsSnapshot(String id) =>
-      !_background && !_core.state.lockedCall && !_core.state.settings.hidden &&
+      !_background && !_core.state.lockedCall &&
+      (!_core.state.settings.hidden ||
+          _core.helloCards.values.any((card) => card['id'] == id)) &&
       canRefreshNearby(id) && !paired(id) && !_joining(id) &&
       (!_slots.containsKey(id) || _missingRoute.contains(id)) &&
       !_canSignal(id) && !_core.state.hidesChat(id);
@@ -3109,6 +3129,9 @@ class MobileFallback {
         if (node is! String || node.isEmpty || n['up'] == false ||
             n['medium'] == 'lora' || n['bridge'] == true ||
             _core.bridges.contains(node) || _core.byed.contains(node)) {
+          continue;
+        }
+        if (_core.state.settings.hidden && _core.helloCards[node]?['id'] != id) {
           continue;
         }
         final known = _core.state.neighbors.where((item) => item.node == node).firstOrNull;
@@ -3151,6 +3174,7 @@ class MobileFallback {
   void repair(String id) {
     if (!_allowed || !_known(id)) return;
     _lastProbe.remove(id);
+    _probeDelay.remove(id);
     _readyReply.remove(id);
     _lastSync = _lastProbeScan = 0;
     _core._wakeReads(id);
@@ -3170,10 +3194,14 @@ class MobileFallback {
         identical(peer, _core.contactOf(id)) && (!_tor || torReady) &&
         (!paired(id) || (msg['recover'] == true && _verifiedForRepair(id)));
     if (!current()) return;
-    if (_canSignal(id)) {
+    final link = _core._localLink(id);
+    if (link != null && _canSignal(id)) {
       final packet = await _core.buildPacket(peer, msg, true);
-      if (!current() || !_canSignal(id)) return;
-      await _core.transmit(packet, null, 'local');
+      if (!current() || !_canSignal(id) ||
+          _core._localLink(id)?.node != link.node) {
+        return;
+      }
+      await _core.transmit(packet, 5000, link.node);
     }
   }
 

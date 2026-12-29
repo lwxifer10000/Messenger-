@@ -193,9 +193,7 @@ class _AddContactSheetState extends State<AddContactSheet>
         }
         if (remote != null && !api.core.mobile.enabled) {
           final request = _seen;
-          final existing = _state.contact(remote.id);
-          await enableSimplexRelay(context, invitation: existing == null,
-              contact: existing?.id);
+          await enableSimplexRelay(context);
           if (!mounted || !identical(request, ui.add) || !api.core.mobile.enabled) {
             _busy = false;
             return;
@@ -244,13 +242,13 @@ class _AddContactSheetState extends State<AddContactSheet>
       } else {
         final request = _seen;
         final local = widget.inviteLink;
-        // A shared online invitation enrolls just this exchange. Keep the
-        // offline QR and verification views independent of relay consent.
+        // The global disclosure includes existing contacts. Offline QR and
+        // verification remain independent of relay consent.
         if (local == null && widget.state == null && !_verify) {
           final mobile = api.core.mobile;
           if (mobile.supported && !mobile.enabled && !mobile.offline &&
               !api.core.internet.radioOnly && !_state.insecureStorage) {
-            await enableSimplexRelay(context, invitation: true);
+            await enableSimplexRelay(context);
             if (!mounted || !identical(request, ui.add) || _verify) return;
           }
         }
