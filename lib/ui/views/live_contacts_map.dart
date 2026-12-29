@@ -60,6 +60,8 @@ class _LiveContactsMapState extends State<LiveContactsMap>
   bool needsSelection = false;
   late bool focused;
   AtlasCamera? manual, start;
+  AtlasViewAngle angle = const AtlasViewAngle(), initialAngle = const AtlasViewAngle();
+  Offset initialFocal = Offset.zero;
   Offset anchor = Offset.zero;
   int revision = 0;
   StreetRoute? route;
@@ -423,7 +425,8 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                       builder: (context, box) {
                         final center = box.biggest.center(Offset.zero);
                         Offset at(ChatPoint point) =>
-                            center + camera.offset(project(point));
+                            center + angle.project(camera.offset(project(point)));
+                        Offset flat(ChatPoint point) => center + camera.offset(project(point));
                         void zoom(double by) => setState(() {
                           manual = camera.move(Offset.zero, Offset.zero, by);
                           start = null;
@@ -437,18 +440,26 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                               behavior: HitTestBehavior.opaque,
                               onScaleStart: (d) {
                                 start = camera;
-                                anchor = d.localFocalPoint - center;
+                                initialAngle = angle;
+                                initialFocal = d.localFocalPoint - center;
+                                anchor = angle.ground(initialFocal);
                               },
                               onScaleUpdate: (d) {
                                 if (start != null) {
-                                  setState(
-                                    () => manual = start!.move(
-                                      anchor,
-                                      d.localFocalPoint - center,
-                                      math.log(math.max(.01, d.scale)) /
-                                          math.ln2,
-                                    ),
-                                  );
+                                  setState(() {
+                                    final focal = d.localFocalPoint - center;
+                                    final tilt = initialAngle.pitch > 0 && d.pointerCount >= 2;
+                                    if (tilt) {
+                                      angle = AtlasViewAngle(
+                                        initialAngle.yaw + d.rotation,
+                                        (initialAngle.pitch + (initialFocal.dy - focal.dy) / 220)
+                                            .clamp(.24, 1.04).toDouble(),
+                                      );
+                                    }
+                                    final target = tilt ? Offset(focal.dx, initialFocal.dy) : focal;
+                                    manual = start!.move(anchor, angle.ground(target),
+                                        math.log(math.max(.01, d.scale)) / math.ln2);
+                                  });
                                 }
                               },
                               onDoubleTap: () => zoom(1),
@@ -462,6 +473,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                                     null,
                                     null,
                                     c,
+                                    angle: angle,
                                   ),
                                 ),
                               ),
@@ -470,11 +482,12 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                               IgnorePointer(
                                 child: CustomPaint(
                                   painter: _RouteLine(
-                                    route?.path.map(at).toList() ??
-                                        [at(me), at(target.point)],
+                                    route?.path.map(flat).toList() ??
+                                        [flat(me), flat(target.point)],
                                     c.action,
                                     route != null,
                                     camera.pixels,
+                                    angle,
                                   ),
                                 ),
                               ),
@@ -644,6 +657,29 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                                         ),
                                       ),
                                   ],
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              right: 8,
+                              bottom: 62,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: c.surface.withValues(alpha: .96),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: RIconBtn(
+                                  key: const ValueKey('live-atlas-dimension'),
+                                  label: angle.pitch == 0 ? '3D' : '2D',
+                                  onTap: () => setState(() {
+                                    start = null;
+                                    angle = angle.pitch == 0
+                                        ? const AtlasViewAngle(0, .74)
+                                        : const AtlasViewAngle();
+                                  }),
+                                  child: Text(angle.pitch == 0 ? '3D' : '2D',
+                                    style: TextStyle(color: c.actionText, fontSize: 14,
+                                      fontWeight: FontWeight.w700)),
                                 ),
                               ),
                             ),
@@ -929,7 +965,8 @@ class _LiveContactsMapState extends State<LiveContactsMap>
 }
 
 class _RouteLine extends CustomPainter {
-  const _RouteLine(this.points, this.color, this.road, this.worldWidth);
+  const _RouteLine(this.points, this.color, this.road, this.worldWidth, this.angle);
+  final AtlasViewAngle angle;
   final double worldWidth;
   final List<Offset> points;
   final Color color;
@@ -942,9 +979,12 @@ class _RouteLine extends CustomPainter {
       ..strokeWidth = road ? 4 : 2
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
+    canvas.save();
+    angle.transform(canvas, size.center(Offset.zero));
     for (final part in atlasPathParts(points, worldWidth, size.width / 2)) {
       _paintPart(canvas, size, pen, part);
     }
+    canvas.restore();
   }
 
   void _paintPart(Canvas canvas, Size size, Paint pen, List<Offset> points) {
@@ -977,7 +1017,7 @@ class _RouteLine extends CustomPainter {
       !listEquals(points, old.points) ||
       color != old.color ||
       road != old.road ||
-      worldWidth != old.worldWidth;
+      angle != old.angle || worldWidth != old.worldWidth;
 }
 
 class _LivePulse extends CustomPainter {
