@@ -761,6 +761,14 @@ class MeshBridge
     return result['enabled'] == true;
   }
 
+  Future<Map<String, Object?>> alertStatus({
+    bool test = false,
+    bool ro = false,
+    bool preview = false,
+  }) async => _map(await _call('alertStatus', {
+    'test': test, 'ro': ro, 'preview': preview,
+  }));
+
   Future<void> notificationOptions(String channel) async {
     await _call('notificationOptions', {'channel': channel});
   }
