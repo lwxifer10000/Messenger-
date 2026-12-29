@@ -262,6 +262,9 @@ extension _RoutedFiles on MobileFallback {
       _saveFileState(id, m, {
         if (adaptive) 'span': span,
         if (adaptive) 'sentAt': sentAt,
+        if (adaptive && start > 0) 'parts': total,
+        if (adaptive && resume && last == path && attempt == 1 &&
+            old?['estimateUntil'] is int) 'estimateUntil': old?['estimateUntil'],
         'sha': sha,
         'next': start,
         'path': path.name,
@@ -382,6 +385,10 @@ extension _RoutedFiles on MobileFallback {
           if (adaptive && elapsed >= 0 && elapsed <= 60000) 'sampleMs': elapsed,
           'sha': sha,
           'next': next,
+          if (adaptive) 'parts': total,
+          if (adaptive && next > start && elapsed > 0 && elapsed <= 60000 &&
+              state['tries'] == 1)
+            'estimateUntil': now() + (elapsed * (total - next) ~/ (next - start)),
           'due': 0,
           'tries': 0,
           'path': path.name,
