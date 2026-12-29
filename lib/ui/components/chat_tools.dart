@@ -63,17 +63,206 @@ class EmojiSheet extends StatefulWidget {
   State<EmojiSheet> createState() => _EmojiSheetState();
 }
 
-const _tints = [
-  0xffffc539,
-  0xffff4879,
-  0xff55acff,
-  0xffff943d,
-  0xffde60ff,
-  0xffff515b,
-  0xffffcc39,
-  0xff598dff,
-  0xff45deec,
-];
+const _emojiKeywords = <String, String>{
+  '😀': 'smile zambet vesel',
+  '😄': 'happy bucurie',
+  '😂': 'laugh ras lacrimi',
+  '🤣': 'rofl ras',
+  '🥰': 'love iubire inimi',
+  '😊': 'blush zambet',
+  '😍': 'love ochi inima',
+  '😘': 'kiss pup sarut',
+  '😎': 'cool ochelari',
+  '🤔': 'think gandesc',
+  '🥳': 'party petrecere',
+  '🤗': 'hug imbratisare',
+  '😴': 'sleep somn',
+  '😢': 'sad trist lacrima',
+  '😭': 'cry plans lacrimi',
+  '😡': 'angry furios nervos',
+  '😱': 'scared frica',
+  '😇': 'angel inger',
+  '😅': 'sweat transpiratie',
+  '🙃': 'upside invers',
+  '😉': 'wink clipit',
+  '🤩': 'star stele',
+  '😋': 'yum pofta',
+  '🥹': 'tears lacrimi',
+  '❤️': 'heart inima iubire rosu',
+  '💕': 'hearts inimi iubire',
+  '💔': 'broken heart inima franta',
+  '👍': 'like da bine sus',
+  '👎': 'dislike jos nu',
+  '👏': 'clap aplauze',
+  '🙌': 'hands maini',
+  '💪': 'strong forta muschi',
+  '👌': 'ok bine',
+  '🤝': 'handshake acord',
+  '🙏': 'pray rugaciune multumesc',
+  '👋': 'wave salut pa',
+  '✌️': 'peace pace',
+  '🤞': 'luck noroc degete',
+  '🫶': 'love maini inima',
+  '🎉': 'party petrecere',
+  '🔥': 'fire foc',
+  '✨': 'sparkles sclipici',
+  '💯': 'hundred suta',
+  '✅': 'check da corect',
+  '❌': 'cross nu gresit',
+  '⚠️': 'warning atentie',
+  '💬': 'chat mesaj',
+  '🎁': 'gift cadou',
+  '🌍': 'earth glob pamant',
+  '🌲': 'tree brad',
+  '⛰️': 'mountain munte',
+  '🥾': 'boot gheata',
+  '🏕️': 'camp cort',
+  '🧭': 'compass busola',
+  '📡': 'signal antena',
+  '📍': 'pin locatie',
+  '🗺️': 'map harta',
+  '🚲': 'bike bicicleta',
+  '🚙': 'car masina',
+  '🚂': 'train tren',
+  '🌞': 'sun soare',
+  '🌙': 'moon luna',
+  '🌧️': 'rain ploaie',
+  '❄️': 'snow zapada',
+  '🐶': 'dog caine',
+  '🐱': 'cat pisica',
+  '🦊': 'fox vulpe',
+  '🐻': 'bear urs',
+  '🐼': 'panda urs',
+  '🦉': 'owl bufnita',
+  '🐺': 'wolf lup',
+  '🐰': 'rabbit iepure',
+  '😜': 'tongue limba',
+  '🤪': 'crazy nebun',
+  '😝': 'tongue limba',
+  '😆': 'laugh ras',
+  '😁': 'grin zambet',
+  '😃': 'happy vesel',
+  '😏': 'smirk zambet',
+  '🤭': 'giggle ras',
+  '🤫': 'quiet liniste',
+  '🤓': 'nerd ochelari',
+  '🧐': 'monocle monoclu',
+  '😌': 'calm liniste',
+  '🥺': 'please te rog',
+  '😬': 'grimace grimasa',
+  '😮': 'wow surpriza',
+  '😲': 'shocked uimit',
+  '😵': 'dizzy ametit',
+  '🤯': 'mind blown soc',
+  '😷': 'mask masca',
+  '🤒': 'sick febra',
+  '🤧': 'sneeze raceala',
+  '😤': 'angry nervos',
+  '😈': 'devil diavol',
+  '👻': 'ghost fantoma',
+  '🎵': 'music muzica nota',
+  '🎶': 'music muzica note',
+  '🎸': 'guitar chitara',
+  '🎤': 'microphone microfon',
+  '🎧': 'headphones casti',
+  '🎹': 'piano pian',
+  '🎺': 'trumpet trompeta',
+  '🥁': 'drum toba',
+  '🎂': 'cake tort aniversare',
+  '🎈': 'balloon balon',
+  '🎊': 'party confetti',
+  '🎆': 'fireworks artificii',
+  '🎇': 'sparkler artificii',
+  '🏆': 'trophy trofeu',
+  '⚽': 'football soccer fotbal',
+  '🏀': 'basketball baschet',
+  '🎯': 'target tinta',
+  '🚀': 'rocket racheta',
+  '🌟': 'star stea',
+  '🌈': 'rainbow curcubeu',
+  '💙': 'blue heart inima albastra',
+  '💚': 'green heart inima verde',
+  '💛': 'yellow heart inima galbena',
+  '💜': 'purple heart inima mov',
+  '🍉': 'watermelon pepene',
+  '🍓': 'strawberry capsuna',
+  '🍒': 'cherry cirese',
+  '🍎': 'apple mar',
+  '🍋': 'lemon lamaie',
+  '🍍': 'pineapple ananas',
+  '🍇': 'grapes struguri',
+  '🍑': 'peach piersica',
+  '🍕': 'pizza',
+  '🍔': 'burger',
+  '🍟': 'fries cartofi',
+  '🍩': 'donut gogoasa',
+  '🍫': 'chocolate ciocolata',
+  '☕': 'coffee cafea',
+  '🍺': 'beer bere',
+  '🥂': 'cheers noroc vin',
+  '🐵': 'monkey maimuta',
+  '🐣': 'chick pui',
+  '🐸': 'frog broasca',
+  '🐝': 'bee albina',
+  '🦋': 'butterfly fluture',
+  '🦄': 'unicorn',
+  '🐬': 'dolphin delfin',
+  '🐳': 'whale balena',
+  '🖕': 'finger deget',
+  '🤬': 'angry injuraturi',
+  '🥊': 'boxing box',
+  '😒': 'bored plictisit',
+  '🙄': 'eyes ochi',
+  '😑': 'expressionless indiferent',
+  '😐': 'neutral neutru',
+  '🤨': 'eyebrow spranceana',
+  '😠': 'mad nervos',
+  '👿': 'devil drac',
+  '💩': 'poop rahat',
+  '🤡': 'clown clovn',
+  '👺': 'goblin masca',
+  '👹': 'monster monstru',
+  '💀': 'skull craniu',
+  '☠️': 'death moarte',
+  '🤢': 'nausea greata',
+  '🤮': 'vomit voma',
+  '👊': 'punch pumn',
+  '✊': 'fist pumn',
+  '🤌': 'fingers degete',
+  '🤦': 'facepalm palma',
+  '💢': 'anger nervi',
+  '🚫': 'stop interzis',
+  '🇷🇴': 'flag steag romania tricolor',
+  '🔵': 'blue albastru',
+  '🟡': 'yellow galben',
+  '🔴': 'red rosu',
+  '🏰': 'castle castel',
+  '🧛': 'vampire dracula',
+  '🦇': 'bat liliac',
+  '🐎': 'horse cal',
+  '🐑': 'sheep oaie',
+  '🐕': 'dog caine',
+  '🦌': 'deer cerb',
+  '🦅': 'eagle vultur',
+  '🏔️': 'mountain munte',
+  '🌻': 'sunflower floarea soarelui',
+  '🌽': 'corn porumb',
+  '🥨': 'pretzel covrig',
+  '🥖': 'bread paine',
+  '🧀': 'cheese branza',
+  '🍖': 'meat carne',
+  '🍲': 'soup ciorba',
+  '🍐': 'pear para',
+  '🎻': 'violin vioara',
+  '🪗': 'accordion acordeon',
+  '🏟️': 'stadium stadion',
+};
+
+String _foldEmoji(String value) => value.trim().toLowerCase()
+    .replaceAll(RegExp('[ăâ]'), 'a')
+    .replaceAll('î', 'i')
+    .replaceAll(RegExp('[șş]'), 's')
+    .replaceAll(RegExp('[țţ]'), 't');
 // dart format off
 const _categories = [
   ('emojiFaces', LucideData('Smile', [6,12,12,9.5,9.5,6,9,10,.4,.4,6,15,10,.4,.4,0,8,14,3,12,19,16,14])),
@@ -90,26 +279,38 @@ const _categories = [
 
 class _EmojiSheetState extends State<EmojiSheet> {
   int index = 0;
-  int _selection = 0;
-  void _select(int i) => setState(() {
-    index = i;
-    _selection++;
-  });
-  BoxDecoration _panel(RipploColors c) {
-    final tint = Color(_tints[index]);
-    return BoxDecoration(
-      borderRadius: BorderRadius.circular(22),
-      gradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          Color.alphaBlend(c.action.withValues(alpha: .17), c.surface2),
-          c.surface2,
-          Color.alphaBlend(tint.withValues(alpha: .06), c.surface),
-        ],
-      ),
-      border: Border.all(color: c.actionText.withValues(alpha: .28)),
-    );
+  final _search = TextEditingController();
+  final _focus = FocusNode();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _select(int i) {
+    _focus.unfocus();
+    _search.clear();
+    setState(() {
+      index = i;
+      _query = '';
+    });
+  }
+
+  List<String> _results() {
+    if (_query.isEmpty) return index == emojiSets.length ? _recent : emojiSets[index];
+    final words = _query.split(RegExp(r'\s+'));
+    return [
+      for (final (i, row) in emojiSets.indexed)
+        for (final symbol in row)
+          if (words.every((word) =>
+              symbol.contains(word) ||
+              (_emojiKeywords[symbol] ?? '').contains(word) ||
+              _foldEmoji(t(_categories[i].$1)).contains(word)))
+            symbol,
+    ];
   }
 
   void _pick(String symbol) {
@@ -132,103 +333,31 @@ class _EmojiSheetState extends State<EmojiSheet> {
   Widget _category(int i) {
     final c = context.rc;
     final (label, glyph) = _categories[i];
-    final selected = i == index;
-    final tint = Color(_tints[i]);
-    final color = selected
-        ? c.onAction
-        : c.surface2.computeLuminance() > .45
-        ? Color.lerp(tint, const Color(0xff000000), .44)!
-        : tint;
-    final shake = _selection == 0 || selected;
+    final selected = i == index && _query.isEmpty;
     return Pressable(
       label: t(label),
       selected: selected,
-      radius: 16,
+      radius: 12,
       onTap: () => _select(i),
       builder: (_, pressed) => AnimatedScale(
-        scale: pressed ? .88 : 1,
+        scale: pressed ? .9 : 1,
         duration: motion(context, kMotion),
-        curve: kMotionCurve,
-        child: Center(
-          child: AnimatedContainer(
-            duration: motion(context, kMotion),
-            curve: kMotionCurve,
-            margin: const EdgeInsets.all(3),
-            width: selected ? 86 : 39,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: selected ? c.action : tint.withValues(alpha: .14),
-              borderRadius: BorderRadius.circular(15),
-              border: Border.all(
-                color: selected
-                    ? c.onAction.withValues(alpha: .28)
-                    : tint.withValues(alpha: .42),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: selected
-                      ? c.action.withValues(alpha: .36)
-                      : tint.withValues(alpha: .11),
-                  blurRadius: 9,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: TweenAnimationBuilder<double>(
-              key: ValueKey((label, selected ? _selection : 0)),
-              duration: motion(
-                context,
-                Duration(milliseconds: _selection == 0 ? 850 : 480),
-              ),
-              tween: Tween(begin: shake ? 0.0 : 1.0, end: 1.0),
-              builder: (_, v, child) {
-                final t = _selection == 0
-                    ? ((v - i * .05) / .60).clamp(0.0, 1.0)
-                    : v;
-                final ease = math.sin(t * math.pi);
-                return Transform.rotate(
-                  key: ValueKey('shake-$label'),
-                  angle: .24 * ease * math.sin(6 * math.pi * t),
-                  child: Transform.scale(scale: 1 + .13 * ease, child: child),
-                );
-              },
-              child: ExcludeSemantics(
-                child: switch (label) {
-                  'emojiFaces' => categoryFace('😀'),
-                  'emojiLove' => categoryFace('❤️'),
-                  'emojiMoods' => categoryFace('😉'),
-                  'emojiRomania' => ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: SizedBox(
-                      width: 24,
-                      height: 17,
-                      child: Row(
-                        children: [
-                          for (final tone in const [
-                            Color(0xff2354bb),
-                            Color(0xffffd331),
-                            Color(0xffec3948),
-                          ])
-                            Expanded(
-                              child: ColoredBox(
-                                color: tone,
-                                child: const SizedBox.expand(),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  _ => Lucide(
-                    glyph,
-                    size: 21,
-                    strokeWidth: kIconStroke,
-                    color: color,
-                  ),
-                },
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Lucide(glyph, size: 21, strokeWidth: kIconStroke,
+                color: selected ? c.actionText : c.text2),
+            const SizedBox(height: 5),
+            AnimatedContainer(
+              duration: motion(context, kMotion),
+              height: 3,
+              width: selected ? 18 : 0,
+              decoration: BoxDecoration(
+                color: c.actionText,
+                borderRadius: BorderRadius.circular(2),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -237,7 +366,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
   @override
   Widget build(BuildContext context) {
     final c = context.rc;
-    final symbols = index == emojiSets.length ? _recent : emojiSets[index];
+    final symbols = _results();
     final title = widget.onReaction == null ? 'Emoji' : t('msgReactions');
     return RSheet(
       label: title,
@@ -249,67 +378,32 @@ class _EmojiSheetState extends State<EmojiSheet> {
           t('close'),
           leading: RIconFrame(_categories.first.$2),
         ),
-        AnimatedContainer(
-          duration: motion(context, kMotion),
-          decoration: _panel(c),
-          child: Padding(
-            padding: const EdgeInsets.all(4),
-            child: LayoutBuilder(
-              builder: (_, bounds) {
-                final columns = bounds.maxWidth >= 432
-                    ? 9
-                    : (bounds.maxWidth / 48).floor().clamp(1, 5);
-                return Wrap(
-                  alignment: WrapAlignment.center,
-                  children: [
-                    for (var i = 0; i < _categories.length; i++)
-                      SizedBox(
-                        width: bounds.maxWidth / columns,
-                        height: 48,
-                        child: _category(i),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: AnimatedSwitcher(
-                duration: motion(context, kMotion),
-                layoutBuilder: (active, previous) => Stack(
-                  alignment: AlignmentDirectional.centerStart,
-                  children: [...previous, ?active],
-                ),
-                child: Text(
-                  t(_categories[index].$1),
-                  key: ValueKey(index),
-                  style: rs(context, RipploText.titleSmall),
-                ),
-              ),
-            ),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: c.action.withValues(alpha: .11),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 3,
-                ),
-                child: Text(
-                  '${symbols.length}',
-                  style: rs(context, RipploText.sub, c.actionText),
-                ),
-              ),
-            ),
-          ],
+        RField(
+          controller: _search,
+          focusNode: _focus,
+          search: true,
+          compactSearch: true,
+          hint: '${t('search')} emoji',
+          textInputAction: TextInputAction.search,
+          onChanged: (value) => setState(() => _query = _foldEmoji(value)),
+          onCloseSearch: _query.isEmpty ? null : () => _select(index),
         ),
         const SizedBox(height: 6),
+        LayoutBuilder(builder: (_, bounds) {
+          final width = math.max(44.0, bounds.maxWidth / _categories.length);
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              for (final i in [emojiSets.length, ...List.generate(emojiSets.length, (i) => i)])
+                SizedBox(width: width, height: 48, child: _category(i)),
+            ]),
+          );
+        }),
+        const SizedBox(height: 6),
+        Text(
+          _query.isEmpty ? t(_categories[index].$1) : '${t('search')} · ${symbols.length}',
+          style: rs(context, RipploText.sub, c.text2),
+        ),
         GestureDetector(
           behavior: HitTestBehavior.opaque,
           onHorizontalDragEnd: (e) {
@@ -322,7 +416,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
           },
           child: AnimatedContainer(
             duration: motion(context, kMotion),
-            decoration: _panel(c),
+            decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: LayoutBuilder(
               builder: (context, box) {
@@ -335,7 +429,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
                     minHeight: (24 / columns).ceil() * 52.0,
                   ),
                   child: symbols.isEmpty
-                      ? Center(child: RSheetText(t('emptyRecent')))
+                      ? Center(child: RSheetText(_query.isEmpty ? t('emptyRecent') : (locale.value == 'ro' ? 'Niciun emoji găsit' : 'No emoji found')))
                       : TweenAnimationBuilder<double>(
                           key: ValueKey(index),
                           tween: Tween(begin: 0, end: 1),
@@ -363,7 +457,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
                                     builder: (_, pressed) => AnimatedScale(
                                       duration: motion(context, kMotion),
                                       curve: kMotionCurve,
-                                      scale: pressed ? 1.12 : 1,
+                                      scale: pressed ? 1.16 : 1.09,
                                       child: Center(
                                         child: AnimatedContainer(
                                           duration: motion(context, kMotion),
@@ -397,9 +491,8 @@ class _EmojiSheetState extends State<EmojiSheet> {
                                           child: EmojiMotion(
                                             symbol,
                                             picker: true,
-                                            phase:
-                                                position % columns +
-                                                position ~/ columns,
+                                            phase: position % columns +
+                                                (position ~/ columns) % 4,
                                           ),
                                         ),
                                       ),
