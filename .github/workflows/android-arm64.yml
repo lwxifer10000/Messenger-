@@ -92,9 +92,6 @@ jobs:
         run: |
           bash tool/simplex/smp.sh
           bash tool/simplex/tor_core.sh
-      - name: Flutter regression suite
-        if: github.ref_name == 'build/messenger-smp-stable-216'
-        run: flutter test --no-pub --concurrency=2 --reporter=compact
       - name: Compile full Release for ARM64 without signing credentials
         if: steps.previous.outputs.reused != 'true'
         run: |
@@ -147,6 +144,26 @@ jobs:
           if apksigner verify "$apk" >/dev/null 2>&1; then exit 1; fi
           python3 tool/inspect_iroh.py "$apk" --without-iroh
           sha256sum "$apk"
+      # Run all four Flutter shards and stress tests in the existing Debian
+      # workflow. Ubuntu text rasterization differs from the golden baseline.
+      - name: Require all communication regressions for this exact candidate
+        if: github.ref_name == 'build/messenger-smp-stable-216'
+        timeout-minutes: 30
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/463153885/runs"
+          while true; do
+            result=$(gh api -X GET "$endpoint" -f event=push -f branch="$GITHUB_REF_NAME" \
+              -f head_sha="$GITHUB_SHA" --jq '.workflow_runs | max_by(.id) | .conclusion // "pending"')
+            echo "Regression status for $GITHUB_SHA = $result"
+            case "$result" in
+              success) break ;;
+              pending) sleep 30 ;;
+              *) exit 1 ;;
+            esac
+          done
       - name: Retain unsigned ARM64 candidate for separate signing
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
