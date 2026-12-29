@@ -557,9 +557,30 @@ class DirectDocuments extends ChangeNotifier {
     offer.started = true;
     offer._clock.start();
     notifyListeners();
-    final node = offer.internet ? null : route(offer.peer, offer.size);
+    var node = offer.internet ? null : route(offer.peer, offer.size);
     var success = false;
     try {
+      // Wait only before consuming the picker token. Never replay a stream
+      // whose final receipt might have been lost or switch its transport.
+      if (!offer.incoming && !offer.internet && node == null && _live(offer)) {
+        offer.setRecovery(true);
+        notifyListeners();
+        for (final ms in const [300, 700, 1500, 2500, 3000]) {
+          await Future<void>.delayed(Duration(milliseconds: ms));
+          if (!_live(offer)) {
+            await discard(offer.token!);
+            return;
+          }
+          node = route(offer.peer, offer.size);
+          if (node != null) break;
+        }
+        offer.setRecovery(false);
+        notifyListeners();
+      }
+      if (!_live(offer)) {
+        if (!offer.incoming) await discard(offer.token!);
+        return;
+      }
       if (offer.internet ? !_permitted(offer) : node == null) {
         if (!offer.incoming) await discard(offer.token!);
         return;
