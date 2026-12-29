@@ -57,13 +57,14 @@ class _DirectCallConsentState extends State<DirectCallConsent> {
     if (await core.mesh.isLocked() || !valid() || _pending != null) {
       return false;
     }
-    // Only the foreground caller's own tap on a verified one-to-one
-    // conversation counts. Keep incoming, group and Maximum prompts.
+    // Starting or answering a verified individual call is an explicit tap.
+    // Keep the prompt for Maximum Privacy and group calls.
     final call = core.state.call;
     if (!core.state.settings.maximum && !core.state.settings.relayOnly &&
         peers.length == 1 &&
         contacts[peers.single]?.identityVerified == true &&
-        call != null && call.dir == 'out' && call.status == 'ringing' &&
+        call != null && (call.dir == 'out' || call.dir == 'in') &&
+        call.status == 'ringing' &&
         call.peer == peers.single && call.id != null) {
       return true;
     }
