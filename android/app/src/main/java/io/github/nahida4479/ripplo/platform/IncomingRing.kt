@@ -3,7 +3,7 @@ package io.github.nahida4479.ripplo.platform
 /** A single notification slot shared by the native inbox and the live relay.
  * An action is valid for just one presentation, even if an offer is re-shown. */
 internal class IncomingRing(private val now: () -> Long) {
-    data class Offer(val peer: String, val id: String, val title: String, val relay: Boolean, val until: Long)
+    data class Offer(val peer: String, val id: String, val title: String, val relay: Boolean, val until: Long, val allowLocked: Boolean = false)
     private val cancelled = linkedMapOf<Pair<String,String>,Long>()
     fun cancelLocal(peer: String, id: String) {
         cancelled[peer to id] = now() + 90000L
