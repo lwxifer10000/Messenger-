@@ -11,6 +11,7 @@ typedef AtlasTile = ({AtlasIndex index, List<AtlasFeature> features});
 typedef AtlasFeature = ({
   String layer,
   String kind,
+  double? heightMeters,
   String name,
   int type,
   List<Float32List> paths,
@@ -156,6 +157,14 @@ String _value(_Reader r) {
   while (r.more) {
     final k = r.number();
     if (k == 10) return r.text();
+    if (k == 48) return r.signed().toString();
+    if (k == 21 || k == 25) {
+      final n = k == 21 ? 4 : 8;
+      if (r.bytes.length - r.i < n) throw const FormatException('numeric tag');
+      final data = ByteData.sublistView(r.bytes, r.i, r.i + n);
+      return (k == 21 ? data.getFloat32(0, Endian.little)
+          : data.getFloat64(0, Endian.little)).toString();
+    }
     if (k == 32 || k == 40) return r.number().toString();
     r.skip(k);
   }
@@ -171,6 +180,7 @@ AtlasFeature? _feature(
 ) {
   var type = 0;
   var kind = '', name = '', ref = '';
+  double? height, levels;
   _Reader? geometry;
   while (r.more) {
     final key = r.number();
@@ -184,6 +194,13 @@ AtlasFeature? _feature(
           }
           final value = values[v];
           switch (keys[k]) {
+            case 'render_height':
+            case 'height':
+              final meters = double.tryParse(value);
+              if (meters != null && meters > 0 && meters <= 1200) height = meters;
+            case 'building:levels':
+              final count = double.tryParse(value);
+              if (count != null && count > 0 && count <= 300) levels = count;
             case 'class':
               kind = value;
             case 'name':
@@ -241,6 +258,7 @@ AtlasFeature? _feature(
   return (
     layer: layer,
     kind: kind,
+    heightMeters: height ?? (levels == null ? null : levels * 3.0),
     name: name,
     type: type,
     paths: paths,
