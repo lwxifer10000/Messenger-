@@ -801,10 +801,9 @@ class _ChatsViewState extends State<ChatsView> {
                       : null,
                   child: MessageReceipt(
                     state: ReceiptState.forMessage(last),
+                    readColor: context.rc.text2,
                     color: last.status == 'failed'
                         ? context.rc.danger
-                        : last['readByPeer'] == true
-                        ? context.rc.actionText
                         : context.rc.text2,
                   ),
                 )
