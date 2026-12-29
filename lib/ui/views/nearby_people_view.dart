@@ -440,12 +440,13 @@ class _PeopleViewState extends State<PeopleView> {
   Widget _radarVisibility(RipploState state) {
     final settings = state.settings;
     final visible = !settings.hidden && !settings.nearbyOff;
-    final label = locale.value == 'ro'
-        ? 'Apari în apropiere 10 minute'
-        : 'Show me nearby for 10 minutes';
+    final ro = locale.value == 'ro';
+    final label = visible
+        ? (ro ? 'Ascunde profilul acum' : 'Hide my profile now')
+        : (ro ? 'Apari în apropiere 10 minute' : 'Show me nearby for 10 minutes');
     final hint = settings.maximum
-        ? 'monitorLocked'
-        : settings.nearbyOff ? 'nearbyOffHint' : 'visibilityHint';
+        ? t('monitorLocked')
+        : settings.nearbyOff ? t('nearbyOffHint') : label;
 
     Future<void> change(bool on) async {
       if (_savingVisibility || !widget.live || !_current ||
@@ -457,6 +458,12 @@ class _PeopleViewState extends State<PeopleView> {
       _savingVisibility = true;
       try {
         await api.saveSettings({'hidden': !on});
+        if (!mounted || !_current || _mode != 1 || widget.lock?.locked == true) return;
+        final shown = !state.settings.hidden && !state.settings.nearbyOff;
+        toast(shown
+            ? (ro ? 'Profil vizibil în apropiere timp de 10 minute'
+                  : 'Profile visible nearby for 10 minutes')
+            : (ro ? 'Profil ascuns' : 'Profile hidden'));
       } catch (_) {
         if (mounted) toast(t('saveFailed'));
       } finally {
@@ -464,16 +471,35 @@ class _PeopleViewState extends State<PeopleView> {
       }
     }
 
-    return RCard(children: [
-      REntry(
-        LucideIcons.users,
-        label,
-        iconColor: visible ? context.rc.ok : context.rc.text2,
-        subtitle: RHint(t(hint)),
-        trailing: RSwitch(value: visible, onChanged: change, label: label),
-        onTap: () => change(!visible),
+    return Tooltip(
+      message: hint,
+      child: Semantics(
+        toggled: visible,
+        child: RIconBtn(
+          key: const ValueKey('people.visibility'),
+          label: hint,
+          onTap: () => change(!visible),
+          child: AnimatedContainer(
+            duration: motion(context, const Duration(milliseconds: 180)),
+            width: 30,
+            height: 30,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: context.rc.ok.withValues(alpha: visible ? .16 : 0),
+              border: Border.all(
+                color: context.rc.ok.withValues(alpha: visible ? .55 : 0),
+              ),
+            ),
+            child: Lucide(
+              LucideIcons.users,
+              size: 18,
+              color: visible ? context.rc.ok : context.rc.text2,
+            ),
+          ),
+        ),
       ),
-    ]);
+    );
   }
 
   Widget _header() {
@@ -498,6 +524,7 @@ class _PeopleViewState extends State<PeopleView> {
               style: rs(context, RipploText.titleLarge),
             ),
           ),
+          if (_mode == 1) _radarVisibility(_state),
           if (_mode == 1) _tool(2),
           if (_mode == 2) _tool(1),
         ],
@@ -812,7 +839,6 @@ class _PeopleViewState extends State<PeopleView> {
         fixedHeader: _header(),
         children: switch (_mode) {
           1 => [
-            _radarVisibility(s),
             FindFriendView(
               state: s,
               references: widget.live
