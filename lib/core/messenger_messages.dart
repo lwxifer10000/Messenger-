@@ -996,7 +996,12 @@ mixin _Msgs on _Base {
 
     final batch =
         state.outbox.values.where((m) => _eligible(m, id, radio)).toList()
-          ..sort((a, b) => a.ts.compareTo(b.ts));
+          ..sort((a, b) {
+            if (!radio && (a.att == null) != (b.att == null)) {
+              return a.att == null ? -1 : 1;
+            }
+            return a.ts.compareTo(b.ts);
+          });
     for (final m in batch) {
       if (!reachable()) return;
       if (!radio &&
