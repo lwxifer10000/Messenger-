@@ -5,6 +5,7 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -2048,6 +2049,41 @@ class _SettingsViewState extends State<SettingsView> {
     ],
   );
 
+  Future<void> _showAppLicense() async {
+    final String license;
+    try {
+      license = await rootBundle.loadString('LICENSE');
+    } catch (_) {
+      if (mounted) {
+        toast(_tr('Licența nu a putut fi deschisă.', 'Could not open the license.'));
+      }
+      return;
+    }
+    if (!mounted) return;
+    ui.hideTabs = true;
+    try {
+      await showGeneralDialog<void>(
+        context: context,
+        transitionDuration: Duration.zero,
+        barrierColor: const Color(0x00000000),
+        pageBuilder: (ctx, _, _) => RSheet(
+          label: t('license'),
+          onDismiss: () => Navigator.pop(ctx),
+          children: [
+            SectionHead('AGPL-3.0'),
+            Text(license, style: rs(ctx, RipploText.rowHint, ctx.rc.text)),
+            RBtn(
+              text: _tr('Închide', 'Close'),
+              onTap: () => Navigator.pop(ctx),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      ui.hideTabs = false;
+    }
+  }
+
   Widget _about() {
     return RCard(
       children: [
@@ -2064,10 +2100,12 @@ class _SettingsViewState extends State<SettingsView> {
           ],
         ),
         RRow(
+          onTap: _showAppLicense,
           children: [
             RIconFrame(LucideIcons.shieldCheck),
             Expanded(child: _lbl(t('license'))),
             _val('AGPL-3.0'),
+            Lucide(LucideIcons.chevronRight, size: 18, color: context.rc.text2),
           ],
         ),
       ],
