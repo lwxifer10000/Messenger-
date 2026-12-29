@@ -1960,6 +1960,7 @@ class _SettingsViewState extends State<SettingsView> {
           child: Semantics(
             tooltip: t('holdToSendLogs'),
             child: RRow(
+              onTap: _aboutTap,
               children: [
                 RIconFrame(LucideIcons.info),
                 Expanded(child: _lbl(t('currentVersion'))),
@@ -2054,13 +2055,6 @@ class _SettingsViewState extends State<SettingsView> {
           subtitle: RHint(t(switch (_state.integrity.status) {
             'ok' => 'integrityOk', 'mismatch' => 'integrityBad', _ => 'integrityUnknown',
           })), onTap: () => _visit(_Panel.monitor)),
-        RRow(
-          onTap: _aboutTap,
-          children: [
-            RIconFrame(LucideIcons.messageCircle),
-            _twoLine(context, 'Messenger', t('tagline')),
-          ],
-        ),
         if (_state.ready && identical(_state, api.state) && api.core.mobile.supported)
           REntry(
             LucideIcons.shieldCheck,
