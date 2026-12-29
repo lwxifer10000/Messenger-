@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' show min, max;
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:cryptography/cryptography.dart';
 
@@ -318,6 +319,21 @@ class Calls {
   int retries = 0;
   bool get _ringing => state.call?.status == 'ringing';
 
+  Future<void> _callCue(_Call c, {required bool connected}) async {
+    final audio = c.audio;
+    if (audio is! OpusCallAudio) return;
+    final token = audio.activeVoiceToken;
+    if (token == null) return;
+    try {
+      await const MethodChannel('ripplo/audio').invokeMethod<void>('callCue', {
+        'session': token,
+        'connected': connected,
+      });
+    } catch (_) {
+      // Feedback is optional and cannot delay signaling.
+    }
+  }
+
   void _finish(_Call c, String reason, String? tell) {
     if (c.done) return;
     c.done = true;
@@ -327,6 +343,7 @@ class Calls {
     if (reason == 'lost') lastStage = 'lost';
     if (reason == 'declined' || reason == 'busy') lastStage = reason;
     _stopAlert(c, reason == 'missed' ? 'missed' : 'closed');
+    if (c.live) unawaited(_callCue(c, connected: false));
     c.live = false;
     c.discardPending();
     c.video?.close();
@@ -408,6 +425,7 @@ class Calls {
     if (state.call?.muted == true) c.audio!.setMuted(true);
     lastStage = 'media';
     c.live = true;
+    if (c.role == 1) unawaited(_callCue(c, connected: true));
     if (c.preferRelayUntil > 0) c.preferRelayUntil = _elapsed + 6000;
     final route = state.call?['reserveRoute'];
     if (route != null || state.call?['frameTransport'] == true) {
