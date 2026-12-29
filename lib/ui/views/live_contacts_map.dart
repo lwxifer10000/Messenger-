@@ -663,24 +663,63 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                             Positioned(
                               right: 8,
                               bottom: 62,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: c.surface.withValues(alpha: .96),
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: RIconBtn(
-                                  key: const ValueKey('live-atlas-dimension'),
-                                  label: angle.pitch == 0 ? '3D' : '2D',
-                                  onTap: () => setState(() {
-                                    start = null;
-                                    angle = angle.pitch == 0
-                                        ? const AtlasViewAngle(0, .74)
-                                        : const AtlasViewAngle();
-                                  }),
-                                  child: Text(angle.pitch == 0 ? '3D' : '2D',
-                                    style: TextStyle(color: c.actionText, fontSize: 14,
-                                      fontWeight: FontWeight.w700)),
-                                ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (me != null || widget.local?.active != true) ...[
+                                    DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: c.surface.withValues(alpha: .96),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: Tooltip(
+                                        message: t(locating ? 'gpsWaiting' : 'mapMe'),
+                                        child: RIconBtn(
+                                          key: const ValueKey('live-atlas-location'),
+                                          label: t(locating ? 'gpsWaiting' : 'mapMe'),
+                                          icon: locationPin,
+                                          size: 20,
+                                          color: c.actionText,
+                                          spin: locating,
+                                          child: locating ? SizedBox.square(
+                                            dimension: 20,
+                                            child: CustomPaint(painter: _GpsOrbit(c.actionText)),
+                                          ) : null,
+                                          onTap: locating ? null : () {
+                                            if (me == null) {
+                                              unawaited(locate());
+                                            } else {
+                                              setState(() {
+                                                manual = AtlasCamera(project(me), camera.zoom);
+                                                start = null;
+                                              });
+                                            }
+                                          },
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: c.surface.withValues(alpha: .96),
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: RIconBtn(
+                                      key: const ValueKey('live-atlas-dimension'),
+                                      label: angle.pitch == 0 ? '3D' : '2D',
+                                      onTap: () => setState(() {
+                                        start = null;
+                                        angle = angle.pitch == 0
+                                            ? const AtlasViewAngle(0, .74)
+                                            : const AtlasViewAngle();
+                                      }),
+                                      child: Text(angle.pitch == 0 ? '3D' : '2D',
+                                        style: TextStyle(color: c.actionText, fontSize: 14,
+                                          fontWeight: FontWeight.w700)),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                             Positioned(
@@ -852,6 +891,8 @@ class _LiveContactsMapState extends State<LiveContactsMap>
             ),
           if (gpsError != null) RHint(t(gpsError!)),
           if (failed) RHint(t('mapFailed')),
+          if (me != null || widget.local?.active == true || target != null ||
+              locating || refresh != null) ...[
           const SizedBox(height: 10),
           Row(
             children: [
@@ -866,16 +907,11 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                 ),
                 const SizedBox(width: 8),
               ],
+              if (me == null && widget.local?.active != true)
+                const Spacer()
+              else
               Expanded(
-                child: me == null && widget.local?.active != true
-                    ? _MapAction(
-                        primary: true,
-                        icon: locationPin,
-                        busy: locating,
-                        label: t(locating ? 'gpsWaiting' : 'mapMe'),
-                        onTap: locating ? null : locate,
-                      )
-                    : target != null &&
+                child: target != null &&
                           !widget.state.settings.maximum &&
                           !uncertain
                     ? _MapAction(
@@ -915,6 +951,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
               ],
             ],
           ),
+          ],
           if (consent && target != null && me != null) ...[
             if (routeChanged) RHint(t('mapChanged')),
             RHint(t('mapConsent')),
