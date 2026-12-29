@@ -1063,16 +1063,17 @@ class _SettingsViewState extends State<SettingsView> {
               textAlign: TextAlign.center,
             ),
           ],
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               for (final (index, key) in [
                 'artStill',
                 'artAnimated',
                 'artUltra',
               ].indexed)
-                Pressable(
+                Expanded(child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: Pressable(
                   selected: level == index,
                   radius: 24,
                   onTap: () => setState(() => _artLevel = index),
@@ -1081,7 +1082,7 @@ class _SettingsViewState extends State<SettingsView> {
                     curve: kMotionCurve,
                     constraints: const BoxConstraints(minHeight: 48),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
+                      horizontal: 4,
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
@@ -1095,7 +1096,7 @@ class _SettingsViewState extends State<SettingsView> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(
-                          t(key),
+                          '${t(key)} · ${BackdropArt.values.where((art) => art.intensity == index).length}',
                           textAlign: TextAlign.center,
                           style: rs(
                             ctx,
@@ -1106,7 +1107,7 @@ class _SettingsViewState extends State<SettingsView> {
                       ],
                     ),
                   ),
-                ),
+                ))),
             ],
           ),
           AnimatedSwitcher(
@@ -1115,7 +1116,7 @@ class _SettingsViewState extends State<SettingsView> {
               key: ValueKey(level),
               child: LayoutBuilder(
                 builder: (ctx, bounds) {
-                  final columns = (bounds.maxWidth / 132).floor().clamp(1, 4);
+                  final columns = bounds.maxWidth >= 540 ? 4 : bounds.maxWidth >= 230 ? 2 : 1;
                   final width = (bounds.maxWidth - (columns - 1) * 8) / columns;
                   return Wrap(
                     spacing: 8,
@@ -1138,7 +1139,7 @@ class _SettingsViewState extends State<SettingsView> {
                                   children: [
                                     AnimatedContainer(
                                       duration: motion(context, kMotion),
-                                      height: 86,
+                                      height: (width * .60).clamp(78.0, 142.0).toDouble(),
                                       clipBehavior: Clip.antiAlias,
                                       decoration: BoxDecoration(
                                         color: context.rc.bg,
@@ -1154,7 +1155,7 @@ class _SettingsViewState extends State<SettingsView> {
                                         fit: StackFit.expand,
                                         children: [
                                           SceneBackground(art, preview: true),
-                                          if (th.art == art || art.animated)
+                                          if (th.art == art)
                                             Positioned(
                                               right: 6,
                                               top: 6,
@@ -1168,9 +1169,7 @@ class _SettingsViewState extends State<SettingsView> {
                                                     5,
                                                   ),
                                                   child: Lucide(
-                                                    th.art == art
-                                                        ? LucideIcons.check
-                                                        : LucideIcons.play,
+                                                    LucideIcons.check,
                                                     color: const Color(
                                                       0xffffffff,
                                                     ),
