@@ -561,7 +561,6 @@ class _CallsViewState extends State<CallsView> {
       );
     }
     final c = context.rc;
-    final profile = widget.state.profile;
     return RHdr(
       children: [
         if (picking || searching)
@@ -571,16 +570,6 @@ class _CallsViewState extends State<CallsView> {
               label: t('back'),
               onTap: reset,
               icon: LucideIcons.chevronLeft,
-            ),
-          )
-        else
-          RIconBtn(
-            label: t('profile'),
-            onTap: widget.openSettings,
-            child: Avatar(
-              name: profile?.name,
-              photo: profile?.avatar,
-              size: 36,
             ),
           ),
         if (searching)
