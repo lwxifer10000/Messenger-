@@ -281,7 +281,11 @@ class _Monitor extends StatelessWidget {
               row(
                 LucideIcons.shieldCheck,
                 'SimpleX SMP',
-                count(viaSmp),
+                group ? count(viaSmp) : t(viaSmp > 0
+                    ? 'connected'
+                    : const {'rtcPairing', 'smpTorWait', 'net_switching'}
+                        .contains(core.mobile.contactStatus(id))
+                        ? 'routeWaiting' : 'routeDown'),
                 group ? t('smpGuide')
                     : t(core.mobile.contactStatus(id)),
                 viaSmp > 0 ? info : c.text2,
@@ -290,7 +294,7 @@ class _Monitor extends StatelessWidget {
               row(
                 LucideIcons.shieldCheck,
                 'Tor',
-                core.mobile.torReady ? t('torReady') : t('monitorPaused'),
+                core.mobile.torReady ? t('torReady') : t(core.mobile.offline ? 'routeDown' : 'torPending'),
                 t('torHint'),
                 core.mobile.torReady ? c.ok : c.warn,
               ),

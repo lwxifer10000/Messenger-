@@ -18,6 +18,23 @@ class VideoWindow {
     _tier = 1;
     _good = _pause = _rtt = 0;
     _last = -10000;
+    _slowAudio = 0;
+  }
+
+  int _slowAudio = 0;
+
+  // Use only measured audio acknowledgements. A single delayed sample
+  // during a route change should not collapse the video stream.
+  void audioSample(int ms) {
+    if (ms <= 0) return;
+    if (ms < 850) {
+      _slowAudio = 0;
+      return;
+    }
+    if (++_slowAudio >= 2) {
+      congested(audio: true);
+      _slowAudio = 0;
+    }
   }
 
   final _inFlight = <String, int>{};
@@ -49,7 +66,9 @@ class VideoWindow {
       _inFlight.clear();
       _stalled = null;
     }
-    if (_inFlight.length >= 3) return false;
+    // Avoid a queue of several already stale frames on a slow path.
+    final limit = rtt > 1000 ? 1 : rtt > 500 ? 2 : 3;
+    if (_inFlight.length >= limit) return false;
     _inFlight[_tag(frame)] = now;
     return true;
   }

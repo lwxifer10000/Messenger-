@@ -830,6 +830,50 @@ void main() {
     }, timeout: const Timeout(Duration(seconds: 70)));
   }
 
+  test('207 idle safety sweeps stay bounded and interactive work takes priority', () {
+    expect(MobileFallback.idleSweep(2000, 8, busy: false), 16000);
+    expect(MobileFallback.idleSweep(2000, 8, busy: true), 8000);
+    expect(MobileFallback.idleSweep(2000, 0, busy: false), 8000);
+  });
+
+  for (final mismatch in ['none', 'identity', 'native']) {
+    test('207 distant verified contacts recover a lost index, mismatch=$mismatch', () async {
+      final x = Mailbox(), y = Mailbox();
+      x.other = y;
+      y.other = x;
+      final a = await phone('Ada', x, legacy: false);
+      final b = await phone('Dan', y, legacy: false);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      x.linked = y.linked = true;
+      for (final (u, peer) in [(a, b), (b, a)]) {
+        await u.core.setVerified(peer.id, 'manual');
+        u.mesh.offline = true;
+        final key = 'smpFallback/${u.id}/${peer.id}';
+        await u.core.db.put('kv', '$key/route207', {
+          'conn': 1, 'cursor': 0, 'native': mismatch == 'native' ? 77 : 3,
+          'ik': mismatch == 'identity' ? 'different' : u.core.contactOf(peer.id)!.ik,
+        });
+      }
+      path(b, 'mobile', 2);
+      await Future.wait([a.core.mobile.enable(localPolicy), b.core.mobile.enable(localPolicy)]);
+      final key = 'smpFallback/${a.id}/${b.id}';
+      if (mismatch != 'none') {
+        await a.core.mobile.sync();
+        await b.core.mobile.sync();
+        expect(a.core.mobile.available(b.id), isFalse);
+        expect(await a.core.db.has('kv', key), isFalse);
+        return;
+      }
+      await waitFor(() => a.core.mobile.available(b.id) && b.core.mobile.available(a.id));
+      final msg = await a.core.sendText(b.id, 'automatic remote recovery');
+      await waitFor(() => msg.status == 'delivered');
+      expect(msg['deliveredViaTor'], true);
+      expect(b.state.msgs(a.id)!.where((m) => m.text == msg.text), hasLength(1));
+      expect((await a.core.db.get('kv', key) as Map)['conn'], 1);
+    }, timeout: const Timeout(Duration(seconds: 60)));
+  }
+
   test('206 background restores a known nearby contact after missed discovery', () async {
     final x = Mailbox(), y = Mailbox();
     x.other = y;

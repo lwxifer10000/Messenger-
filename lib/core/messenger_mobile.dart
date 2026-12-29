@@ -59,8 +59,12 @@ class MobileFallback {
 
   int _idleSweeps = 0;
   bool get _pendingTraffic =>
-      _hasWork ||
-      _receipts.isNotEmpty ||
+      _hasWork || _receipts.isNotEmpty || _interactive;
+
+  // Receipt and upload deadlines are calculated separately in
+  // _nextBackground. A distant deadline alone need not reset quiet time.
+  bool get _interactive =>
+      _busy.isNotEmpty || _retryReply.isNotEmpty ||
       _invites.isNotEmpty ||
       _core.state.call != null ||
       _core.groupCalls.busy ||
@@ -74,7 +78,7 @@ class MobileFallback {
         _retryReply.isNotEmpty || _busy.isNotEmpty) {
       return tick;
     }
-    var wait = idleSweep(tick, _idleSweeps, busy: _pendingTraffic);
+    var wait = idleSweep(tick, _idleSweeps, busy: _interactive);
     // Keep an idle sweep inside the existing proxy freshness window.
     // The timer is relative to the last check, not the last SMP notification.
     if (_tor && _verifiedTorEpoch == _epoch && _nextTorCheck > 0) {
@@ -598,6 +602,57 @@ class MobileFallback {
     }
   }
 
+  // Checkpoints are local to the encrypted device database. A connection
+  // number alone is never sufficient: match the pinned identity AND the
+  // native contact, and never replace an existing or pending invitation.
+  final _recoverable = <String, Map>{};
+  String _checkpoint(String id) => '${_key(id)}/route207';
+
+  Future<void> _recoverRemote(
+    Map<int, SxContact> links, bool Function() current,
+  ) async {
+    for (final id in _recoverable.keys.toList()) {
+      if (!current()) return;
+      final data = _recoverable[id];
+      if (data == null || !_verifiedForRepair(id) || _joining(id) ||
+          _busy.contains(id) || _core.state.hidesChat(id)) continue;
+      final peer = _core.contactOf(id)!;
+      final slot = data['conn'], cursor = data['cursor'];
+      if (slot is! int || slot <= 0 || cursor is! int || cursor < 0 ||
+          peer.ik != data['ik'] || _invites.containsKey(slot) ||
+          _slots.containsKey(id) || _connections(id).contains(slot)) {
+        _recoverable.remove(id);
+        continue;
+      }
+      final live = links[slot];
+      if (live == null || live.id != data['native'] ||
+          _slots.containsValue(slot) ||
+          _spares.values.any((lanes) => lanes.containsValue(slot))) continue;
+      if (!_busy.add(id)) continue;
+      try {
+        bool valid() => current() && identical(_core.contactOf(id), peer) &&
+            peer.ik == data['ik'] && _verifiedForRepair(id) &&
+            identical(_recoverable[id], data) && !_slots.containsKey(id) &&
+            !_joining(id) && !_invites.containsKey(slot) &&
+            !_core.state.hidesChat(id);
+        if (await _core.db.has('kv', _key(id)) || !valid()) continue;
+        await _core.db.put('kv', _key(id), {'conn': slot, 'cursor': cursor});
+        if (!valid()) {
+          _loaded.remove(id);
+          continue;
+        }
+        _slots[id] = slot;
+        _recoverable.remove(id);
+      } catch (_) {
+        // Leave the native binding intact. Retry on a subsequent load.
+        _recoverable.remove(id);
+        _loaded.remove(id);
+      } finally {
+        _busy.remove(id);
+      }
+    }
+  }
+
   // Independent authenticated SMP connections, with a separate cursor for
   // each inbox. A second queue must exist before the first host goes down.
   final _lanes = <String, List<int>>{};
@@ -646,6 +701,7 @@ class MobileFallback {
 
   final _primaryHosts = <String, Set<String>>{};
   List<String>? _hosts;
+  int _hostsRetry = 0;
   int _lastReview = 0;
   final _localChecks =
       <(String, String), ({int tries, int next, bool requested})>{};
@@ -726,6 +782,12 @@ class MobileFallback {
         !_provisioning.add(id)) {
       return;
     }
+    // Healthy redundant paths need no server queries. Retry unconfirmed
+    // offers with bounded backoff instead of abandoning a remote peer.
+    if ((_lanes[id] ?? const <int>[]).where(_healthy).length >= 2) {
+      _provisioning.remove(id);
+      return;
+    }
     _nextSpare[id] = now() + 45000;
     try {
       final hosts = _hosts;
@@ -745,12 +807,17 @@ class MobileFallback {
         final row = await _core.db.get('kv', '${_key(id)}/${e.value}');
         if (row is Map &&
             row['offer'] is String &&
-            (row['attempts'] ?? 0) < 3) {
+            (row['attempts'] ?? 0) is int &&
+            ((row['attempts'] ?? 0) < 3 ||
+                (candidates.isEmpty &&
+                 (row['retryAt'] is! int || row['retryAt'] <= now() ||
+                  row['retryAt'] > now() + 3600000)))) {
           target = e.key;
           link = row['offer'] as String;
           await _core.db.put('kv', '${_key(id)}/${e.value}', {
             ...row,
-            'attempts': (row['attempts'] ?? 0) + 1,
+            'attempts': min(10, ((row['attempts'] as int?) ?? 0) + 1),
+            'retryAt': now() + 3600000,
           });
           break;
         }
@@ -1341,6 +1408,7 @@ class MobileFallback {
     }
     if (intent != _intent || !enabled || _closed) return;
     _hosts = null;
+    _hostsRetry = 0;
     await sync();
   }
 
@@ -2315,6 +2383,7 @@ class MobileFallback {
     _retryReply.remove(_slots[id]);
     _missingRoute.remove(id);
     _lastBootstrap.remove(id);
+    _recoverable.remove(id);
     _slots.remove(id);
     _spares.remove(id);
     _lanes.remove(id);
@@ -2602,14 +2671,16 @@ class MobileFallback {
       }
       // Keep any pending activity until a validated route can read the inbox.
       if (offline) return;
-      if (_hosts == null) {
+      if (_hosts == null && _retryClock.elapsedMilliseconds >= _hostsRetry) {
         try {
           _hosts = await engine.relayHosts().timeout(
             Duration(milliseconds: _core.tm('smpSnapshot')),
           );
         } catch (_) {
           // A configuration error cannot block an already paired contact.
-          _hosts = const [];
+          // A transient startup failure must not disable standby pairing
+          // until the user restarts Messenger.
+          _hostsRetry = _retryClock.elapsedMilliseconds + 60000;
         }
       }
       if (!current()) return;
@@ -2621,7 +2692,7 @@ class MobileFallback {
           !_background ||
               changed ||
               _receiver == null ||
-              _pendingTraffic ||
+              _interactive ||
               offline ||
               failed ||
               !current()
@@ -2699,6 +2770,17 @@ class MobileFallback {
         if (!_loaded.contains(id)) {
           final row = await _core.db.get('kv', _key(id));
           final spares = await _core.db.get('kv', '${_key(id)}/spares');
+          if (row == null && _known(id) && !_core.state.insecureStorage) {
+            Object? saved;
+            try {
+              saved = await _core.db.get('kv', _checkpoint(id));
+            } catch (_) {
+              // An unreadable optional index cannot block other contacts.
+            }
+            if (saved is Map && current() && _known(id)) {
+              _recoverable[id] = saved;
+            }
+          }
           if (!_known(id)) continue;
           if (spares is Map) {
             _spares[id] = {
@@ -2728,6 +2810,10 @@ class MobileFallback {
       final peers = reboundPeers ?? await _snapshot(engine);
       if (!current()) return;
       final links = {for (final p in peers) p.connection: p};
+      if (_recoverable.isNotEmpty) {
+        await _recoverRemote(links, current);
+        if (!current()) return;
+      }
       _waitingOffers.removeWhere((k, _) => !links.containsKey(k));
       _laneRetry.removeWhere((k, _) => !links.containsKey(k));
       // Reconcile before processing a pending invitation. A handover clears
@@ -2986,6 +3072,7 @@ class MobileFallback {
                 _slots[id] == primary &&
                 (pending ||
                     expired ||
+                    (fresh && slot == open.first.connection && _verifiedForRepair(id)) ||
                     last != page.cursor ||
                     row['latest'] != peer.latest ||
                     row['offer'] != null)) {
@@ -2997,6 +3084,19 @@ class MobileFallback {
                 'cursor': page.cursor,
                 'latest': peer.latest,
               });
+              if (slot == open.first.connection && current() && _verifiedForRepair(id) &&
+                  row['replyPending'] != true && !_core.state.hidesChat(id)) {
+                // Commit after the durable inbox cursor. No messages, link
+                // secrets or pending invitation tokens are copied.
+                try {
+                  await _core.db.put('kv', _checkpoint(id), {
+                    'ik': _core.contactOf(id)!.ik, 'native': peer.id,
+                    'conn': slot, 'cursor': page.cursor,
+                  });
+                } catch (_) {
+                  // Optional redundancy must never fail normal delivery.
+                }
+              }
               if (page.cursor > last && page.cursor < peer.latest) {
                 morePages = true;
               }

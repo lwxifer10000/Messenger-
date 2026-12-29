@@ -81,7 +81,8 @@ extension _ReserveVideo on SimplexCalls {
       if (video) {
         s.window.receipt(bytes);
       } else {
-        s.feedback?.receive(bytes);
+        final sample = s.feedback?.receive(bytes);
+        if (sample != null) s.window.audioSample(sample);
         s.metrics.peakRtt = max(s.metrics.peakRtt, s.feedback?.rttMs ?? 0);
       }
       return;

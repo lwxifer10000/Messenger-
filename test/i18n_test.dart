@@ -168,6 +168,8 @@ void main() {
       'torDisabled',
       'torWaiting',
       'torReady',
+      'routeDown',
+      'routeWaiting',
       'monitorApply',
       'monitorResume',
       'monitorPaused',

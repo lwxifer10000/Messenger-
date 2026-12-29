@@ -4,6 +4,30 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/simplex/video_window.dart';
 
 void main() {
+  test('207 repeated slow audio pauses video, control and recovery survive', () {
+    var time = 0;
+    final w = VideoWindow(clock: () => time);
+    Uint8List frame(int i) => Uint8List(500)..last = i;
+    w.audioSample(1000);
+    expect(w.height, 240);
+    w.audioSample(120);
+    w.audioSample(900);
+    expect(w.height, 240);
+    w.audioSample(1100);
+    expect(w.height, 144);
+    expect(w.admit(frame(1)), isFalse);
+    expect(w.admit(Uint8List(31)), isTrue);
+    time += 1801;
+    expect(w.admit(frame(2)), isTrue);
+    time += 1200;
+    w.receipt(Uint8List(17)..first = 5..last = 2);
+    expect(w.admit(frame(3)), isTrue);
+    expect(w.admit(frame(4)), isFalse);
+    w.reset();
+    expect(w.admit(frame(5)), isTrue);
+    expect(w.admit(frame(6)), isTrue);
+  });
+
   test('one late frame reduces quality once and old ACKs expire on handover', () {
     var time = 0;
     final w = VideoWindow(clock: () => time);

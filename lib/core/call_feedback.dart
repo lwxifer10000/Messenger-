@@ -71,23 +71,24 @@ class CallFeedback {
       ..setRange(1, 17, _tag(frame));
   }
 
-  void receive(Uint8List packet) {
-    if (packet.length != 17 || packet.first != receiptTag) return;
+  int? receive(Uint8List packet) {
+    if (packet.length != 17 || packet.first != receiptTag) return null;
     final sample = _pending.remove(hex(_tag(packet)));
-    if (sample == null || sample.at < _measured - _rtt) return;
+    if (sample == null || sample.at < _measured - _rtt) return null;
     final now = _clock();
     final elapsed = now - sample.at;
-    if (elapsed < 0 || elapsed > 3500) return;
+    if (elapsed < 0 || elapsed > 3500) return null;
     _measured = now;
     _rtt = elapsed.clamp(1, 3500);
     if (_rtt > VideoStability.maxRtt) {
       resetVideo();
     } else if (sample.video) {
       final gap = now - _videoAt;
-      if (gap < 600) return;
+      if (gap < 600) return null;
       if (gap >= 2200) _quality.reset();
       _videoAt = now;
       _quality.sample(_rtt);
     }
+    return sample.video ? null : _rtt;
   }
 }
