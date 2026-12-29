@@ -510,7 +510,7 @@ abstract class _Base {
                   ? contactOf(peer)?.name
                   : null;
               if (phase == 'ringing' && alerts is MeshBridge) {
-                fire(alerts.presentInternetCall(peer, id, name, remaining).then<void>((result) {
+                fire(alerts.presentInternetCall(peer, id, name, remaining, allowLocked: _canAnswerLocked(peer)).then<void>((result) {
                   if (result == 'posted' || result == 'blocked') {
                     calls.presented(peer, id, blocked: result == 'blocked');
                   }
@@ -610,8 +610,11 @@ abstract class _Base {
           if (offering && body['torTest'] == true) {
             return valid() && rtc.available(id) && await rtc._signal(id, body);
           }
+          // A newly discovered LAN link cannot carry the SDP exchange for
+          // an existing SimpleX invitation. Keep its controls on the same lane.
           if (rtc.owns(id) && (offering || body['k'] == 'received198' ||
-              body['k'] == 'presented198')) {
+              body['k'] == 'presented198' || body['k'] == 'accept' ||
+              body['k'] == 'end' || body['k'] == 'decline')) {
             return valid() && await rtc._signal(id, body);
           }
           final local = callLink(id, null);
@@ -2850,12 +2853,34 @@ abstract class _Base {
     return calls.start(id, video: video, torTest: test);
   }
 
+  bool _canAnswerLocked(String peer) =>
+      !state.settings.maximum && !state.settings.relayOnly &&
+      !state.settings.appLock && !state.hidesChat(peer) &&
+      contactOf(peer)?.identityVerified == true;
+
+  final _answering = <String>{};
+
   Future<void> acceptCall() async {
+    final id = state.call?.id;
+    if (id == null || state.call?.dir != 'in' || !_answering.add(id)) return;
+    try {
+      await _acceptOnce();
+    } finally {
+      _answering.remove(id);
+    }
+  }
+
+  Future<void> _acceptOnce() async {
     final current = state.call;
     final s = rtc._session;
     if (current == null || current.status != 'ringing') return;
     if (s != null && !s.caller && s.id == current.id) {
-      final granted = await rtc._approve([s.peer]);
+      final granted = state.lockedCall
+          ? _canAnswerLocked(s.peer) && current.dir == 'in' &&
+              current.peer == s.peer && current['relayOffer'] == true &&
+              !_suspendTraffic && !_delivery.closed &&
+              rtc.allowed(s.peer) && rtc.options(s.peer)?.direct == true
+          : await rtc._approve([s.peer]);
       if (!identical(s, rtc._session) ||
           state.call?.id != s.id ||
           state.call?.status != 'ringing') {
