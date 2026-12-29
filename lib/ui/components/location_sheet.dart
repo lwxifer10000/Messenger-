@@ -767,7 +767,32 @@ class _AttachmentSheetState extends State<AttachmentSheet>
             title,
             cancel,
             t('cancel'),
-            leading: const RIconFrame(locationPin),
+            leading: RIconFrame(locationPin, color: context.rc.actionText),
+            decorateTitle: (name) => Row(
+              children: [
+                Expanded(child: name),
+                RIconBtn(
+                  icon: LucideIcons.download,
+                  label: t('atlasDetails'),
+                  color: context.rc.text2,
+                  onTap: () => showGeneralDialog<void>(
+                    context: context,
+                    barrierDismissible: false,
+                    pageBuilder: (ctx, _, _) => Material(
+                      color: ctx.rc.bg,
+                      child: RPage(
+                        fixedHeader: Row(children: [
+                          RIconBtn(icon: LucideIcons.chevronLeft, label: t('back'),
+                            onTap: () => Navigator.of(ctx).pop()),
+                          Expanded(child: Text(t('atlasDetails'), style: rs(ctx, RipploText.titleMedium))),
+                        ]),
+                        children: const [AtlasSettings()],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
           if (error != null) RSheetText(t(error!)),
           RCard(
@@ -776,13 +801,20 @@ class _AttachmentSheetState extends State<AttachmentSheet>
               REntry(
                 locationPin,
                 t('currentPoint'),
+                subtitle: RHint(locale.value == 'ro'
+                    ? 'Verifică poziția înainte de trimitere'
+                    : 'Review your position before sending'),
                 iconColor: context.rc.ok,
                 opens: true,
                 onTap: _locate,
               ),
               REntry(
                 LucideIcons.foldedMap,
-                t('chooseMapPin'),
+                locale.value == 'ro' ? 'Alege pe hartă' : 'Choose on map',
+                subtitle: RHint(locale.value == 'ro'
+                    ? 'Plasează un pin pe harta offline'
+                    : 'Drop a pin on the offline map'),
+                iconColor: context.rc.actionText,
                 opens: true,
                 onTap: () {
                   _clipboardRequest++;
@@ -793,31 +825,14 @@ class _AttachmentSheetState extends State<AttachmentSheet>
                   });
                 },
               ),
-              REntry(
-                LucideIcons.download,
-                t('atlasDetails'),
-                opens: true,
-                onTap: () => showGeneralDialog<void>(
-                  context: context,
-                  barrierDismissible: false,
-                  pageBuilder: (ctx, _, _) => Material(
-                    color: ctx.rc.bg,
-                    child: RPage(
-                      fixedHeader: Row(children: [
-                        RIconBtn(icon: LucideIcons.chevronLeft, label: t('back'),
-                          onTap: () => Navigator.of(ctx).pop()),
-                        Expanded(child: Text(t('atlasDetails'), style: rs(ctx, RipploText.titleMedium))),
-                      ]),
-                      children: const [AtlasSettings()],
-                    ),
-                  ),
-                ),
-              ),
               if (widget.startLive != null)
                 REntry(
                   LucideIcons.pulse,
                   t('chatLive'),
-                  subtitle: RHint(t('chatLiveTools')),
+                  iconColor: context.rc.warn,
+                  subtitle: RHint(locale.value == 'ro'
+                      ? 'Alege durata partajării'
+                      : 'Choose how long to share'),
                   opens: true,
                   onTap: () => setState(() => live = true),
                 ),
