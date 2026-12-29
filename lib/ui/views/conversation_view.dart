@@ -1765,15 +1765,19 @@ class ChatViewState extends State<ChatView> {
     final core = api.core;
     showTool(null);
     setState(() => _preparingXftp = true);
+    bool canContinue(String peer) =>
+        mounted && id == peer && identical(api.core, core) &&
+        !mediaLocked && widget.lock?.locked != true && st.call == null;
     try {
       while (batch.isNotEmpty) {
         final pick = batch.first;
-        if (!mounted ||
-            id != pick.peer ||
-            !identical(api.core, core) ||
-            mediaLocked ||
-            widget.lock?.locked == true ||
-            st.call != null) {
+        // Only wait on unsubmitted items. The SDK may already own the
+        // previous item even when its native acknowledgement timed out.
+        for (final ms in const [500, 1000, 2000, 4000, 8000]) {
+          if (!canContinue(pick.peer) || core.xftp.available(pick.peer)) break;
+          await Future<void>.delayed(Duration(milliseconds: ms));
+        }
+        if (!canContinue(pick.peer) || !core.xftp.available(pick.peer)) {
           if (mounted) toast(t('xftpError'));
           break;
         }
@@ -1783,6 +1787,12 @@ class ChatViewState extends State<ChatView> {
     } catch (_) {
       if (mounted) toast(t('xftpError'));
     } finally {
+      if (batch.isNotEmpty && canContinue(batch.first.peer) &&
+          tool == null && _xfPending.isEmpty) {
+        _xfPending.addAll(batch);
+        batch.clear();
+        showTool('xftpConfirm');
+      }
       for (final item in batch) {
         fire(core.documents.discard(item.token));
       }
