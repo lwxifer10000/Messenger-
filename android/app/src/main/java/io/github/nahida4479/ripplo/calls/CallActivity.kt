@@ -9,7 +9,14 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
+import android.graphics.BitmapFactory
+import android.graphics.Outline
+import android.util.Base64
+import android.view.ViewOutlineProvider
+import android.widget.ImageView
+import android.widget.ImageButton
+import android.widget.FrameLayout
+import io.github.nahida4479.ripplo.mesh.Shared
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.nahida4479.ripplo.MainActivity
@@ -56,17 +63,69 @@ class CallActivity : Activity() {
             finish()
             return
         }
+        fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
         val density = resources.displayMetrics.density
         val root = LinearLayout(this)
         root.setOrientation(LinearLayout.VERTICAL)
         root.setGravity(Gravity.CENTER_HORIZONTAL)
         root.setBackgroundColor("#101418".toColorInt())
         val pad = (24 * density).toInt()
-        root.setPadding(pad, pad * 3, pad, pad * 2)
+        root.setPadding(pad, dp(36), pad, dp(40))
+        val portrait = ImageView(this).apply {
+            setImageResource(R.drawable.ic_notification_large)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setOval(0, 0, view.width, view.height)
+                }
+            }
+            clipToOutline = true
+        }
+        val holder = FrameLayout(this)
+        holder.addView(portrait, FrameLayout.LayoutParams(dp(112), dp(112), Gravity.CENTER))
+        root.addView(holder, LinearLayout.LayoutParams(-1, 0, 2f))
+        // Only use the locally saved photo for this still-ringing contact.
+        Thread {
+            val photo = runCatching {
+                val ctx = applicationContext
+                val key = Shared.dbKey(ctx)
+                try {
+                    val prefs = Shared.readRow(ctx, key, "kv", "settings") ?: return@runCatching null
+                    if (prefs.opt("privateAlerts") != false ||
+                        (prefs.has("appLock") && prefs.opt("appLock") != false) ||
+                        prefs.optString("securityProfile", "balanced") !in setOf("balanced", "performance")
+                    ) return@runCatching null
+                    val chat = Shared.readRow(ctx, key, "chats", peer) ?: return@runCatching null
+                    if (chat.optBoolean("vaultHidden")) return@runCatching null
+                    val entry = Shared.readRow(ctx, key, "contacts", peer) ?: return@runCatching null
+                    if (entry.optString("request") == "in") return@runCatching null
+                    val raw = entry.optString("avatar")
+                    if (raw.length !in 1..524288) return@runCatching null
+                    val bytes = Base64.decode(raw, Base64.DEFAULT)
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    if (bounds.outWidth !in 1..2048 || bounds.outHeight !in 1..2048) return@runCatching null
+                    val opts = BitmapFactory.Options().apply {
+                        inSampleSize = 1
+                        while (maxOf(bounds.outWidth, bounds.outHeight) / inSampleSize > 512) inSampleSize *= 2
+                    }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                } finally {
+                    key.fill(0)
+                }
+            }.getOrNull()
+            if (photo != null) runOnUiThread {
+                if (!isDestroyed && !isFinishing && intent === incoming && Opener.matches(token, peer, callId)) {
+                    portrait.setImageBitmap(photo)
+                }
+            }
+        }.start()
         val name = TextView(this)
         name.setText(title ?: getString(R.string.app_name))
         name.setTextColor(Color.WHITE)
         name.setTextSize(30f)
+        name.maxLines = 1
+        name.ellipsize = android.text.TextUtils.TruncateAt.END
         name.setGravity(Gravity.CENTER)
         val sub = TextView(this)
         sub.setText(R.string.incoming_call)
@@ -79,12 +138,12 @@ class CallActivity : Activity() {
         val buttons = LinearLayout(this)
         buttons.setOrientation(LinearLayout.HORIZONTAL)
         buttons.setGravity(Gravity.CENTER)
-        val decline = button(R.string.call_decline, "#D93F3F")
-        val answer = button(R.string.call_answer, "#2E9E5B")
-        val bp = LinearLayout.LayoutParams(0, (56 * density).toInt(), 1f)
+        val (declineColumn, decline) = button(R.string.call_decline, "#D93F3F")
+        val (answerColumn, answer) = button(R.string.call_answer, "#2E9E5B")
+        val bp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         bp.setMargins(pad / 2, 0, pad / 2, 0)
-        buttons.addView(decline, bp)
-        buttons.addView(answer, bp)
+        buttons.addView(declineColumn, bp)
+        buttons.addView(answerColumn, bp)
         root.addView(name)
         root.addView(sub)
         root.addView(gap, grow)
@@ -103,16 +162,37 @@ class CallActivity : Activity() {
         }
     }
 
-    private fun button(text: Int, color: String): Button {
-        val b = Button(this)
-        b.setText(text)
-        b.setTextColor(Color.WHITE)
-        b.setAllCaps(false)
-        val bg = GradientDrawable()
-        bg.setColor(color.toColorInt())
-        bg.setCornerRadius(999f)
-        b.setBackground(bg)
-        return b
+    private fun button(text: Int, color: String): Pair<LinearLayout, ImageButton> {
+        fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        val action = ImageButton(this).apply {
+            contentDescription = getString(text)
+            setImageResource(android.R.drawable.sym_action_call)
+            setColorFilter(Color.WHITE)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+            if (text == R.string.call_decline) rotation = 135f
+            val circle = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(color.toColorInt())
+            }
+            background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x44FFFFFF), circle, null
+            )
+        }
+        column.addView(action, LinearLayout.LayoutParams(dp(76), dp(76)))
+        column.addView(TextView(this).apply {
+            setText(text)
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, 0)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        })
+        return column to action
     }
 
     private fun answerCall(peer: String, token: String) {
