@@ -395,8 +395,8 @@ void main() {
     // The title Moderator has the same spelling in both languages.
     expect(en['role_moderator'], 'Moderator');
     expect(ro['role_moderator'], 'Moderator');
-    expect(en.length, 971 + 1 + newKeys.length);
-    expect(ro.length, 973 + 1 + newKeys.length);
+    expect(en.length, 971 + newKeys.length);
+    expect(ro.length, 973 + newKeys.length);
     for (final k in newKeys) {
       expect(en[k], isNotEmpty, reason: k);
       expect(ro[k], isNotEmpty, reason: k);
@@ -433,6 +433,11 @@ void main() {
         ),
         isEmpty,
       );
+      for (final removed in const [
+        'rtcTitle', 'rtcRepair', 'rtcPairNow', 'rtcShare', 'rtcPaste', 'rtcPrivateHelp',
+      ]) {
+        expect(table.containsKey(removed), isFalse, reason: removed);
+      }
       expect(table['rtcIntro'], contains('WebRTC'));
       expect(table['callHdOnly'], contains('720p'));
       expect(table['callHdOnly'], contains('60 FPS'));
