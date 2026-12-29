@@ -101,9 +101,12 @@ const _nrWindow = 4;
 
 // An upgraded receiver advertises support in its authenticated receipt.
 // The first batch and legacy transfers keep the original four-part format.
-int _photoSpan(Object? value) => value == 16 ? 16 : value == 8 ? 8 : 4;
+bool _adaptiveAttachment(Object? kind) =>
+    kind == 'image' || kind == 'file' || kind == 'video';
 
-int _photoWait(int attempt, int? previousMs) {
+int _attachmentSpan(Object? value) => value == 16 ? 16 : value == 8 ? 8 : 4;
+
+int _attachmentWait(int attempt, int? previousMs) {
   final base = previousMs == null ? 20000 : (previousMs * 3 + 4000).clamp(15000, 60000).toInt();
   return min(600000, base << (attempt - 1));
 }
@@ -146,7 +149,7 @@ extension _RoutedFiles on MobileFallback {
           submitted: (_, _) => sent = true,
         );
       } on TimeoutException {
-        if (frame['kind'] != 'image') rethrow;
+        if (!_adaptiveAttachment(frame['kind'])) rethrow;
         return false;
       } on SxException {
         return false;
@@ -247,18 +250,18 @@ extension _RoutedFiles on MobileFallback {
           identical(_core.state.outbox[m.id], m);
       if (!valid()) continue;
       _attempt(id, m, path, index > 0 || (attempt > 1 && last != path));
-      final photo = path == DeliveryPath.simplex && m.att?.kind == 'image';
-      final span = photo && resume && last == path
-          ? _photoSpan(old?['span']) : _nrWindow;
+      final adaptive = path == DeliveryPath.simplex && _adaptiveAttachment(m.att?.kind);
+      final span = adaptive && resume && last == path
+          ? _attachmentSpan(old?['span']) : _nrWindow;
       final sentAt = now();
-      final wait = photo
-          ? _photoWait(attempt, old?['sampleMs'] as int?) + _jitter.nextInt(1000)
+      final wait = adaptive
+          ? _attachmentWait(attempt, old?['sampleMs'] as int?) + _jitter.nextInt(1000)
           : (30000 << attempt) + _jitter.nextInt(10000);
       final retryKey = (m.id, id);
       session.photoRetries.remove(retryKey)?.cancel();
       _saveFileState(id, m, {
-        if (photo) 'span': span,
-        if (photo) 'sentAt': sentAt,
+        if (adaptive) 'span': span,
+        if (adaptive) 'sentAt': sentAt,
         'sha': sha,
         'next': start,
         'path': path.name,
@@ -271,7 +274,7 @@ extension _RoutedFiles on MobileFallback {
           identical(_core.state.outbox[m.id], m);
       await _core.persistMsg(m);
       if (!active()) return;
-      if (photo) {
+      if (adaptive) {
         session.photoRetries[retryKey] = Timer(Duration(milliseconds: wait), () {
           session.photoRetries.remove(retryKey);
           if (!session.closed && active() && _fileState(id, m)?['sentAt'] == sentAt) {
@@ -302,7 +305,7 @@ extension _RoutedFiles on MobileFallback {
         }
       }
       // Never bypass the client's per-contact quota or route checks.
-      if (photo && attempt == 1 && end - start > 1 && !_negotiating) {
+      if (adaptive && attempt == 1 && end - start > 1 && !_negotiating) {
         await Future.wait([worker(), worker()]);
       } else {
         await worker();
@@ -344,8 +347,8 @@ extension _RoutedFiles on MobileFallback {
       final next = frame['next'];
       final total = _nrCount(m.att!.size);
       final start = state['next'] as int;
-      final photo = path == DeliveryPath.simplex && m.att?.kind == 'image';
-      final span = photo ? _photoSpan(state['span']) : _nrWindow;
+      final adaptive = path == DeliveryPath.simplex && _adaptiveAttachment(m.att?.kind);
+      final span = adaptive ? _attachmentSpan(state['span']) : _nrWindow;
       if (next is! int || next < 0 || next > min(total, start + span)) {
         return false;
       }
@@ -371,12 +374,12 @@ extension _RoutedFiles on MobileFallback {
         final elapsed = sent is int ? now() - sent : -1;
         final availableSlots = (_client?.pendingLimit ?? 128) -
           (_controls[id]?.length ?? 0) - (_submitting[id]?.length ?? 0);
-        final fast = photo && next > start && frame['photoAck'] == 1 &&
+        final fast = adaptive && next > start && frame['photoAck'] == 1 &&
             state['tries'] == 1 && elapsed >= 0 && elapsed < 12000;
         _saveFileState(id, m, {
-          if (photo) 'span': fast && availableSlots >= 40
+          if (adaptive) 'span': fast && availableSlots >= 40
               ? min(availableSlots >= 80 ? 16 : 8, span * 2) : _nrWindow,
-          if (photo && elapsed >= 0 && elapsed <= 60000) 'sampleMs': elapsed,
+          if (adaptive && elapsed >= 0 && elapsed <= 60000) 'sampleMs': elapsed,
           'sha': sha,
           'next': next,
           'due': 0,
@@ -401,8 +404,8 @@ extension _RoutedFiles on MobileFallback {
     }
     final total = _nrCount(size);
     if (index < 0 || index >= total || frame['chunks'] != total) return false;
-    final photo = path == DeliveryPath.simplex && frame['kind'] == 'image';
-    final span = photo ? _photoSpan(frame['photoSpan']) : _nrWindow;
+    final adaptive = path == DeliveryPath.simplex && _adaptiveAttachment(frame['kind']);
+    final span = adaptive ? _attachmentSpan(frame['photoSpan']) : _nrWindow;
     final base = frame['photoBase'];
     if (span > _nrWindow && (base is! int || base < _nrWindow ||
         base % _nrWindow != 0 || index < base || index >= base + span)) {
@@ -486,7 +489,7 @@ extension _RoutedFiles on MobileFallback {
     if (!valid()) return false;
     final sent = await _sendSealed(id, path, {
       't': 'nrStored1',
-      if (photo) 'photoAck': 1,
+      if (adaptive) 'photoAck': 1,
       'id': mid,
       'g': ?frame['g'],
       'sha256': sha,
