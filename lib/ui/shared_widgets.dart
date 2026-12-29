@@ -226,6 +226,7 @@ class RPage extends StatelessWidget {
     this.lazy = false,
     this.keepClearOfBars = false,
     this.fadeEdges = true,
+    this.fixedViewport = false,
     this.fixedHeader,
     this.controller,
   });
@@ -235,6 +236,8 @@ class RPage extends StatelessWidget {
   final bool lazy;
   final bool keepClearOfBars;
   final bool fadeEdges;
+  // A single interactive child owns its gestures and any nested scrolling.
+  final bool fixedViewport;
   final Widget? fixedHeader;
   final ScrollController? controller;
 
@@ -271,7 +274,14 @@ class RPage extends StatelessWidget {
     Widget column() =>
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: items);
     final Widget body;
-    if (full) {
+    if (fixedViewport) {
+      body = Padding(
+        padding: EdgeInsets.fromLTRB(
+          kPagePadX, inset ? kPageTop : top, kPagePadX, inset ? 8.0 : pad.bottom + 8.0,
+        ),
+        child: ClipRect(child: children.single),
+      );
+    } else if (full) {
       body = ClipRect(
         child: Padding(
           padding: EdgeInsets.fromLTRB(kPagePadX, top, kPagePadX, 0),
