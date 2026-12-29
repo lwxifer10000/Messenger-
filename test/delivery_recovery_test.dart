@@ -208,7 +208,11 @@ void main() {
   late User a, b;
   late _Storage disk;
   late List<Notice> alerts;
-  Future<void> setup({bool spare = false, Stream<void>? activity}) async {
+  Future<void> setup({
+    bool spare = false,
+    Stream<void>? activity,
+    bool drainHandshake = false,
+  }) async {
     nodes.clear();
     x = _Route();
     y = _Route()..activity = activity;
@@ -245,6 +249,11 @@ void main() {
     path(b, 'wifi', 1);
     await a.core.addContactFromLink(b.link);
     await unlock(a, b);
+    if (drainHandshake) {
+      // Card acknowledgement can precede delivery of the setup messages.
+      // Finish both local sends before isolating the phones for the journal test.
+      await waitFor(() => a.state.outbox.isEmpty && b.state.outbox.isEmpty, 8000);
+    }
     alerts.clear();
     a.mesh.offline = b.mesh.offline = true;
     a.core.timing['smpReceiptCheck'] = 200;
@@ -1350,7 +1359,7 @@ void main() {
   });
 
   test('durable journal prevents redundant peer repair while saving', () async {
-    await setup();
+    await setup(drainHandshake: true);
     disk.block = true;
     final m = await a.core.sendText(b.id, 'journal exists');
     await waitFor(() => y.frames.length >= 3, 5500);
