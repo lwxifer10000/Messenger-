@@ -192,8 +192,8 @@ class XftpTransfers {
       throw const SxException('xftpOffline');
     }
     final f = await _engine!.fileInfo(lane, m['xfItem'] as int);
-    if (f == null ||
-        f.file != m['xfFile'] ||
+    if (f == null) throw const SxException('xftpPendingInfo');
+    if (f.file != m['xfFile'] ||
         f.name != '${_id(m)}.mxf' ||
         f.outgoing != (m.from == 'me') ||
         f.size != xftpWireSize(m.att!.size)) {
@@ -212,7 +212,10 @@ class XftpTransfers {
 
   void _resume(Iterable<Msg> messages) {
     for (final m in messages) {
-      if (m.status == 'xftpUnknown') m.status = 'xftpSending';
+      if (m.status == 'xftpUnknown') {
+        _failures.remove(m.id);
+        m.status = 'xftpSending';
+      }
       if (m.status == 'xftpSending' ||
           m['xfDownloading'] == true ||
           m['xfReceiptPending'] == true) {
@@ -275,13 +278,16 @@ class XftpTransfers {
         _core.chatOf(m.chatId)?.type == 'direct' &&
         _core.state.msgs(m.chatId)?.contains(m) == true;
     var committing = false;
+    var readingStatus = false;
     try {
       if (m['xfSaved'] == true) {
         committing = true;
         await _commitReceived(m, valid);
         return;
       }
+      readingStatus = true;
       final f = await _info(m);
+      readingStatus = false;
       if (f.status != 'rcvComplete') {
         _failures.remove(m.id);
       }
@@ -326,12 +332,28 @@ class XftpTransfers {
         await _core.persistMsg(m);
       }
       _schedule(m, 3);
-    } catch (_) {
+    } catch (error) {
       if (committing) {
         if (accept) rethrow;
         return;
       }
-      if (valid() && !available(m.chatId) && !accept) {
+      // Only poll an existing authorized transfer. Never re-submit the
+      // source, auto-accept a new invitation, or retry failed verification.
+      final polling = m['xfDownloading'] == true || m.status == 'xftpSending';
+      final temporary = error is TimeoutException ||
+          error is SocketException ||
+          (error is SxException && const {
+            'xftpOffline', 'xftpPendingInfo', 'sxRequestFailed', 'sxTimeout',
+          }.contains(error.code));
+      if (valid() && readingStatus && polling && temporary && !accept) {
+        final attempts = min(7, (_failures[m.id] ?? 0) + 1);
+        _failures[m.id] = attempts;
+        if (attempts < 7 || !available(m.chatId)) {
+          _schedule(m, min(60, 2 << (attempts - 1)) + Random.secure().nextInt(3));
+          return;
+        }
+      }
+      if (valid() && !available(m.chatId) && !accept && readingStatus) {
         _schedule(m, 20);
       } else if (valid() && m['xfDownloading'] == true) {
         m.remove('xfDownloading');
@@ -372,6 +394,7 @@ class XftpTransfers {
       return false;
     }
     if (m.status == 'xftpUnknown') {
+      _failures.remove(m.id);
       m.status = 'xftpSending';
       _schedule(m);
       return false;
@@ -399,6 +422,8 @@ class XftpTransfers {
         m.status == 'delivered') {
       return;
     }
+    _timers.remove(m.id)?.cancel();
+    _failures.remove(m.id);
     m.status = 'delivered';
     m.delivered = 1;
     m.undelivered = [];
