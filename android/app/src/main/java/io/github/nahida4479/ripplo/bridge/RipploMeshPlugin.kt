@@ -200,6 +200,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         "authenticate" to ::authenticate,
         "screenShield" to ::screenShield,
         "notificationOptions" to ::notificationOptions,
+        "alertStatus" to ::alertStatus,
         "setSecure" to ::setSecure,
         "secureRecovery" to ::secureRecovery,
         "copyRecovery" to ::copyRecovery,
@@ -1739,6 +1740,15 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         call.resolve(JSONObject().put("enabled", privacy.shield))
     }
 
+    private fun alertStatus(call: Call) {
+        run(storeExec, call) {
+            val prefs = if (call.getBoolean("preview", false)) {
+                Shared.readRow(context, Shared.dbKey(context), "kv", "settings") ?: JSONObject()
+            } else null
+            Notifier.alertStatus(context, call.getBoolean("test", false), call.getBoolean("ro", false), prefs)
+        }
+    }
+
     private fun notificationOptions(call: Call) {
         val host = activity ?: return call.reject("activity")
         val id = when (call.getString("channel")) {
@@ -1769,10 +1779,11 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             privacy.lock = on
             updatePrivacy(a)
             run(storeExec, call) {
-                val hide = on || runCatching {
-                    Shared.readRow(context, Shared.dbKey(context), "kv", "settings")?.opt("privateAlerts") != false
-                }.getOrDefault(true)
-                Notifier.maskPreviews(context, hide)
+                val prefs = runCatching {
+                    Shared.readRow(context, Shared.dbKey(context), "kv", "settings")
+                }.getOrNull()
+                val hide = on || prefs?.opt("privateAlerts") != false
+                Notifier.maskPreviews(context, hide, prefs?.opt("senderOnlyAlerts") == true)
                 null
             }
         }
@@ -2352,7 +2363,14 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
 
     private fun notifyUser(call: Call) {
         run(storeExec, call) {
-            Notifier.message(context, call.getString("chatId", ""), call.getString("title"), call.getString("body"), call.getBoolean("buzz", false), call.getBoolean("pulseOnly", false))
+            val buzz = call.getBoolean("buzz", false)
+            val prefs = if (buzz) runCatching {
+                Shared.readRow(context, Shared.dbKey(context), "kv", "settings")
+            }.getOrNull() else null
+            Notifier.message(context, call.getString("chatId", ""), call.getString("title"),
+                call.getString("body"), buzz, call.getBoolean("pulseOnly", false),
+                prefs?.optInt("buzzPulses", 3) ?: 3, prefs?.optInt("buzzRounds", 3) ?: 3,
+                prefs?.optString("buzzStrength", "default") ?: "default")
             null
         }
     }
