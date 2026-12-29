@@ -9,6 +9,7 @@ import '../components/location_sheet.dart'
 import '../components/offline_atlas.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/widgets.dart' show ClampingScrollPhysics;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -766,6 +767,7 @@ class _PeopleViewState extends State<PeopleView> {
         keepClearOfBars: true,
         fadeEdges: false,
         lazy: _mode == 0,
+        fixedViewport: _mode == 2,
         fixedHeader: _header(),
         children: switch (_mode) {
           1 => [
@@ -861,16 +863,24 @@ class _PeopleViewState extends State<PeopleView> {
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop && !ui.hasSheet && (_mode != 0 || _searching)) _back();
         },
-        child: RefreshIndicator(
-          onRefresh: () async {
-            if (widget.live && !s.peopleRefreshing) await api.refreshPeople();
-          },
-          child: ScrollConfiguration(
-            behavior: ScrollConfiguration.of(
-              context,
-            ).copyWith(physics: const AlwaysScrollableScrollPhysics()),
-            child: page,
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(
+            physics: _mode == 2
+                ? const ClampingScrollPhysics()
+                : const AlwaysScrollableScrollPhysics(
+                    parent: ClampingScrollPhysics(),
+                  ),
           ),
+          child: _mode == 2
+              ? page
+              : RefreshIndicator(
+                  onRefresh: () async {
+                    if (widget.live && !s.peopleRefreshing) {
+                      await api.refreshPeople();
+                    }
+                  },
+                  child: page,
+                ),
         ),
       );
     },
