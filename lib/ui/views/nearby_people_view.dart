@@ -462,39 +462,35 @@ class _PeopleViewState extends State<PeopleView> {
       );
     }
     if (_searching) {
-      return Padding(
-        padding: const EdgeInsets.only(left: 10),
-        child: RField(
-          key: const ValueKey('people.query'),
-          search: true,
-          autofocus: true,
-          hint: t('search'),
-          onChanged: (v) => setState(() => _query = v),
-          onCloseSearch: _back,
-        ),
+      return RHdr(
+        children: [
+          RIconBtn(
+            icon: LucideIcons.chevronLeft,
+            label: t('back'),
+            onTap: _back,
+          ),
+          HeaderSearch(
+            key: const ValueKey('people.query'),
+            onChanged: (v) => setState(() => _query = v),
+          ),
+        ],
       );
     }
-    return Padding(
-      padding: const EdgeInsets.only(left: 10),
-      child: Row(
-        children: [
-          Expanded(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(t('contactsTab'), style: rs(context, RipploText.h1)),
-            ),
-          ),
-          RIconBtn(
+    return RHdr(
+      children: [
+        RHdrTitle(t('contactsTab'), fit: true),
+        Tooltip(
+          message: t('search'),
+          child: RIconBtn(
             key: const ValueKey('people.search'),
             icon: LucideIcons.search,
             label: t('search'),
             onTap: () => setState(() => _searching = true),
           ),
-          _tool(1),
-          _tool(2),
-        ],
-      ),
+        ),
+        _tool(1),
+        _tool(2),
+      ],
     );
   }
 
