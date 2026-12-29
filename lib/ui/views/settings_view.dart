@@ -1365,13 +1365,24 @@ class _SettingsViewState extends State<SettingsView> {
   void _loraSetup() => _loraSheet(
     t('loraSetup'),
     t('loraSetupText'),
-    body: _LoraRadios(
-      mesh: _mesh,
-      onPick: (id) {
-        Navigator.of(context, rootNavigator: true).pop();
-        toast(t('loraConnecting'));
-        unawaited(_mesh.loraConnect(id));
-      },
+    body: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        StatefulBuilder(
+          builder: (ctx, refresh) => _loraAutoRow(_lora, (enabled) async {
+            await _autoRadio(enabled);
+            if (ctx.mounted) refresh(() {});
+          }),
+        ),
+        _LoraRadios(
+          mesh: _mesh,
+          onPick: (id) {
+            Navigator.of(context, rootNavigator: true).pop();
+            toast(t('loraConnecting'));
+            unawaited(_mesh.loraConnect(id));
+          },
+        ),
+      ],
     ),
   );
 
@@ -1506,71 +1517,74 @@ class _SettingsViewState extends State<SettingsView> {
             if (on) RChip(t('loraConnected'), kind: RChipKind.ok),
           ],
         ),
-        _loraAutoRow(l, _autoRadio),
+        if (l.state != 'off') _loraAutoRow(l, _autoRadio),
         if (_mesh case final bridge.MeshBridge station)
-          _radioTools([
-            if (on) ...[
+          if (on || l.state == 'waiting' || failed)
+            _radioTools([
+              if (on) ...[
+                (
+                  LucideIcons.messageCircle,
+                  'radioChat',
+                  () => _loraSheet(
+                    t('radioChat'),
+                    t('radioPrivacy'),
+                    body: RadioChat(station),
+                  ),
+                ),
+                (
+                  LucideIcons.channelSliders,
+                  'channelsTitle',
+                  () => _loraSheet(
+                    t('channelsTitle'),
+                    t('channelsInfo'),
+                    body: RadioChannels(station),
+                  ),
+                ),
+                (
+                  LucideIcons.foldedMap,
+                  'atlasTitle',
+                  () => showGeneralDialog<void>(
+                    context: context,
+                    transitionDuration: Duration.zero,
+                    pageBuilder: (ctx, _, _) => RadioAtlas(station),
+                  ),
+                ),
+              ],
               (
-                LucideIcons.messageCircle,
-                'radioChat',
+                LucideIcons.radioTower,
+                'radioHealth',
                 () => _loraSheet(
-                  t('radioChat'),
-                  t('radioPrivacy'),
-                  body: RadioChat(station),
+                  t('radioHealth'),
+                  t('radioHealthInfo'),
+                  body: RadioHealthView(
+                    station,
+                    station.retryConnection,
+                    l,
+                    pause: station.pauseConnection,
+                  ),
                 ),
               ),
-              (
-                LucideIcons.channelSliders,
-                'channelsTitle',
-                () => _loraSheet(
-                  t('channelsTitle'),
-                  t('channelsInfo'),
-                  body: RadioChannels(station),
+              if (on) ...[
+                (
+                  LucideIcons.bell,
+                  'raTitle',
+                  () => _loraSheet(
+                    t('raTitle'),
+                    t('raInfo'),
+                    body: RadioAlertSettings(station),
+                  ),
                 ),
-              ),
-            ],
-            (
-              LucideIcons.foldedMap,
-              'atlasTitle',
-              () => showGeneralDialog<void>(
-                context: context,
-                transitionDuration: Duration.zero,
-                pageBuilder: (ctx, _, _) => RadioAtlas(station),
-              ),
-            ),
-            (
-              LucideIcons.radioTower,
-              'radioHealth',
-              () => _loraSheet(
-                t('radioHealth'),
-                t('radioHealthInfo'),
-                body: RadioHealthView(
-                  station,
-                  station.retryConnection,
-                  l,
-                  pause: station.pauseConnection,
+                (
+                  LucideIcons.historyClock,
+                  'archiveTitle',
+                  () => _loraSheet(
+                    t('archiveTitle'),
+                    t('archiveInfo'),
+                    body: RadioHistoryView(station),
+                  ),
                 ),
-              ),
-            ),
-            (
-              LucideIcons.bell,
-              'raTitle',
-              () => _loraSheet(
-                t('raTitle'),
-                t('raInfo'),
-                body: RadioAlertSettings(station),
-              ),
-            ),
-            (
-              LucideIcons.historyClock,
-              'archiveTitle',
-              () => _loraSheet(
-                t('archiveTitle'),
-                t('archiveInfo'),
-                body: RadioHistoryView(station),
-              ),
-            ),
-          ]),
+              ],
+            ]),
         if (on)
           _settingsLink(LucideIcons.users, 'nodeDirectory', () => _survey(l)),
         if (!on && (l.radioName == null || l.state == 'off'))
