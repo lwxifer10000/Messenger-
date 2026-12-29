@@ -104,6 +104,35 @@ void main() {
       },
     );
   }
+  testWidgets('a brief local outage starts exactly one stream', (tester) async {
+    expect(files.stage('a', 'report.pdf', bytes, 'pdf'), isTrue);
+    online = false;
+    final offer = files.current!;
+    final pending = files.start(offer);
+    expect(offer.recovering, isTrue);
+    expect(commands, isEmpty);
+    online = true;
+    await tester.pump(const Duration(milliseconds: 310));
+    await pending;
+    expect(commands.where((c) => c.method == 'sendStream'), hasLength(1));
+    expect(signals.where((s) => s['t'] == 'fileOffer'), hasLength(1));
+    expect(offer.recovering, isFalse);
+    expect(offer.outcome, 'status_delivered');
+  });
+
+  testWidgets('cancel during local recovery never submits the pick', (tester) async {
+    expect(files.stage('a', 'archive.zip', bytes, 'zip'), isTrue);
+    online = false;
+    final pending = files.start(files.current!);
+    files.cancel(remote: true);
+    online = true;
+    await tester.pump(const Duration(milliseconds: 310));
+    await pending;
+    expect(commands.where((c) => c.method == 'sendStream'), isEmpty);
+    expect(commands.where((c) => c.method == 'discardPick'), hasLength(1));
+    expect(signals, isEmpty);
+  });
+
   test('documents share the local queue only within one selection', () {
     final batch = Object();
     expect(files.stage('a', '1.zip', bytes, 'a1', fileBatch: batch), isTrue);
