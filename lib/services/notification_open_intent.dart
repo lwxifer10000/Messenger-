@@ -54,6 +54,15 @@ class OpenIntent {
     _stopTimers();
     _sawCall = false;
     if (!state.lockedCall) return;
+    if (mesh is MeshBridge) {
+      final generation = _generation;
+      js.fire(mesh.endLockedCall().then<void>((_) {
+        if (_generation == generation && state.call == null) {
+          state.lockedCall = false;
+        }
+      }));
+      return;
+    }
     state.lockedCall = false;
     js.fire(mesh.endLockedCall());
   }
