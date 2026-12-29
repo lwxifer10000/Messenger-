@@ -1463,6 +1463,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 900));
       expect(y.reconnects, 1);
       expect(b.core.mobile.suspended, 1);
+      expect(b.core.mobile.monitorRoute(a.id), 'd209Suspended');
       await b.core.mobile.disable();
       final count = y.checks;
       await Future<void>.delayed(const Duration(milliseconds: 450));
