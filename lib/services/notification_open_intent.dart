@@ -116,6 +116,27 @@ class OpenIntent {
             c.id != answer) {
           return;
         }
+        await enterLocked();
+        final active = state.call;
+        if (active == null || active.peer != chat || active.id != answer ||
+            active.dir != 'in' || active.status != 'ringing' ||
+            active['relayOffer'] != true) {
+          if (state.lockedCall && active == null) endLocked();
+          return;
+        }
+        if (state.lockedCall) {
+          _sawCall = true;
+          final bridge = mesh;
+          if (bridge is MeshBridge) {
+            await WidgetsBinding.instance.endOfFrame;
+            if (state.call?.id != answer || !state.lockedCall) return;
+            await bridge.lockedFrameReady(answer);
+          }
+          if (state.call?.id == answer && state.call?.peer == chat) {
+            js.fire(acceptCall());
+          }
+          return;
+        }
         js.fire(acceptCall());
       } else {
         await enterLocked();
