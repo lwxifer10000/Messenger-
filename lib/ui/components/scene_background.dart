@@ -25,7 +25,45 @@ enum BackdropArt {
   arcade('artArcade', 0xff32F6ED, 0xff9936FF, 2),
   orbit('artOrbit', 0xffF79F65, 0xff7459F4, 2),
   warp('artWarp', 0xff61C2FF, 0xff6840DF, 2),
-  cinema('artCinema', 0xffFFCC8A, 0xffD74778, 2);
+  cinema('artCinema', 0xffFFCC8A, 0xffD74778, 2),
+  honey('artSceneHoney', 0xffffca55, 0xffb75a26, 0),
+  fan('artSceneFan', 0xffefcc92, 0xff174c53, 0),
+  pearl('artScenePearl', 0xffeaedff, 0xffa977be, 0),
+  glass('artSceneGlass', 0xff28ebdb, 0xff414bca, 0),
+  bamboo('artSceneBamboo', 0xffbbde72, 0xff17675e, 0),
+  eclipse('artSceneEclipse', 0xfff19966, 0xff422575, 0),
+  weave('artSceneWeave', 0xffe090a7, 0xff643760, 0),
+  lotus('artSceneLotus', 0xffffbfd2, 0xff924697, 0),
+  mesa('artSceneMesa', 0xffffad67, 0xff8e3453, 0),
+  atlasLines('artSceneAtlasLines', 0xff8fd9ca, 0xff29518d, 0),
+  keys('artSceneKeys', 0xffcfdbfd, 0xff494971, 0),
+  mosaic('artSceneMosaic', 0xffffb588, 0xff478ba1, 0),
+  lanterns('artSceneLanterns', 0xffffc35f, 0xffa93552, 1),
+  rainpool('artSceneRainpool', 0xff70ddff, 0xff354185, 1),
+  butterfly('artSceneButterfly', 0xfff2a4ff, 0xff5637a1, 1),
+  snowfall('artSceneSnowfall', 0xffb4eaff, 0xff5768c3, 1),
+  harbor('artSceneHarbor', 0xff77e5e9, 0xff2873c0, 1),
+  reed('artSceneReed', 0xffffdb85, 0xff38796e, 1),
+  bubbles('artSceneBubbles', 0xff71f8ff, 0xffe385ff, 1),
+  moonphase('artSceneMoonphase', 0xffffe5a0, 0xff5743ab, 1),
+  satin('artSceneSatin', 0xffff8d97, 0xffa53372, 1),
+  dandelion('artSceneDandelion', 0xffffedb2, 0xff648cb9, 1),
+  jellies('artSceneJellies', 0xff60fff8, 0xff9244ef, 2),
+  firework('artSceneFirework', 0xffffb453, 0xfff943bb, 2),
+  helix('artSceneHelix', 0xff3bd2ff, 0xffff6fa4, 2),
+  spectrum('artSceneSpectrum', 0xff66f9a4, 0xff7943ff, 2),
+  koi('artSceneKoi', 0xffff9550, 0xff146278, 2),
+  vortex('artSceneVortex', 0xfffe6b85, 0xff564afb, 2),
+  skyline('artSceneSkyline', 0xffff82cb, 0xff4342cd, 2),
+  prism('artScenePrism', 0xff7bf6ff, 0xff755bff, 2),
+  clockwork('artSceneClockwork', 0xffffc979, 0xff866351, 2),
+  electric('artSceneElectric', 0xffde67ff, 0xff4d72ff, 2),
+  comets('artSceneComets', 0xff82f4ff, 0xff4c47ba, 2),
+  bloom('artSceneBloom', 0xffff77b7, 0xff743ee9, 2),
+  waves('artSceneWaves', 0xff2cf8dc, 0xff2161db, 2),
+  balloon('artSceneBalloon', 0xffffcd62, 0xffe84c73, 2),
+  binary('artSceneBinary', 0xffffb563, 0xff598cff, 2),
+  disco('artSceneDisco', 0xff56ffc7, 0xffff4cb7, 2);
 
   const BackdropArt(this.label, this.a, this.b, [this.intensity = 1]);
   final int intensity;
@@ -180,7 +218,9 @@ class _Scene extends CustomPainter {
     canvas.scale(u);
     final w = size.width / u, h = size.height / u;
     final a = Color(art.a), b = Color(art.b);
-    final t = clock.value * math.pi * 2;
+    final p = art.index > BackdropArt.cinema.index
+        ? (clock.value + .173) % 1.0 : clock.value;
+    final t = p * math.pi * 2;
     Color tint(Color c, double k) =>
         c.withValues(alpha: k * (preview ? 1 : .32));
     final bg = Paint()
@@ -191,7 +231,6 @@ class _Scene extends CustomPainter {
         const [0, .5, 1],
       );
     canvas.drawRect(Rect.fromLTWH(0, 0, w, h), bg);
-    final p = clock.value;
     const white = Color(0xfffff8dd), ink = Color(0xff100f35);
     Paint fill(Color c, double alpha) => Paint()..color = tint(c, alpha);
     void line(
@@ -216,7 +255,329 @@ class _Scene extends CustomPainter {
       canvas.drawCircle(Offset(x, y), r, fill(c, opacity));
     }
 
+    const tau = 2 * math.pi;
+    double noise(int seed) => (math.sin(seed * 73.47 + 3.9) * 43758.55) % 1;
+    void stroke(Path path, Color c, double alpha, double width) =>
+        canvas.drawPath(path, fill(c, alpha)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = width);
+    void ray(double x, double y, double v, double r, Color c, double opacity, double width) =>
+        line(x,y,x+r*math.cos(v),y+r*math.sin(v),c,opacity,width);
+    void oval(double x,double y,double rx,double ry,Color c,double opacity) {
+      canvas.drawOval(Rect.fromCenter(center:Offset(x,y),width:rx*2,height:ry*2),
+          fill(c,opacity)..style=PaintingStyle.stroke..strokeWidth=.85);
+    }
+    void halo(double x,double y,double r,Color c,double opacity) {
+      final center=Offset(x,y);
+      canvas.drawCircle(center,r,Paint()..shader=ui.Gradient.radial(
+        center,r,[tint(c,opacity),tint(c,0)]));
+    }
+    void tri(double x,double y,double x2,double y2,double x3,double y3,Color c,double opacity) {
+      canvas.drawPath(Path()..moveTo(x,y)..lineTo(x2,y2)..lineTo(x3,y3)..close(),fill(c,opacity));
+    }
+    void shape(double x,double y,double r,int n,double angle,Color c,double opacity,{bool outline=false}) {
+      final path=Path()..moveTo(x+r*math.cos(angle),y+r*math.sin(angle));
+      for(var i=1;i<n;i++){
+        final v=angle+tau*i/n;
+        path.lineTo(x+r*math.cos(v),y+r*math.sin(v));
+      }
+      path.close();
+      if(outline){stroke(path,c,opacity,1.7);}else{canvas.drawPath(path,fill(c,opacity));}
+    }
+    void leaf(double x,double y,double v,double length,Color c){
+      canvas.save();
+      canvas.translate(x,y);
+      canvas.rotate(v);
+      canvas.drawPath(Path()..moveTo(0,0)
+        ..quadraticBezierTo(length*.54,-length*.34,length,0)
+        ..quadraticBezierTo(length*.54,length*.34,0,0)..close(),fill(c,.84));
+      canvas.restore();
+    }
+    void drift(int count,void Function(double,double,double,double) paintItem){
+      for(var i=0;i<count;i++){
+        final phase=noise(i+1)*tau, z=.52+.68*noise(i+2);
+        final x=w*(.08+.84*noise(i+3))+7*math.sin(t*2+phase);
+        final y=(h+80)*((noise(i+5)-p*(z>1?2:1))%1)-40;
+        paintItem(x,y,z,phase);
+      }
+    }
+
     switch (art) {
+      case BackdropArt.honey:
+        for(var j=0;j<h/17+1;j++) for(var i=0;i<w/20+1;i++) {
+          shape(i*20.0+(j.isOdd?10:0),j*17.0,11,6,0,(i+j)%4==0?a:ink,.33);
+        }
+      case BackdropArt.fan:
+        for(var j=0;j<h/18+2;j++) for(var i=0;i<w/36+1;i++) {
+          final x=36.0*i+(j.isOdd?18:0),y=18.0*j;
+          disc(x,y,18,ink,.68);
+          for(var k=1;k<12;k++) ray(x,y,k*math.pi/12,17,a,.65,.45);
+        }
+      case BackdropArt.pearl:
+        for(var i=0;i<14;i++){
+          final x=w*noise(i),y=h*noise(i+9),r=5+14*noise(i+3);
+          disc(x,y,r,b,.48); halo(x-r*.28,y-r*.28,r*.76,white,.84);
+          disc(x-r*.43,y-r*.45,r*.11,white,.95);
+        }
+      case BackdropArt.glass:
+        for(var j=0;j<h/27+1;j++) for(var i=0;i<w/27+1;i++){
+          final x=i*27.0,y=j*27.0;
+          tri(x,y,x+27,y,x,y+27,white,.28*noise(i+5*j));
+          tri(x+27,y+27,x+27,y,x,y+27,ink,.48*noise(7*i+j));
+        }
+      case BackdropArt.bamboo:
+        for(var i=0;i<w/21+1;i++){
+          final x=i*21.0;
+          line(x,0,x+9,h,ink,.53,4);
+          for(double y=13+i*7%25.0;y<h;y+=34){
+            final v=x+y*9/h;
+            line(v-3,y,v+3,y,a,.7,1);
+            leaf(v,y,-.6,15,a); leaf(v,y,-2.5,10,ink);
+          }
+        }
+      case BackdropArt.eclipse:
+        halo(w*.5,h*.45,50,a,.95);
+        disc(w*.5,h*.45,25,white,.95); disc(w*.5+1,h*.45-1,24.5,ink,1);
+        for(var i=0;i<40;i++) disc(noise(i)*w,noise(i+16)*h,.5,white,.48);
+      case BackdropArt.weave:
+        for(double x=0;x<w+h;x+=27){
+          line(x,0,x-h,h,ink,.36,11); line(w-x,0,w-x+h,h,a,.5,8);
+          line(x+8,0,x+8-h,h,white,.58,.7);
+        }
+      case BackdropArt.lotus:
+        for(var j=3;j>0;j--)for(var i=0;i<12;i++)
+          leaf(w*.5,h*.5,i*tau/12+j*.26,15.0*j,j==2?b:a);
+        disc(w*.5,h*.5,5,white,.9);
+      case BackdropArt.mesa:
+        disc(w*.52,h*.32,15,a,.94);
+        for(var i=0;i<7;i++){
+          final x=w*i/6,y=h*(.34+noise(i)*.45);
+          line(x,h,x,y,i.isEven?ink:b,.83,w*.19);
+          line(x-w*.06,h,x-w*.06,y,a,.35,2);
+        }
+      case BackdropArt.atlasLines:
+        for(double y=-24;y<h+24;y+=5){
+          final path=Path()..moveTo(0,y)..cubicTo(w*.4,y+65*math.sin(y*.04),w*.6,y-72,w,y+4);
+          stroke(path,a,.55,.72);
+        }
+      case BackdropArt.keys:
+        canvas.translate(w*.5,h*.5); canvas.rotate(-.53);
+        for(var i=-16;i<=16;i++){
+          final x=11.0*i;
+          canvas.drawRect(Rect.fromLTWH(x,-h,10,h*2),fill(white,.42));
+          if(i%7!=2&&i%7!=6)canvas.drawRect(Rect.fromLTWH(x+7,-h,6,h+12),fill(ink,.98));
+        }
+      case BackdropArt.mosaic:
+        for(var i=0;i<85;i++)shape(w*noise(i),h*noise(i+20),2+noise(i+5)*5,3+i%4,i*.8,[a,b,white,ink][i%4],.64);
+      case BackdropArt.lanterns:
+        drift(13,(x,y,z,q){
+          halo(x,y,15*z,a,.7);
+          canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center:Offset(x,y),width:9*z,height:12*z),Radius.circular(3*z)),fill(a,.79));
+          line(x-3*z,y+6*z,x+3*z,y+6*z,ink,.8,1);
+          disc(x,y+3*z,z*1.6,white,.95);
+        });
+      case BackdropArt.rainpool:
+        for(var i=0;i<18;i++){
+          final f=(p*3+noise(i))%1;
+          oval(w*noise(i+4),h*noise(i+7),18*f,7*f,a,.85*(1-f));
+        }
+      case BackdropArt.butterfly:
+        drift(10,(x,y,z,q){
+          final r=z*(4+3*math.sin(9*t+q));
+          for(final side in [-1,1]){
+            leaf(x,y,side*.95-1.57,r*1.6,a);
+            leaf(x,y,side*1.14+1.57,r,b);
+          }
+          line(x,y-3*z,x,y+3*z,white,.9,1);
+        });
+      case BackdropArt.snowfall:
+        drift(22,(x,y,z,q){
+          for(var k=0;k<6;k++)ray(x,h-y,k*tau/6+t+q,z*5,white,.8,.68);
+          disc(x,h-y,z,a,.9);
+        });
+      case BackdropArt.harbor:
+        for(var i=0;i<6;i++){
+          final x=(w+40)*((p+i*.37)%1)-20,y=h*(.25+i*.12)+2*math.sin(t*4+i);
+          tri(x,y,x,y-15,x-9,y,white,.88);
+          tri(x+1,y,x+1,y-11,x+7,y,a,.75);
+          line(x-8,y+2,x+7,y+2,ink,.86,2);
+          line(x-17,y+5,x+4,y+5,white,.47,.8);
+        }
+      case BackdropArt.reed:
+        for(var i=0;i<36;i++){
+          final x=noise(i)*w,y=h*(.29+noise(i+1)*.66),v=x+9*math.sin(t+x*.05);
+          stroke(Path()..moveTo(x,h)..quadraticBezierTo(x,y,v,y),ink,.68,.8);
+          leaf(v,y,-1.45+.45*math.sin(t+x*.05),10,a);
+        }
+      case BackdropArt.bubbles:
+        drift(15,(x,y,z,q){
+          final r=z*11;
+          oval(x,y,r,r,white,.68);
+          disc(x-r*.4,y-r*.6,r*.16,white,.9);
+          disc(x+r*.16,y+r*.48,r*.36,b,.29);
+        });
+      case BackdropArt.moonphase:
+        for(var i=0;i<9;i++){
+          final f=t+i*tau/9,x=w*(.2+.3*(i%3)),y=h*(.2+.3*(i~/3));
+          disc(x,y,10,a,.94);disc(x+8*math.sin(f),y-2,10,ink,.94);
+        }
+      case BackdropArt.satin:
+        for(var i=0;i<10;i++){
+          final x=w*i/9;
+          stroke(Path()..moveTo(x,0)..cubicTo(x+60*math.sin(t+i*.3),h*.3,x-62,h*.8,x,h),i.isEven?a:b,.5,7);
+        }
+      case BackdropArt.dandelion:
+        drift(17,(x,y,z,q){
+          final angle=t+q;
+          ray(x,y,angle,z*11,white,.9,.55);
+          for(var i=-3;i<=3;i++)ray(x,y,angle+math.pi+i*.37,z*5,white,.65,.45);
+        });
+      case BackdropArt.jellies:
+        drift(6,(x,y,z,q){
+          final r=z*(10+2*math.cos(4*t+q));
+          halo(x,y,23*z,a,.65);
+          for(var k=-2;k<=2;k++){
+            final v=x+k*3*z,d=5*math.sin(5*t+k+q);
+            stroke(Path()..moveTo(v,y)..cubicTo(v+d,y+9*z,v-d,y+17*z,v+d,y+26*z),a,.82,.68);
+          }
+          canvas.drawArc(Rect.fromCircle(center:Offset(x,y),radius:r),math.pi,math.pi,true,fill(a,.83));
+          disc(x-r*.36,y-r*.55,r*.15,white,.78);
+        });
+      case BackdropArt.firework:
+        for(var i=0;i<5;i++){
+          final f=(p*3+i*.21)%1,x=w*(.12+noise(i)*.76),y=h*(.2+.49*noise(i+4))+22*f*f;
+          final c=i.isEven?a:b;
+          halo(x,y,28*f+.1,c,.55*(1-f));
+          for(var k=0;k<22;k++){
+            final v=k*tau/22,r=math.sqrt(f)*(k.isEven?33.0:22.0);
+            final dx=x+r*math.cos(v),dy=y+r*math.sin(v);
+            ray(dx,dy,v+math.pi,6*f,c,1-f,1.4);
+            disc(dx,dy,1.2*(1-f),white,1-f);
+          }
+        }
+      case BackdropArt.helix:
+        for(var i=0;i<32;i++){
+          final y=h*i/31,v=3*t+i*.34,r=w*.32*math.sin(v);
+          line(w*.5-r,y,w*.5+r,y,white,.38,.72);
+          for(final side in [-1,1]){
+            final x=w*.5+side*r,z=2.2+side*math.cos(v),c=side==1?a:b;
+            halo(x,y,z*3,c,.64);disc(x,y,z,c,.9);
+          }
+        }
+      case BackdropArt.spectrum:
+        for(var i=0;i<24;i++){
+          final x=w*(i+.5)/24,r=h*(.18+.1*math.sin(7*t+i)+.07*math.sin(4*t+i*.3));
+          final c=Color.lerp(a,b,i/23)!;
+          line(x,h*.58-r,x,h*.58,c,.88,w/32);
+          line(x,h*.61,x,h*.61+r*.63,c,.34,w/32);
+          disc(x,h*.58-r-5,1.1,white,.83);
+        }
+      case BackdropArt.koi:
+        for(var i=0;i<7;i++){
+          final v=t+i*tau/7,r=27+8*math.sin(i*3.0);
+          canvas.save();canvas.translate(w*.5+r*math.cos(v),h*.5+r*math.sin(v));canvas.rotate(v+.18*math.sin(8*t+i));
+          final tail=4*math.sin(9*t+i);
+          tri(0,6,tail-5,15,tail+5,15,a,.87);
+          leaf(0,10,-math.pi/2,21,i.isEven?white:a);
+          disc(0,-3,2.4,i.isEven?a:white,.95);disc(1,-7,.74,ink,1);
+          canvas.restore();
+        }
+      case BackdropArt.vortex:
+        for(var i=0;i<19;i++){
+          final f=(p*2+i/19)%1;
+          shape(w*.5,h*.5,1+f*f*size.longestSide/u,4,t+f*3,i.isEven?a:b,.85,outline:true);
+          disc(w*.5+33*f*math.cos(t*3+i),h*.5+33*f*math.sin(t*3+i),2*f,white,.82);
+        }
+      case BackdropArt.skyline:
+        disc(w*.7,h*.23,14,white,.83);
+        for(var j=1;j<=2;j++)for(var i=0;i<12;i++){
+          final x=w*((i/12-p*j)%1),y=h*(.31+.25*noise(i)+.17*(j-1));
+          for(final v in [x,x-w]){
+            canvas.drawRect(Rect.fromLTWH(v,y,w/12+1,h-y),fill(j==1?b:ink,.95));
+            for(var k=0;k<5;k++)line(v+2,y+4+k*6,v+w/16,y+4+k*6,a,.54+.4*math.cos(5*t+i*k),1.6);
+          }
+        }
+      case BackdropArt.prism:
+        final y=h*.5+5*math.sin(2*t);
+        shape(w*.5,y,25,3,-math.pi/2,white,.35);
+        line(0,h*.5,w*.5,y,white,.95,2);
+        for(var k=0;k<7;k++){
+          final v=y+(k-3)*(8+4*math.sin(t));
+          final c=Color([0xffff5757,0xffff983e,0xffffed54,0xff51ee90,0xff5feaff,0xff666bff,0xffdf7aff][k]);
+          line(w*.5,y,w,v,c,.91,2.6);
+          final f=(3*p+k/7)%1;
+          disc(w*(.5+.5*f),y+(v-y)*f,1.4,white,.89);
+        }
+      case BackdropArt.clockwork:
+        for(var i=0;i<3;i++){
+          final x=w*[.3,.67,.39][i],y=h*[.3,.53,.78][i],v=i.isOdd?-t:t;
+          oval(x,y,18,18,a,.9);
+          for(var k=0;k<16;k++)ray(x,y,v+k*tau/16,21,a,.64,k.isEven?2.0:.7);
+          disc(x,y,14,ink,.96);ray(x,y,6*v,12,white,.95,1);ray(x,y,v,8,a,.95,2);disc(x,y,2,a,.88);
+        }
+      case BackdropArt.electric:
+        final x=w*.5,y=h*.5;
+        oval(x,y,44,44,a,.73);halo(x,y,43,b,.85);
+        for(var k=0;k<9;k++){
+          final v=t+k*tau/9,d=8*math.sin(t*5+k);
+          final end=Offset(x+43*math.cos(v),y+43*math.sin(v));
+          final path=Path()..moveTo(x,y)..quadraticBezierTo(x+21*math.cos(v)+d,y+21*math.sin(v)-d,end.dx,end.dy);
+          stroke(path,a,.36,4);stroke(path,white,.88,.67);
+          halo(end.dx,end.dy,6,a,.98);
+        }
+        disc(x,y,6,a,.92);
+      case BackdropArt.comets:
+        for(var i=0;i<42;i++){
+          final f=(p*(2+i%3)+noise(i))%1,x=(w+65)*noise(i+4)-65*f,y=(h+55)*f-5;
+          final z=1+noise(i+10);
+          line(x,y,x+8*z,y-15*z,b,.65,z);
+          line(x,y,x+4*z,y-7*z,a,.92,.75*z);
+          halo(x,y,4*z,a,.7);disc(x,y,z*.81,white,.9);
+        }
+      case BackdropArt.bloom:
+        for(var j=3;j>=1;j--)for(var i=0;i<14;i++){
+          final v=tau*i/14+(j.isEven?t:-t),r=j*(11+3*math.sin(t*4+j));
+          leaf(w*.5,h*.5,v,r,j.isEven?b:a);
+          disc(w*.5+r*math.cos(v),h*.5+r*math.sin(v),1.4,white,.84);
+        }
+        halo(w*.5,h*.5,14,white,.96);
+      case BackdropArt.waves:
+        for(var j=0;j<20;j++){
+          final path=Path();
+          for(var i=0;i<=42;i++){
+            final x=w*i/42,y=h*(.24+j*.028)+14*math.sin(t*2+i*.19+j*.35)+7*math.sin(t*3-i*.28);
+            if(i==0){path.moveTo(x,y);}else{path.lineTo(x,y);}
+            if(i==(p*42+j*3).floor()%42)disc(x,y,1.6,white,.85);
+          }
+          stroke(path,Color.lerp(a,b,j/19)!,.82,1);
+        }
+      case BackdropArt.balloon:
+        drift(8,(x,y,z,q){
+          final r=z*10;
+          line(x-r*.6,y,x,y+r*1.6,white,.7,.5);line(x+r*.6,y,x,y+r*1.6,white,.7,.5);
+          disc(x,y,r,b,.98);
+          for(final s in [.7,.35])canvas.drawOval(Rect.fromCenter(center:Offset(x,y),width:2*r*s,height:2*r),fill(s>.4?a:white,.87));
+          line(x-r*.18,y+r*1.6,x+r*.18,y+r*1.6,ink,.96,r*.32);
+          halo(x,y+r,4*z,white,.55+.4*math.sin(q+8*t));
+        });
+      case BackdropArt.binary:
+        for(var j=0;j<2;j++){
+          final v=2*t+j*math.pi,x=w*.5+28*math.cos(v),y=h*.5+17*math.sin(v),c=j==0?a:b;
+          for(var k=1;k<24;k++){
+            final r=8+k*1.5,d=v-k*.25;
+            disc(x+r*math.cos(d),y+r*math.sin(d),2-k*.07,c,.8);
+          }
+          halo(x,y,27,c,.97);disc(x,y,6,c,.97);disc(x,y,3,white,.94);
+        }
+      case BackdropArt.disco:
+        for(var i=0;i<8;i++){
+          final x=w*(.5+.48*math.sin(t*2+i));
+          tri(w*i/7,0,x-14,h,x+14,h,i.isEven?a:b,.23);
+        }
+        for(var j=0;j<6;j++)for(var i=0;i<10;i++){
+          final y=h*(.56+.075*j),x=w*(i+.5)/10;
+          line(x-w*.04,y,x+w*.04,y,i.isEven?a:b,.55+.42*math.sin(5*t+i+j),h*.053);
+        }
       case BackdropArt.linen:
         for (double x = 0; x < w + h; x += 5) {
           line(x, 0, x - h, h, white, .16, .3);
