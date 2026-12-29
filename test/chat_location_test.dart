@@ -838,7 +838,7 @@ void main() {
           theme: Brightness.light,
         );
         await tester.tap(
-          find.text(t(manual ? 'chooseMapPin' : 'currentPoint')),
+          find.text(manual ? 'Alege pe hartă' : t('currentPoint')),
         );
         await tester.pumpAndSettle();
         if (manual) {
