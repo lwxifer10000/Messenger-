@@ -38,16 +38,27 @@ internal object Notifier {
         val audio = ctx.getSystemService(android.media.AudioManager::class.java) ?: return false
         val parent = nm.getNotificationChannel(CH_MESSAGES) ?: return false
         val channel = nm.getNotificationChannel(CH_BUZZ) ?: return false
-        return parent.importance >= NotificationManager.IMPORTANCE_DEFAULT &&
+        return parent.group?.let { nm.getNotificationChannelGroup(it)?.isBlocked } != true &&
+            channel.group?.let { nm.getNotificationChannelGroup(it)?.isBlocked } != true &&
+            parent.importance >= NotificationManager.IMPORTANCE_DEFAULT &&
             channel.importance >= NotificationManager.IMPORTANCE_DEFAULT && channel.shouldVibrate() &&
             nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL &&
             audio.ringerMode != android.media.AudioManager.RINGER_MODE_SILENT
     }
 
-    private fun pulse(ctx: Context) {
+    private fun pulse(ctx: Context, pattern: LongArray, strength: String) {
         val vibrator = ctx.getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator ?: return
         if (!vibrator.hasVibrator()) return
-        val effect = android.os.VibrationEffect.createWaveform(buzzPattern, -1)
+        val timings = pattern
+        val amplitude = when (strength) {
+            "soft" -> 80
+            "strong" -> 255
+            else -> android.os.VibrationEffect.DEFAULT_AMPLITUDE
+        }
+        val effect = if (vibrator.hasAmplitudeControl()) {
+            val amplitudes = IntArray(timings.size) { if (it % 2 == 0) 0 else amplitude }
+            android.os.VibrationEffect.createWaveform(timings, amplitudes, -1)
+        } else android.os.VibrationEffect.createWaveform(timings, -1)
         if (Build.VERSION.SDK_INT >= 33) {
             vibrator.vibrate(effect, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_NOTIFICATION))
         } else {
@@ -221,11 +232,13 @@ internal object Notifier {
 
     private const val CHAT_ID = 5000
     private var maskMessages = false
+    private var maskBody = false
 
     @Synchronized
-    fun maskPreviews(ctx: Context, mask: Boolean) {
+    fun maskPreviews(ctx: Context, mask: Boolean, senderOnly: Boolean = false) {
         maskMessages = mask
-        if (!mask) return
+        maskBody = senderOnly
+        if (!mask && !senderOnly) return
         // A preview posted before enabling the lock may still be visible.
         // Leave generic alerts, active calls and foreground services alone.
         try {
@@ -253,12 +266,25 @@ internal object Notifier {
     }
 
     @Synchronized
-    fun message(ctx: Context, chatId: String, title: String?, body: String?, buzz: Boolean = false, pulseOnly: Boolean = false) {
+    fun message(ctx: Context, chatId: String, title: String?, body: String?, buzz: Boolean = false, pulseOnly: Boolean = false, pulses: Int = 3, rounds: Int = 3, strength: String = "default") {
         if (!allowed(ctx)) return
         createChannels(ctx)
-        val vibrate = buzz && runCatching { buzzAllowed(ctx) }.getOrDefault(false)
+        val vibrate = buzz && runCatching {
+            NotificationManagerCompat.from(ctx).areNotificationsEnabled() && buzzAllowed(ctx)
+        }.getOrDefault(false)
+        val count = pulses.coerceIn(1, 5)
+        val series = rounds.coerceIn(1, 3)
+        val pattern = if (!vibrate || (count == 3 && series == 3)) buzzPattern else
+            LongArray(count * series * 2) { index ->
+                when {
+                    index == 0 -> 0L
+                    index % 2 == 1 -> 65L
+                    index % (count * 2) == 0 -> 240L
+                    else -> 75L
+                }
+            }
         if (pulseOnly) {
-            if (vibrate) runCatching { pulse(ctx) }
+            if (vibrate) runCatching { pulse(ctx, pattern, strength) }
             return
         }
         val id = CHAT_ID
@@ -269,13 +295,14 @@ internal object Notifier {
             return
         }
         val safeTitle = if (maskMessages) ctx.getString(R.string.app_name) else title
-        val safeBody = if (maskMessages) ctx.getString(R.string.new_message) else body
+        val safeBody = if (maskMessages || maskBody) ctx.getString(R.string.new_message) else body
         val generic = builder(ctx, CH_MESSAGES)
             .setContentTitle(ctx.getString(R.string.app_name))
             .setContentText(ctx.getString(R.string.new_message))
             .build()
+        val custom = vibrate && (pattern !== buzzPattern || strength != "default")
         fun plain() = builder(ctx, if (vibrate) CH_BUZZ else CH_MESSAGES)
-            .setSilent(buzz && !vibrate)
+            .setSilent(buzz && (!vibrate || custom))
             .setContentTitle(safeTitle)
             .setContentText(safeBody)
             .setStyle(NotificationCompat.BigTextStyle().bigText(safeBody))
@@ -288,6 +315,7 @@ internal object Notifier {
         val notice = plain()
         try {
             NotificationManagerCompat.from(ctx).notify(tag, id, notice.build())
+            if (custom) runCatching { if (buzzAllowed(ctx)) pulse(ctx, pattern, strength) }
         } catch (_: SecurityException) {
             // Permission may have been revoked since allowed().
         }
@@ -419,6 +447,42 @@ internal object Notifier {
     fun cancelUpdated(ctx: Context) {
         NotificationManagerCompat.from(ctx).cancel(ID_UPDATE_INFO)
         NotificationManagerCompat.from(ctx).cancel(ID_UPDATED)
+    }
+
+    fun alertStatus(ctx: Context, test: Boolean, romanian: Boolean, preview: org.json.JSONObject?): org.json.JSONObject {
+        val result = org.json.JSONObject()
+        val manager = ctx.getSystemService(NotificationManager::class.java) ?: return result
+        createChannels(ctx)
+        val enabled = allowed(ctx) && manager.areNotificationsEnabled()
+        fun usable(id: String): Boolean {
+            val channel = manager.getNotificationChannel(id) ?: return false
+            return enabled && channel.importance != NotificationManager.IMPORTANCE_NONE &&
+                channel.group?.let { manager.getNotificationChannelGroup(it)?.isBlocked } != true
+        }
+        val messages = usable(CH_MESSAGES)
+        result.put("messages", messages)
+        result.put("calls", usable(CH_CALLS))
+        val vibrator = ctx.getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+        result.put("vibrator", vibrator?.hasVibrator() == true)
+        result.put("amplitude", vibrator?.hasAmplitudeControl() == true)
+        result.put("buzz", messages && usable(CH_BUZZ) && buzzAllowed(ctx))
+        if (preview != null && result.optBoolean("buzz") && result.optBoolean("vibrator")) {
+            message(ctx, "", null, null, true, true, preview.optInt("buzzPulses", 3),
+                preview.optInt("buzzRounds", 3), preview.optString("buzzStrength", "default"))
+        }
+        if (test && messages) {
+            val notice = builder(ctx, CH_MESSAGES)
+                .setContentTitle("Messenger")
+                .setContentText(if (romanian) "Notificare de test" else "Test notification")
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setAutoCancel(true)
+                .setTimeoutAfter(15000L)
+                .setContentIntent(open(ctx))
+                .build()
+            NotificationManagerCompat.from(ctx).notify("messenger.alert.test", 4207, notice)
+            result.put("posted", true)
+        }
+        return result
     }
 
     fun newMessage(ctx: Context) {
