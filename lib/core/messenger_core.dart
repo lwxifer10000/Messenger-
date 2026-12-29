@@ -2220,6 +2220,10 @@ abstract class _Base {
   }
 
   Timer? _visibilityTimer;
+  final _visibilityClock = Stopwatch();
+  int get visibilitySecondsLeft => _visibilityTimer?.isActive == true
+      ? max(0, 600 - _visibilityClock.elapsed.inSeconds)
+      : 0;
 
   Future<void> _startTransport() async {
     final native = mesh;
@@ -3601,6 +3605,7 @@ abstract class _Base {
     }
     if (patch['hidden'] is bool) _visibilityTimer?.cancel();
     if (patch['hidden'] == false) {
+      _visibilityClock..reset()..start();
       _visibilityTimer = Timer(const Duration(minutes: 10), () {
         if (!_delivery.closed) fire(saveSettings({'hidden': true}));
       });
