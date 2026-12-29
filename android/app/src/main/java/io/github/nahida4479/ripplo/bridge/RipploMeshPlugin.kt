@@ -139,6 +139,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         "requestBatteryExemption" to ::requestBatteryExemption,
         "keepAwake" to ::keepAwake,
         "endLockedCall" to ::endLockedCall,
+        "lockedFrameReady" to ::lockedFrameReady,
         "requestFullScreen" to ::requestFullScreen,
         "startRing" to ::startRing,
         "stopRing" to ::stopRing,
@@ -602,7 +603,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             val title = call.getString("title")?.takeIf { it.isNotBlank() } ?: context.getString(io.github.nahida4479.ripplo.R.string.app_name)
             val remaining = ringBudget(call)
             if (remaining <= 0L) return call.resolve()
-            val offer = IncomingRing.Offer(peer, id, title, true, SystemClock.elapsedRealtime() + remaining)
+            val offer = IncomingRing.Offer(peer, id, title, true, SystemClock.elapsedRealtime() + remaining, call.getBoolean("allowLocked", false))
             relayOffer = offer
             relayTimeout = Runnable {
                 if (relayOffer === offer) clearRelayOffer(missed = true)
@@ -813,6 +814,13 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             if (on) a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             else a.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+        call.resolve()
+    }
+
+    private fun lockedFrameReady(call: Call) {
+        val id = need(call, "id")
+        val host = activity as? io.github.nahida4479.ripplo.MainActivity
+        host?.runOnUiThread { host.revealCall(id) }
         call.resolve()
     }
 
