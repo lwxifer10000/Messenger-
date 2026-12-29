@@ -5,7 +5,7 @@ import '../shared_widgets.dart' show RSpin;
 
 part 'signal_receipt_paths.dart';
 
-/// An outlined pair means delivered. Blue checks mean read.
+/// An outlined pair means delivered. A filled pair means read.
 enum ReceiptState {
   pending,
   sent,
@@ -33,12 +33,14 @@ class MessageReceipt extends StatelessWidget {
     required this.state,
     required this.color,
     this.label,
+    this.readColor = const Color(0xffffffff),
     this.sending = false,
   });
 
   final ReceiptState state;
   final Color color;
   final String? label;
+  final Color readColor;
   final bool sending;
 
   @override
@@ -48,7 +50,10 @@ class MessageReceipt extends StatelessWidget {
         state == ReceiptState.delivered || state == ReceiptState.read ? 18 : 12,
         12,
       ),
-      painter: _ReceiptPainter(state, color),
+      painter: _ReceiptPainter(
+        state,
+        state == ReceiptState.read ? readColor : color,
+      ),
     );
     if (state == ReceiptState.pending && sending) {
       glyph = RSpin(duration: const Duration(milliseconds: 1500), child: glyph);
@@ -81,27 +86,27 @@ class _ReceiptPainter extends CustomPainter {
   final ReceiptState state;
   final Color color;
 
+  // Cut out the existing delivered checks so the bubble shows through.
+  static final Path _readGlyph = _filledPair();
+
+  static Path _filledPair() {
+    final back = Path.combine(
+      PathOperation.difference,
+      Path()..addOval(const Rect.fromLTWH(0, 0, 12, 12)),
+      Path()..addOval(const Rect.fromLTWH(5, -1, 14, 14)),
+    );
+    final pair = back..addOval(const Rect.fromLTWH(6, 0, 12, 12));
+    final checks = Path()
+      ..addPath(_deliveredGlyph[1], Offset.zero)
+      ..addPath(_deliveredGlyph[2], Offset.zero);
+    return Path.combine(PathOperation.difference, pair, checks);
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..color = color;
     if (state == ReceiptState.read) {
-      final ticks = Path()
-        ..moveTo(1.5, 6)
-        ..lineTo(5, 9.5)
-        ..lineTo(11.5, 2)
-        ..moveTo(8, 7.5)
-        ..lineTo(10, 9.5)
-        ..lineTo(16.5, 2);
-      paint
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..strokeWidth = 3
-        ..color = const Color(0xffffffff);
-      canvas.drawPath(ticks, paint);
-      canvas.drawPath(ticks, paint
-        ..strokeWidth = 1.8
-        ..color = const Color(0xff087aff));
+      canvas.drawPath(_readGlyph, paint);
       return;
     }
     if (state == ReceiptState.failed) {
