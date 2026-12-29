@@ -128,7 +128,7 @@ class _CallOverlayState extends State<CallOverlay> {
       _pipMute = call.muted;
       js.fire(_pip.invokeMethod<void>('update', _params(call)));
     }
-    final peer = _state.hidesChat(call.peer) ? null : _state.contact(call.peer);
+    final peer = (_state.lockedCall && _state.settings.privateAlerts) || _state.hidesChat(call.peer) ? null : _state.contact(call.peer);
     final video = _video;
     final avatar = Center(
       child: FittedBox(
@@ -354,6 +354,7 @@ class _CallOverlayState extends State<CallOverlay> {
   String _status(CallInfo c) {
     if (c.dir == 'out' && c['progress198'] == true) {
       if (c.status == 'ringing') {
+        if (c['remoteAnswer216'] == true) return t('callConnecting');
         if (c['remotePresented'] == true) return t('remoteRinging198');
         if (c['remoteBlocked'] == true) return t('blockedAlert211');
         if (c['remoteReceived'] == true) return t('remoteReceived198');
@@ -422,7 +423,7 @@ class _CallOverlayState extends State<CallOverlay> {
         _displayCall = c.id;
       }
       final mini = _pipSupported && c.status == 'active' && !_state.lockedCall;
-      final peer = _state.hidesChat(c.peer) ? null : _state.contact(c.peer);
+      final peer = (_state.lockedCall && _state.settings.privateAlerts) || _state.hidesChat(c.peer) ? null : _state.contact(c.peer);
       final rc = context.rc;
       final pad = MediaQuery.paddingOf(context);
       final body = RipploText.body;
