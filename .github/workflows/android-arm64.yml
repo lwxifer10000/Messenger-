@@ -105,6 +105,14 @@ jobs:
         if: steps.previous.outputs.reused != 'true'
         working-directory: android
         run: ./gradlew -Ptarget-platform=android-arm64 :app:testFullReleaseUnitTest
+      - name: Audit release runtime dependencies
+        if: steps.previous.outputs.reused != 'true'
+        working-directory: android
+        run: |
+          set -eo pipefail
+          ./gradlew -Ptarget-platform=android-arm64 :app:dependencies --configuration fullReleaseRuntimeClasspath | tee "$RUNNER_TEMP/runtime.txt"
+          grep -q '^fullReleaseRuntimeClasspath' "$RUNNER_TEMP/runtime.txt"
+          if grep -E 'com[.]google[.](android[.]gms|firebase):| FAILED$' "$RUNNER_TEMP/runtime.txt"; then exit 1; fi
       - name: Check APK integrity and record digest
         run: |
           apk=build/app/outputs/flutter-apk/app-full-release.apk

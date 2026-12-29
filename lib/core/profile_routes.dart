@@ -134,9 +134,7 @@ extension ProfileRoutes on MobileFallback {
         }
       }
       await _releaseOptionalTor();
-      _reserveKeys = null;
-      _nostrDue = _nextScan = 0;
-      _nostrRevision++;
+      _nextScan = 0;
       _retryAt = 0;
       if (!simplexOn) {
         _core.rtc._cancel();

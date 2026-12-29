@@ -157,7 +157,6 @@ extension _Internet on _Base {
           return;
         }
         if (decoded['t'] == 'autoRoutes1') {
-          mobile._receiveAuto(id, decoded);
           accepted = true;
           return;
         }
@@ -330,13 +329,6 @@ extension _Internet on _Base {
         return;
       }
       if (body['t'] == 'autoRoutes1') {
-        if (lane != null &&
-            privateRoute == null &&
-            decoded['t'] == 'autoRoutes1' &&
-            enabled()) {
-          mobile._receiveAuto(id, body);
-          accepted = true;
-        }
         return;
       }
       if (body['t'] == 'smpStandby') {

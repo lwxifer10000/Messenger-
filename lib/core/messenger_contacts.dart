@@ -201,12 +201,7 @@ mixin _Contacts on _Base {
       }
       return;
     }
-    if (m?['t'] == 'autoRoutes1') {
-      if (!fromLora && pinned == b64(r.ik) && mobile._pairLocally(f)) {
-        mobile._receiveAuto(f, m!);
-      }
-      return;
-    }
+    if (m?['t'] == 'autoRoutes1') return;
     if (m?['t'] == 'smpRoute') {
       final peer = contactOf(f);
       if (!fromLora && !state.settings.maximum && mobile.enabled &&

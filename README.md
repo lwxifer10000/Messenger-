@@ -1,3 +1,26 @@
+# Messenger 0.66.200 · candidat Android ARM64
+
+Pachetul Stable este `org.meshchat.messenger.stable` (6800). Compilarea din Actions produce un APK nesemnat. Pentru actualizarea de la 0.66.199 este necesară semnarea cu aceeași cheie. Păstrează datele aplicației.
+
+Mesajele online folosesc SimpleX prin Tor. Dacă Tor nu este disponibil, verifică starea conexiunii și coada de livrare. Wi-Fi local, Wi-Fi Direct, Bluetooth și LoRa rămân opțiuni locale. [Condiții SimpleX](assets/simplex-conditions.md) · [Licență AGPLv3](LICENSE)
+
+## Verificarea unui apel individual
+
+Folosește două telefoane cu 0.66.200, contacte asociate prin SimpleX, Tor conectat și permisiuni de microfon și cameră. Pentru proba pe date mobile dezactivează Wi-Fi și Bluetooth pe ambele.
+
+1. În Setări → Profil, criptare și diagnostic → Diagnostic apeluri, activează „Forțează apelul prin Tor”. Se aplică următorului apel individual inițiat de tine. Dacă Tor eșuează, testul nu încearcă o rută directă.
+2. Vorbiți pe rând și porniți camerele. Verificați sunetul și imaginea în ambele sensuri. Folosiți „Copiază raportul apelului” pe fiecare telefon. Raportul stă în memorie, iar copierea îl trimite în clipboard.
+3. Verificați `mode=Tor only`, `onionOpened=true` și creșterea contoarelor de octeți Tor în ambele sensuri, separat pentru audio și video. RTT zero indică lipsa măsurătorii. Golurile audio nu reprezintă un procent de pachete pierdute.
+4. Repetați fără comutator cu o conexiune directă indisponibilă. Căutați `mode=auto` și trafic media Tor. Acest pas verifică trecerea automată. CGNAT singur nu garantează eșecul P2P. Dacă ruta directă funcționează, interlocutorul poate vedea IP-ul. Testați și schimbarea Wi-Fi → date în timpul apelului.
+5. Repetați cu ecranul blocat și aplicația în fundal. Verificați soneria pe telefonul destinatar și reluarea după pierderea rețelei.
+
+## Arhivă
+
+Descrierile de mai jos sunt istorice. Opțiunile de transport și instrucțiunile de configurare vechi nu se aplică versiunii 0.66.200.
+
+<details>
+<summary>Documentație până la 0.66.186</summary>
+
 # Messenger Stable 0.66.186 · candidat Android ARM64
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
@@ -726,3 +749,5 @@ Pentru versiunile 0.64.1–0.64.4 am înregistrat ChatLocationPlugin în MainAct
 Modul ales la inițiere stabilește cum pleacă invitația. După acceptare, fiecare pereche compatibilă poate utiliza Wi-Fi local, Wi-Fi Direct, Bluetooth sau internet. Comutarea cere activarea opțiunii de trecere automată la ambele capete, asociere SimpleX, TURN configurat și acces la conexiuni din apropiere. Setarea globală de confidențialitate care impune TURN prin TLS sau dezactivarea comutării împiedică migrarea. Participanții cu versiuni vechi rămân pe ruta inițială.
 
 O conexiune WebRTC de rezervă poate consuma date și baterie chiar în timpul apelului local. Furnizorul TURN îți poate vedea adresa IP. Messenger verifică ruta locală în ambele sensuri și suprapune scurt transmisiile la revenire. Pachetele duplicate se redau o singură dată. Pe Bluetooth, imaginile sunt mai mici și mai rare pentru a lăsa loc sunetului. Dacă ambele rute devin indisponibile, sunetul și imaginea pot avea pauze. Pentru perechile cu migrare negociată, fereastra obișnuită de recuperare este de aproximativ 65 de secunde.
+
+</details>

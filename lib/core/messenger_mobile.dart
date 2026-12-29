@@ -139,7 +139,6 @@ class MobileFallback {
   bool _nostrConsent = false, _brambleConsent = false, _autoChanging = false;
   bool get _autoConsent => _nostrConsent || _brambleConsent;
   Set<String> _excludedSlots = {};
-  final _autoSessions = <String, _AutoSession>{};
   // Only public addresses are cached. Native listeners and private keys
   // never leave Android. This namespace is excluded from phone transfers.
   final _localOnions = <String, String>{};
@@ -152,20 +151,15 @@ class MobileFallback {
   final _briarWindows = <String, BriarWindow>{};
   void clearPrivateRoutes([String? id]) {
     if (id == null) {
-      _autoSessions.clear();
       _autoNostr.clear();
       _autoBriar.clear();
       _localOnions.clear();
     } else {
-      _autoSessions.remove(id);
       _autoNostr.remove(id);
       _autoBriar.remove(id);
       _localOnions.remove(id);
     }
     _nextScan = 0;
-    _nostrDue = 0;
-    _reserveKeys = null;
-    _nostrRevision++;
     _briarScan.invalidate(id);
     for (final key in id == null ? _briarWindows.keys.toList() : [id]) {
       final window = _briarWindows.remove(key);
@@ -213,8 +207,6 @@ class MobileFallback {
       if (epoch != _epoch || !privateTorReady || _tor) return;
       _warmAfter = _nextTorCheck;
       if (!ready) {
-        _autoSessions.clear();
-        _autoSweep();
         fire(_syncBriar());
         _core.state.touch();
       }
@@ -564,107 +556,13 @@ class MobileFallback {
   // Device-local consent. The slot includes both identities and the peer IK.
   // Never persist the private key or the native handle in Messenger storage.
   static const _reservePrefix = 'nostr-reserve-v1';
-  int _nostrRevision = 0, _nostrDue = 0;
-  bool _restoringNostr = false;
-  // Pending slots only. Once restored, no periodic identity scans are needed.
-  Set<String>? _reserveKeys;
   final _openingReserves = <String>{};
-  bool pendingReserve(String id) =>
-      _core.contactOf(id)?.ik != null &&
-      _reserveKeys?.contains('$_reservePrefix/${_contactSlot(id)}') == true;
-
-  Future<void> _resumeNostr() async {
-    if (!_nostrConsent ||
-        _autoChanging ||
-        _restoringNostr ||
-        (_tor && (!briarTor || !privateTorReady)) ||
-        offline ||
-        !_privateAllowed ||
-        _reserveKeys?.isEmpty == true ||
-        _retryClock.elapsedMilliseconds < _nostrDue) {
-      return;
-    }
-    final revision = _nostrRevision, epoch = _epoch;
-    bool current() =>
-        _nostrConsent &&
-        !_autoChanging &&
-        _privateAllowed &&
-        !offline &&
-        (!_tor || (briarTor && privateTorReady)) &&
-        revision == _nostrRevision &&
-        epoch == _epoch;
-    _restoringNostr = true;
-    _nostrDue = _retryClock.elapsedMilliseconds + 60000;
-    try {
-      final keys =
-          _reserveKeys ??
-          (await _core.db.keysByPrefix('kv', _reservePrefix)).toSet();
-      if (!current()) return;
-      _reserveKeys = keys;
-      if (keys.isEmpty) return;
-      for (final entry in _private.entries) {
-        if (entry.value.link.routes.contains(PrivateRoute.nostr) &&
-            _core.contactOf(entry.key)?.ik != null) {
-          keys.remove('$_reservePrefix/${_contactSlot(entry.key)}');
-        }
-      }
-      if (keys.isEmpty) return;
-      for (final id in _core.state.contacts.keys.toList()) {
-        if (!current()) return;
-        bool eligible() =>
-            current() &&
-            !autoExcluded(id) &&
-            _eligiblePrivate(id, tor: _tor) &&
-            _private[id]?.link.routes.contains(PrivateRoute.nostr) != true;
-        if (!eligible()) continue;
-        final slot = _contactSlot(id), key = '$_reservePrefix/$slot';
-        if (!keys.contains(key) || !_openingReserves.add(key)) continue;
-        NativeNostr? pending;
-        try {
-          final row = await _core.db.get('kv', key) as Map;
-          if (!eligible() || _contactSlot(id) != slot) continue;
-          if (!_savedAutoReserve(row)) {
-            keys.remove(key);
-            continue;
-          }
-          pending = await NativeNostr.open(
-            slot,
-            row['own'] as String,
-            row['relay'] as String,
-            row['peer'] as String,
-            row['auth'] as bool,
-            tor: _tor,
-          );
-          if (!eligible() || _contactSlot(id) != slot) continue;
-          setPrivateRoutes(
-            id,
-            pending,
-            groups: row['groups'] == true,
-            media: row['media'] == true,
-          );
-          _autoNostr.add(id);
-          pending = null;
-          keys.remove(key);
-          if (keys.isEmpty) break;
-        } catch (e) {
-          if (current()) _core.state.touch();
-          diagLog('Nostr restore: ${e.runtimeType}');
-        } finally {
-          _openingReserves.remove(key);
-          pending?.close();
-        }
-      }
-    } finally {
-      _restoringNostr = false;
-    }
-  }
+  bool pendingReserve(String id) => false;
 
   Future<void> _forgetReserve(String id) async {
     if (_core.contactOf(id)?.ik == null) return;
     final key = '$_reservePrefix/${_contactSlot(id)}';
-    _nostrRevision++;
     await _core.db.del('kv', key);
-    _reserveKeys?.remove(key);
     _core.state.touch();
   }
 
@@ -677,53 +575,7 @@ class MobileFallback {
     bool Function() visible, {
     bool automatic = false,
   }) async {
-    if (!_nostrConsent) throw StateError('disabled');
-    final slot = _verifiedSlot(id, tor: _tor);
-    final epoch = _epoch;
-    final key = '$_reservePrefix/$slot';
-    if (!_openingReserves.add(key)) throw StateError('busy');
-    // Opening another contact is independent. Only a clear or revocation
-    // invalidates in-flight openings. The slot lock excludes same-peer races.
-    final revision = _nostrRevision;
-    try {
-      final link = await NativeNostr.open(
-        slot,
-        own,
-        relay,
-        peer,
-        auth,
-        tor: _tor,
-      );
-      bool valid() =>
-          visible() &&
-          revision == _nostrRevision &&
-          epoch == _epoch &&
-          _verifiedSlot(id, tor: _tor) == slot;
-      var stored = false;
-      try {
-        if (!valid()) throw StateError('changed');
-        _validateRoute(id, link);
-        final save = _core.db.put('kv', key, {
-          'own': own,
-          'relay': relay,
-          'peer': peer,
-          'auth': auth,
-          if (automatic) 'automatic': true,
-        });
-        await save;
-        stored = true;
-        if (!valid()) throw StateError('changed');
-        setPrivateRoutes(id, link);
-        if (automatic) _autoNostr.add(id);
-        _reserveKeys?.remove(key);
-      } catch (_) {
-        link.close();
-        if (stored) await _core.db.del('kv', key);
-        rethrow;
-      }
-    } finally {
-      _openingReserves.remove(key);
-    }
+    throw StateError('disabled');
   }
 
   Future<void> disconnectRoute(String id, PrivateRoute route) async {
@@ -1346,7 +1198,6 @@ class MobileFallback {
       _torPort =
           null; // Require SMP to reconnect even if Android reused the port.
       _closeOnion();
-      _autoSessions.clear();
       for (final window in _briarWindows.values.toList()) {
         window.networkChanged();
       }
@@ -1368,9 +1219,7 @@ class MobileFallback {
     if (briarTor && _autoConsent) {
       if (rebound) {
         fire(_syncBriar());
-        _autoSweep();
       }
-      fire(_resumeNostr());
       _readPrivate();
     }
     return port;
@@ -2362,7 +2211,6 @@ class MobileFallback {
     }
     _attempts.clear();
     _privateCheckAfter = 0;
-    _autoSessions.clear();
     if (!keepPeers) {
       for (final id in _autoBriar.toList()) {
         _removeNative(id, PrivateRoute.briar);
@@ -2509,7 +2357,6 @@ class MobileFallback {
       }
     }
     if (_nostrConsent) return;
-    _reserveKeys = null;
     for (final key in await _core.db.keysByPrefix('kv', _reservePrefix)) {
       await _core.db.del('kv', key);
     }
@@ -2652,7 +2499,7 @@ class MobileFallback {
   // an intermediate offline callback. A stored contact is not a live socket.
   void _network() {
     _missingRoute.clear();
-    _nostrDue = _quietPolls = _extraPages = _idleSweeps = 0;
+    _quietPolls = _extraPages = _idleSweeps = 0;
     if ((!enabled && !_autoConsent) || _closed) return;
     _onion?.networkChanged();
     for (final window in _briarWindows.values) {
@@ -2779,7 +2626,6 @@ class MobileFallback {
     }
     _reviewHedges();
     _readPrivate();
-    _autoSweep();
     // Background sweeps may be 8 s apart. At 16 s the previous Tor
     // observation expires. Recheck before tick() interprets the stale
     // snapshot as a lost connection and closes a healthy Bramble stream.
@@ -2791,11 +2637,6 @@ class MobileFallback {
             (!enabled && _retryClock.elapsedMilliseconds >= _nextTorCheck));
     if (!pendingBriar && (briarTor || _briarWindows.isNotEmpty)) {
       fire(_syncBriar());
-    }
-    if ((!_tor || (briarTor && privateTorReady)) &&
-        _reserveKeys?.isEmpty != true &&
-        _retryClock.elapsedMilliseconds >= _nostrDue) {
-      fire(_resumeNostr());
     }
     if (!_allowed) {
       if (pendingBriar && _autoConsent) await _standaloneTor();
