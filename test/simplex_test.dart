@@ -904,19 +904,6 @@ void main() {
     expect(MobileFallback.quietSweep(2000, 0, lowPower: false, busy: false), 8000);
   });
 
-  test('211 delivery diagnostics separate network loss from peer proof', () async {
-    final (a, b) = await cellular(Mailbox(), Mailbox());
-    expect(a.core.mobile.deliveryReport(), contains('path211='));
-    path(a, 'none', 7);
-    await waitFor(() => a.core.mobile.offline);
-    expect(a.core.mobile.deliveryStage, 'network');
-    final m = await a.core.sendText(b.id, 'resume 211');
-    path(a, 'mobile', 8);
-    await waitFor(() => m.status == 'delivered', 12000);
-    expect(a.core.mobile.deliveryStage, isNot('network'));
-    expect(b.state.msgs(a.id)!.where((r) => r.text == m.text), hasLength(1));
-  });
-
   test('210 quiet polls slow down until interactive work resumes', () {
     int delay(int n) => MobileFallback.fallbackInterval(70, n, urgent: false);
     expect([delay(0), delay(6), delay(8), delay(16)], [70, 400, 1000, 1500]);
@@ -2041,6 +2028,19 @@ void main() {
     );
     return (a, b);
   }
+
+  test('211 delivery diagnostics separate network loss from peer proof', () async {
+    final (a, b) = await cellular(Mailbox(), Mailbox());
+    expect(a.core.mobile.deliveryReport(), contains('path211='));
+    path(a, 'none', 7);
+    await waitFor(() => a.core.mobile.offline);
+    expect(a.core.mobile.deliveryStage, 'network');
+    final m = await a.core.sendText(b.id, 'resume 211');
+    path(a, 'mobile', 8);
+    await waitFor(() => m.status == 'delivered', 12000);
+    expect(a.core.mobile.deliveryStage, isNot('network'));
+    expect(b.state.msgs(a.id)!.where((r) => r.text == m.text), hasLength(1));
+  });
 
   test('210 batched mobile reads clear all pending IDs without duplicate text', () async {
     final (a, b) = await cellular(Mailbox(), Mailbox());

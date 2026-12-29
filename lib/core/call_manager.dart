@@ -1059,7 +1059,9 @@ class Calls {
     final presented = c.presented;
     Future<void> send({bool retry = false}) async {
       if (!identical(c, _cur) || c.done || !_ringing ||
-          c.presented != presented || ringRemaining == 0) return;
+          c.presented != presented || ringRemaining == 0) {
+        return;
+      }
       var ok = false;
       try {
         ok = await signal(c.peer, {

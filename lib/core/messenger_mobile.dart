@@ -1270,6 +1270,12 @@ class MobileFallback {
     if (pending.any((id) => !paired(id))) return 'association';
     if (pending.any(_suspended)) return 'subscription';
     if (pending.any(contactFailed)) return 'transport';
+    if (pending.any(blockedFor)) return 'quota';
+    if (_core.state.outbox.values.any((m) => _automatic(m) &&
+        (m.undelivered?.whereType<String>().any((id) =>
+            selected(id) && _value(m, 'smpItems', id) == null) ?? false))) {
+      return 'queued';
+    }
     if (pending.isNotEmpty) return 'awaitingReceipt';
     if (_retryJoin.isNotEmpty || _retryReply.isNotEmpty) return 'handshake';
     return failed ? 'transport' : 'idle';
@@ -1399,6 +1405,15 @@ class MobileFallback {
         !current() ||
         offline) {
       return;
+    }
+    // Only attempt a parallel repair after repeated negative evidence.
+    // One verified peer per reconnect, with its own cooldown and consent.
+    for (final id in urgent) {
+      if (_suspended(id) && canRefreshNearby(id) && _canSignal(id) &&
+          !confirmedRecently(id) && clock >= (_repairAfter209[id] ?? 0)) {
+        _stalled209(id);
+        break;
+      }
     }
     final backoff = 60000 << min(_repairs, 4);
     _repairAfter = clock + backoff + _jitter.nextInt(backoff ~/ 5);
