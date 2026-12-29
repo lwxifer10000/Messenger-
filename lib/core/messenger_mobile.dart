@@ -596,6 +596,7 @@ class MobileFallback {
     _proof209.remove(id);
     _probeTimes.remove(id);
     _checking209.remove(id);
+    _pairProofDue.remove(id);
     _resetHealth();
     _ready.remove(id);
     _lastProbe.remove(id);
@@ -626,6 +627,11 @@ class MobileFallback {
   // Checkpoints are local to the encrypted device database. A connection
   // number alone is never sufficient: match the pinned identity AND the
   // native contact, and never replace an existing or pending invitation.
+  // A stale primary must never overwrite or hide a different, pinned
+  // native binding. Keep its cursor and use a separate recovery lane.
+  static const _checkpointLane = '@checkpoint214';
+  final _nextIndexRead = <String, int>{};
+  final _pairProofDue = <String, int>{};
   final _recoverable = <String, Map>{};
   String _checkpoint(String id) => '${_key(id)}/route207';
 
@@ -667,7 +673,7 @@ class MobileFallback {
       if (slot is! int || slot <= 0 || cursor is! int || cursor < 0 ||
           peer.ik == null || peer.ik!.isEmpty || peer.ik != data['ik'] ||
           _invites.containsKey(slot) ||
-          _slots.containsKey(id) || _connections(id).contains(slot)) {
+          _connections(id).contains(slot)) {
         _recoverable.remove(id);
         continue;
       }
@@ -677,20 +683,59 @@ class MobileFallback {
           _spares.values.any((lanes) => lanes.containsValue(slot))) {
         continue;
       }
+      final primary = _slots[id];
+      if (primary != null && (_connections(id).any(links.containsKey) ||
+          _spares[id]?.containsKey(_checkpointLane) == true)) {
+        continue;
+      }
       if (!_busy.add(id)) continue;
       try {
         bool valid() => current() && identical(_core.contactOf(id), peer) &&
             peer.ik == data['ik'] && _verifiedForRepair(id) &&
-            identical(_recoverable[id], data) && !_slots.containsKey(id) &&
+            identical(_recoverable[id], data) && _slots[id] == primary &&
+            !_slots.containsValue(slot) &&
+            !_spares.values.any((lanes) => lanes.containsValue(slot)) &&
             !_joining(id) && !_invites.containsKey(slot) &&
             !_core.state.hidesChat(id);
-        if (await _core.db.has('kv', _key(id)) || !valid()) continue;
-        await _core.db.put('kv', _key(id), {'conn': slot, 'cursor': cursor});
+        final key = _key(id);
+        final prior = await _core.db.get('kv', key);
+        if (!valid()) continue;
+        if (primary != null) {
+          if (prior is! Map || prior['conn'] != primary || prior['offer'] != null ||
+              prior['replyPending'] == true || !_safe209(id)) {
+            continue;
+          }
+          final existing = await _core.db.get('kv', '$key/$slot');
+          if (!valid()) continue;
+          if (existing == null) {
+            await _core.db.put('kv', '$key/$slot', {
+              'conn': slot, 'cursor': cursor, 'recoveredNative': live.id, 'ik': peer.ik,
+            });
+          } else if (existing is! Map || existing['conn'] != slot ||
+              existing['recoveredNative'] != live.id || existing['ik'] != peer.ik) {
+            continue;
+          }
+          if (!valid()) continue;
+          final lanes = {...?_spares[id], _checkpointLane: slot};
+          await _core.db.put('kv', '$key/spares', lanes);
+          if (!valid()) {
+            _loaded.remove(id);
+            continue;
+          }
+          _spares[id] = lanes;
+          _recoverable.remove(id);
+          _resumeReceiptChecks(id);
+          _pairProofDue[id] = slot;
+          continue;
+        }
+        if (prior != null) continue;
+        await _core.db.put('kv', key, {'conn': slot, 'cursor': cursor});
         if (!valid()) {
           _loaded.remove(id);
           continue;
         }
         _slots[id] = slot;
+        _pairProofDue[id] = slot;
         _recoverable.remove(id);
       } catch (_) {
         // Leave the native binding intact. Retry on a subsequent load.
@@ -867,7 +912,7 @@ class MobileFallback {
           .toList();
       String? target, link;
       for (final e in extras.entries.toList()) {
-        if (e.key == _repairLane) continue;
+        if (e.key == _repairLane || e.key == _checkpointLane) continue;
         final row = await _core.db.get('kv', '${_key(id)}/${e.value}');
         if (!valid()) return;
         if (row is Map &&
@@ -2297,6 +2342,7 @@ class MobileFallback {
   void _invalidateRoute() {
     _nextContactSnapshot = 0;
     _epoch++;
+    _pairProofDue.clear();
     _proof209.clear();
     _probeTimes.clear();
     _checking209.clear();
@@ -2605,6 +2651,8 @@ class MobileFallback {
     _lastBootstrap.remove(id);
     _recoverable.remove(id);
     _savedRoutes.remove(id);
+    _nextIndexRead.remove(id);
+    _pairProofDue.remove(id);
     _slots.remove(id);
     _spares.remove(id);
     _lanes.remove(id);
@@ -3015,10 +3063,19 @@ class MobileFallback {
               _negotiating ? 500 : _changingNetwork && _hasWork ? 1000 : 2000);
       if (!probe && !changed && !review && !checkInbox) return;
       if (probe) _lastProbeScan = time;
+      final retryIndexes = probe && _hasWork ? <String>{
+        for (final m in _core.state.outbox.values)
+          if (_automatic(m)) ...?m.undelivered?.whereType<String>(),
+      } : const <String>{};
+      final indexClock = _retryClock.elapsedMilliseconds;
       for (final id
           in probe ? _core.state.contacts.keys.toList() : const <String>[]) {
         if (!_known(id) || !_allowed) continue;
+        if (retryIndexes.contains(id) && indexClock >= (_nextIndexRead[id] ?? 0)) {
+          _retryIndex(id);
+        }
         if (!_loaded.contains(id)) {
+          _nextIndexRead[id] = indexClock + 30000;
           final identity = _core.contactOf(id)?.ik;
           bool obsolete() => !_known(id) || _busy.contains(id) ||
               _loaded.contains(id) || identity != _core.contactOf(id)?.ik;
@@ -3026,7 +3083,9 @@ class MobileFallback {
           final spares = await _core.db.get('kv', '${_key(id)}/spares');
           if (!current()) return;
           if (obsolete()) continue;
-          if (row == null && !_core.state.insecureStorage) {
+          if (!_core.state.insecureStorage && (row == null ||
+              (row is Map && row['conn'] is int && row['offer'] == null &&
+                  row['replyPending'] != true && _verifiedForRepair(id)))) {
             Object? saved;
             try {
               saved = await _core.db.get('kv', _checkpoint(id));
@@ -3035,8 +3094,11 @@ class MobileFallback {
             }
             if (!current()) return;
             if (obsolete()) continue;
-            if (saved is Map) {
+            if (saved is Map && (row == null ||
+                (row is Map && row['conn'] != saved['conn']))) {
               _recoverable[id] = saved;
+            } else {
+              _recoverable.remove(id);
             }
           }
           if (!_known(id)) continue;
@@ -3055,7 +3117,7 @@ class MobileFallback {
           }
         }
         if (!_slots.containsKey(id) || _missingRoute.contains(id)) {
-          _probeContact(id);
+          if (!_recoverable.containsKey(id) || _missingRoute.contains(id)) _probeContact(id);
           _recoverNearby(id);
         }
       }
@@ -3120,6 +3182,7 @@ class MobileFallback {
           continue;
         }
         _missingRoute.remove(id);
+        _recoverable.remove(id);
         _probeDelay.remove(id);
         final previouslyFailed = contactFailed(id);
         final prior = _lanes[id];
@@ -3146,6 +3209,16 @@ class MobileFallback {
         if (!current()) return;
         if (fresh || sweep) fire(_reserve(id, open.first.id));
         if (fresh) _flushReceipts();
+        if (_pairProofDue[id] case final int slot) {
+          final candidate = links[slot];
+          if (candidate != null && queued.contains(slot) && available(id)) {
+            _pairProofDue.remove(id);
+            _proof209.remove(id);
+            _probeTimes.remove(id);
+            _checking209.remove(id);
+            if (queuedFor(id) == 0) _checkNewLane(id, candidate.id);
+          }
+        }
         if ((fresh || changed || sweep) && available(id)) {
           _core._wakeReads(id);
           final peer = _core.contactOf(id);
@@ -3592,6 +3665,7 @@ class MobileFallback {
     final profile = _core.state.settings.profile;
     bool valid() => canDiagnose(id) && identical(peer, _core.contactOf(id)) &&
         identity == peer?.ik && profile == _core.state.settings.profile;
+    _retryIndex(id);
     _nextHealth = _lastSync = _lastInbox = 0;
     _recentChecks[id] = clock + 45000;
     if (!torReady || contactFailed(id)) {
@@ -3664,6 +3738,24 @@ class MobileFallback {
     } catch (_) {
       return 'diagUnavailable';
     }
+  }
+
+  // One bounded challenge for a newly negotiated verified lane. Queued
+  // messages use their normal delivery receipts instead. Never ping on
+  // ordinary app starts, network changes or opening the monitor.
+  void _checkNewLane(String id, int lane) {
+    if (!canDiagnose(id) || !_verifiedForRepair(id) || _background ||
+        _core.state.settings.maximum || !_healthy(lane)) return;
+    final peer = _core.contactOf(id);
+    final epoch = _epoch;
+    final nonce = hex(random(16));
+    final request = (nonce, _retryClock.elapsedMilliseconds + 24000, epoch);
+    _checking209[id] = request;
+    fire(_post(id, {'t': 'smpCheck209', 'nonce': nonce, 'at': now()},
+        lane: lane, needed: () => epoch == _epoch && _checking209[id] == request &&
+            identical(peer, _core.contactOf(id)) && _verifiedForRepair(id) &&
+            canDiagnose(id) && !_background && !_core.state.settings.maximum &&
+            _retryClock.elapsedMilliseconds < request.$2));
   }
 
   void _diagnosticFrame(String id, Map body, int lane) {
@@ -3751,6 +3843,13 @@ class MobileFallback {
     return hasSubscription(id) ? 'connected' : 'smpUnknown208';
   }
 
+  String routeDetail(String id) {
+    if (monitorRoute(id) != 'pair212') return monitorHint(id);
+    if (_recoverable.containsKey(id)) return 'checkpoint214';
+    if (_missingRoute.contains(id)) return 'stale214';
+    return 'absent214';
+  }
+
   String monitorHint(String id) {
     final route = monitorRoute(id);
     if (route == 'pair212') {
@@ -3758,6 +3857,9 @@ class MobileFallback {
           ? 'remote212' : 'pairHelp212';
     }
     if (route == 'trust212') return 'trustHelp212';
+    if (route == 'connected' || route == 'smpUnknown208') {
+      return confirmedRecently(id) ? 'd209Confirmed' : 'proof214';
+    }
     if (route == 'd209Suspended') return route;
     return contactStatus(id);
   }
@@ -3951,8 +4053,17 @@ class MobileFallback {
     if (valid() && (!available(id) || contactFailed(id))) repair(id);
   }
 
+  void _retryIndex(String id) {
+    if (!paired(id) && _safe209(id) && _verifiedForRepair(id) &&
+        !_joining(id) && !_busy.contains(id) && !_provisioning.contains(id)) {
+      _loaded.remove(id);
+      _lastProbeScan = 0;
+    }
+  }
+
   void repair(String id) {
     if (!_allowed || !_known(id)) return;
+    _retryIndex(id);
     _lastProbe.remove(id);
     _probeDelay.remove(id);
     _readyReply.remove(id);
@@ -4034,6 +4145,7 @@ class MobileFallback {
     await _core.db.put('kv', '$key/spares', lanes);
     if (!active()) return;
     _spares[id] = lanes;
+    _pairProofDue[id] = slot;
     _resumeReceiptChecks(id);
     _lastSync = 0;
     if (pending != null) {
@@ -4093,7 +4205,12 @@ class MobileFallback {
             'created': now(),
             'offer': link,
           });
+          if (!active()) {
+            _loaded.remove(id);
+            return;
+          }
           _slots[id] = pending.connection;
+          if (recover) _pairProofDue[id] = pending.connection;
         }
         if (active()) {
           await _control(id, {'t': 'smpRoute', 'v': 1, 'offer': link,
@@ -4116,7 +4233,12 @@ class MobileFallback {
         final slot = await engine.join(link);
         if (!active()) return;
         await _core.db.put('kv', _key(id), {'conn': slot});
+        if (!active()) {
+          _loaded.remove(id);
+          return;
+        }
         _slots[id] = slot;
+        if (recover) _pairProofDue[id] = slot;
       }
       _lastSync = 0;
     } finally {

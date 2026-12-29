@@ -273,7 +273,8 @@ class SimplexCalls {
 
   bool canEnable(String id) =>
       supported && !_core.state.insecureStorage && _core.mobile._known(id) &&
-      _core.state.settings['relayOnly'] != true && _options[id] == null &&
+      _core.state.settings['relayOnly'] != true && _options.containsKey(id) &&
+      _options[id] == null &&
       !_core._suspendTraffic && !_core._delivery.closed && !owns(id);
 
   String connectionHint(String id) {
@@ -283,7 +284,8 @@ class SimplexCalls {
     if (_core.state.settings['relayOnly'] == true && options(id) == null) {
       return 'rtcLocked';
     }
-    return mobile.contactStatus(id);
+    return mobile.monitorRoute(id) == 'pair212'
+        ? mobile.monitorHint(id) : mobile.contactStatus(id);
   }
 
   void repair(String id) => _core.mobile.repair(id);

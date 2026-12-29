@@ -3520,6 +3520,10 @@ class ChatViewState extends State<ChatView> {
                         ? t('documentPending')
                         : status == 'failed'
                         ? t('status_failed')
+                        : widget.live && !isGroup &&
+                            _callCore.mobile.selected(m.chatId) &&
+                            m.undelivered?.contains(m.chatId) == true
+                        ? t(_callCore.mobile.pendingReason(m.chatId, m))
                         : (groupLabel(m) ?? t('outOfMeshRange')),
                     style: _s(context, 11, c.danger),
                   ),

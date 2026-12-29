@@ -262,7 +262,7 @@ class _Monitor extends StatelessWidget {
             ),
             row(
               LucideIcons.keyRound,
-              'PQXDH',
+              t('pqLabel214'),
               !group && !evidence.single
                   ? t('pqUnconfirmed')
                   : count(flags.where((v) => v & 16 != 0).length),
@@ -446,7 +446,8 @@ class _ConnectionCheckState extends State<_ConnectionCheck> {
             RHint([
               '$path · ${t(relay.offline ? "routeDown" : "connected")}',
               t(relay.torReady ? 'torReady' : 'torPending'),
-              'SimpleX · ${t(relay.monitorHint(id))}',
+              'SimpleX · ${t(relay.routeDetail(id))}',
+              if (route == 'pair212') t(relay.monitorHint(id)),
               'SMP · ${t(relay.subscriptionStatus(id))}',
               t('d209Queue', {'n': relay.queuedFor(id), 'r': relay.routeCount(id)}),
               if (relay.probeMs(id) case final int elapsed)
@@ -456,8 +457,12 @@ class _ConnectionCheckState extends State<_ConnectionCheck> {
                   m.undelivered?.contains(id) == true).take(5).indexed)
                 '${t("pending213", {"n": index + 1})} · ${t(relay.pendingReason(id, msg))}',
               if (relay.frequentWakes) t('wake213'),
-              t(rtc.directReady(id) ? 'd209P2P' : 'rtcOff'),
-              t(rtc.reserveReady(id) ? 'd209Reserve' : 'd209NoReserve'),
+              if (route == 'pair212' && rtc.options(id)?.direct == true)
+                t('signal214')
+              else ...[
+                t(rtc.directReady(id) ? 'd209P2P' : 'rtcOff'),
+                t(rtc.reserveReady(id) ? 'd209Reserve' : 'd209NoReserve'),
+              ],
               '${t("backgroundRelay")} · ${t(core.state.settings.backgroundRelay ? "monitorOn" : "monitorOff")}',
               if (os != null && os.isEmpty) t('diagUnavailable'),
               if (os?['alerts'] == false) t('diagAlertsOff'),

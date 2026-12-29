@@ -511,7 +511,9 @@ class _ContactViewState extends State<ContactView> {
             ContactInternet(
               key: ValueKey('smp-${c.id}'),
               smpCount: api.core.mobile.routeCount(c.id),
-              status: api.core.mobile.contactStatus(c.id),
+              status: api.core.mobile.monitorRoute(c.id) == 'pair212'
+                  ? api.core.mobile.routeDetail(c.id)
+                  : api.core.mobile.monitorHint(c.id),
               rtcEnabled: api.core.rtc.options(c.id) != null,
               smpEnabled: api.core.mobile.selected(c.id),
               smpPaired: api.core.mobile.paired(c.id),

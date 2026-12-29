@@ -997,6 +997,43 @@ void main() {
     }, timeout: const Timeout(Duration(seconds: 60)));
   }
 
+  for (final mismatch in ['missing', 'identity', 'native', 'pending']) {
+    test('214 zero routes never guess a binding with $mismatch', () async {
+      final x = Mailbox(), y = Mailbox();
+      x.other = y;
+      y.other = x;
+      final a = await phone('Ada', x, legacy: false);
+      final b = await phone('Dan', y, legacy: false);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      await a.core.setVerified(b.id, 'manual');
+      a.mesh.offline = b.mesh.offline = true;
+      path(a, 'mobile', 2);
+      final key = 'smpFallback/${a.id}/${b.id}';
+      if (mismatch != 'missing') {
+        await a.core.db.put('kv', key, {'conn': 77, 'cursor': 42,
+          if (mismatch == 'pending') 'replyPending': true});
+        await a.core.db.put('kv', '$key/route207', {
+          'conn': 1, 'cursor': 0, 'native': mismatch == 'native' ? 99 : 3,
+          'ik': mismatch == 'identity' ? 'other' : a.core.contactOf(b.id)!.ik,
+        });
+      }
+      x.linked = y.linked = true;
+      await a.core.mobile.enable(localPolicy);
+      await waitFor(() => a.core.mobile.monitorRoute(b.id) == 'pair212');
+      final msg = await a.core.sendText(b.id, 'stay queued');
+      await a.core.mobile.diagnoseAndRepair(b.id);
+      expect(a.core.mobile.routeCount(b.id), 0);
+      expect(a.core.mobile.confirmedRecently(b.id), isFalse);
+      expect(await a.core.db.isQueued(msg.id), true);
+      expect(await a.core.db.has('kv', '$key/spares'), false);
+      expect(y.frames, isEmpty);
+      if (mismatch == 'missing') {
+        expect(a.core.mobile.routeDetail(b.id), 'absent214');
+      }
+    });
+  }
+
   test('206 background restores a known nearby contact after missed discovery', () async {
     final x = Mailbox(), y = Mailbox();
     x.other = y;

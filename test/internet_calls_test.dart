@@ -528,6 +528,72 @@ void main() {
     }, timeout: const Timeout(Duration(seconds: 45)));
   }
 
+  for (final video in [false, true]) {
+    test('214 zero routes, three queued messages and mobile call video=$video', () async {
+      final x = Mailbox(), y = Mailbox();
+      x.other = y;
+      y.other = x;
+      final left = _LoopRtc(), right = _LoopRtc();
+      left.other = right;
+      right.other = left;
+      a = await make('Ada', voiceA, cameraA, client: x, rtc: () => left);
+      b = await make('Ana', voiceB, cameraB, client: y, rtc: () => right);
+      network(a, 'mobile', 1);
+      network(b, 'mobile', 1);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      for (final (u, peer) in [(a, b), (b, a)]) {
+        u.mesh.offline = true;
+        await u.core.setVerified(peer.id, 'manual');
+        u.core.timing['smpReview'] = 400;
+        final key = 'smpFallback/${u.id}/${peer.id}';
+        await u.core.db.put('kv', key, {'conn': 77, 'cursor': 42});
+        await u.core.db.put('kv', '$key/route207', {
+          'conn': 1, 'cursor': 0, 'native': 3, 'ik': u.core.contactOf(peer.id)!.ik,
+        });
+        await u.core.mobile.enable(await u.core.mobile.policy());
+        u.core.rtc.approveDirectCall = (peers) async => peers.single == peer.id;
+        await waitFor(() => u.core.mobile.monitorRoute(peer.id) == 'pair212');
+        expect(u.core.mobile.torReady, true);
+        expect(u.core.mobile.routeCount(peer.id), 0);
+        expect(u.core.mobile.routeDetail(peer.id), 'checkpoint214');
+        expect(u.core.rtc.directReady(peer.id), false);
+        expect(u.core.rtc.reserveReady(peer.id), false);
+      }
+      final pending = <Msg>[];
+      for (var i = 0; i < 3; i++) {
+        pending.add(await a.core.sendText(b.id, 'pending 214 $i'));
+      }
+      expect(a.core.mobile.queuedFor(b.id), 3);
+      expect(a.core.mobile.pendingReason(b.id, pending.first), 'pair212');
+      expect(a.core.mobile.confirmedRecently(b.id), false);
+      expect(left.started || right.started, false);
+      // The pinned native contact returns, with no LAN or new invitation.
+      x.linked = y.linked = true;
+      await waitFor(() => pending.every((m) => m.status == 'delivered'), 20000);
+      for (final m in pending) {
+        expect(m['deliveredViaTor'], true);
+        expect(b.state.msgs(a.id)!.where((row) => row.text == m.text), hasLength(1));
+      }
+      expect(a.core.mobile.confirmedRecently(b.id), true);
+      expect(a.core.mobile.queuedFor(b.id), 0);
+      final original = await a.core.db.get('kv', 'smpFallback/${a.id}/${b.id}') as Map;
+      expect(original['conn'], 77);
+      expect(original['cursor'], 42);
+      if (video) {
+        await a.core.startVideoCall(b.id);
+      } else {
+        await a.core.startCall(b.id);
+      }
+      await waitFor(() => b.state.call?.status == 'ringing', 8000);
+      await b.core.acceptCall();
+      await waitFor(() => a.state.call?.status == 'active' &&
+          b.state.call?.status == 'active', 8000);
+      expect(left.started && right.started, true);
+      a.core.hangUp();
+    }, timeout: const Timeout(Duration(seconds: 60)));
+  }
+
   test('203 one ordinary invitation enables messages and calls without a second pairing', () async {
     final x = Mailbox(), y = Mailbox();
     x.other = y;
@@ -936,9 +1002,12 @@ void main() {
       expect(rtc.directReady(b.id) || rtc.reserveReady(b.id), false);
     });
 
-    test('194 re-enable calls without overriding relay lock or starting ICE', () async {
+    test('214 194 re-enable calls without overriding relay lock or starting ICE', () async {
       final rtc = a.core.rtc;
+      expect(rtc.options(b.id)?.direct, true);
+      expect(rtc.canEnable(b.id), false);
       await rtc.configure(b.id, null);
+      expect(rtc.canEnable(b.id), true);
       expect(rtc.options(b.id), isNull);
       await a.core.saveSettings({'relayOnly': true});
       await expectLater(rtc.enableDirect(b.id), throwsStateError);
