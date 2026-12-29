@@ -107,7 +107,9 @@ extension _ReserveCalls on SimplexCalls {
         (silentLink || !s.connected) && s.revision == revision;
     for (var i = 0; i < 7 && needed(); i++) {
       if (available(s.peer) && await _post(s.peer,
-          {'id': s.id, 'k': 'retry192'}, needed: needed)) return;
+          {'id': s.id, 'k': 'retry192'}, needed: needed)) {
+        return;
+      }
       if (i < 6) await Future<void>.delayed(const Duration(milliseconds: 500));
     }
   }

@@ -71,7 +71,9 @@ class _AddContactSheetState extends State<AddContactSheet>
     final relay = api.core.mobile;
     for (var i = 0; i < 120 && current(); i++) {
       if (!relay.enabled || relay.offline || relay.unsupportedBridge ||
-          api.core.internet.radioOnly) return false;
+          api.core.internet.radioOnly) {
+        return false;
+      }
       if (relay.torReady) return true;
       await Future<void>.delayed(const Duration(milliseconds: 500));
     }
