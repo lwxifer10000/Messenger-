@@ -15,6 +15,19 @@ import 'simplex_test.dart' show Mailbox, phone, localPolicy;
 class _UpgradeSpy extends StableMesh implements SignalSessionUpgrade {
   @override
   bool get devCrypto => false;
+  // Only this test double wraps the in-memory frames for the native
+  // dispatcher. Never allow development packets in production.
+  @override
+  Future<Uint8List> signalSeal(String tag, Uint8List plaintext) async {
+    final frame = await super.signalSeal(tag, plaintext);
+    return Uint8List.fromList([1, ...frame]);
+  }
+
+  @override
+  Future<({String tag, Uint8List ik, Uint8List plaintext})> signalOpen(
+    Uint8List payload,
+  ) => super.signalOpen(payload.sublist(1));
+
   final calls = <String>[];
   @override
   Future<bool> signalSingle(Uint8List peer) async => false;
@@ -39,7 +52,7 @@ void main() {
     final a = await phone('Ada', x, device: left, legacy: false);
     final b = await phone('Dan', y, device: right, legacy: false);
     await a.core.addContactFromLink(b.link);
-    await unlock(a, b);
+    await b.core.addContactFromLink(a.link);
     await a.core.setVerified(b.id, 'manual');
     await b.core.setVerified(a.id, 'manual');
     await Future.wait([a.core.mobile.enable(localPolicy), b.core.mobile.enable(localPolicy)]);
