@@ -4,6 +4,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/simplex/video_window.dart';
 
 void main() {
+  test('207 isolated audio delays do not suppress video after silence', () {
+    var time = 0;
+    final w = VideoWindow(clock: () => time);
+    w.audioSample(1000);
+    time += 5000;
+    w.audioSample(1100);
+    expect(w.height, 240);
+    expect(w.admit(Uint8List(500)), isTrue);
+    time += 1500;
+    w.audioSample(900);
+    expect(w.height, 144);
+  });
+
   test('207 repeated slow audio pauses video, control and recovery survive', () {
     var time = 0;
     final w = VideoWindow(clock: () => time);

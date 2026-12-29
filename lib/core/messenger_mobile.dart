@@ -608,6 +608,29 @@ class MobileFallback {
   final _recoverable = <String, Map>{};
   String _checkpoint(String id) => '${_key(id)}/route207';
 
+  final _savedRoutes = <String, (String, int, int, int)>{};
+
+  Future<void> _saveRoute(String id, SxContact peer, int cursor) async {
+    final ik = _core.contactOf(id)?.ik;
+    if (ik == null || ik.isEmpty || !_verifiedForRepair(id) ||
+        _core.state.hidesChat(id) || _slots[id] != peer.connection ||
+        _invites.containsKey(peer.connection) || _joining(id)) {
+      return;
+    }
+    final binding = (ik, peer.id, peer.connection, cursor);
+    if (_savedRoutes[id] == binding) return;
+    try {
+      await _core.db.put('kv', _checkpoint(id), {
+        'ik': ik, 'native': peer.id, 'conn': peer.connection, 'cursor': cursor,
+      });
+      if (_slots[id] == peer.connection && _core.contactOf(id)?.ik == ik) {
+        _savedRoutes[id] = binding;
+      }
+    } catch (_) {
+      // Retry at the next review without blocking ordinary delivery.
+    }
+  }
+
   Future<void> _recoverRemote(
     Map<int, SxContact> links, bool Function() current,
   ) async {
@@ -615,11 +638,14 @@ class MobileFallback {
       if (!current()) return;
       final data = _recoverable[id];
       if (data == null || !_verifiedForRepair(id) || _joining(id) ||
-          _busy.contains(id) || _core.state.hidesChat(id)) continue;
+          _busy.contains(id) || _core.state.hidesChat(id)) {
+        continue;
+      }
       final peer = _core.contactOf(id)!;
       final slot = data['conn'], cursor = data['cursor'];
       if (slot is! int || slot <= 0 || cursor is! int || cursor < 0 ||
-          peer.ik != data['ik'] || _invites.containsKey(slot) ||
+          peer.ik == null || peer.ik!.isEmpty || peer.ik != data['ik'] ||
+          _invites.containsKey(slot) ||
           _slots.containsKey(id) || _connections(id).contains(slot)) {
         _recoverable.remove(id);
         continue;
@@ -627,7 +653,9 @@ class MobileFallback {
       final live = links[slot];
       if (live == null || live.id != data['native'] ||
           _slots.containsValue(slot) ||
-          _spares.values.any((lanes) => lanes.containsValue(slot))) continue;
+          _spares.values.any((lanes) => lanes.containsValue(slot))) {
+        continue;
+      }
       if (!_busy.add(id)) continue;
       try {
         bool valid() => current() && identical(_core.contactOf(id), peer) &&
@@ -2384,6 +2412,7 @@ class MobileFallback {
     _missingRoute.remove(id);
     _lastBootstrap.remove(id);
     _recoverable.remove(id);
+    _savedRoutes.remove(id);
     _slots.remove(id);
     _spares.remove(id);
     _lanes.remove(id);
@@ -2902,6 +2931,20 @@ class MobileFallback {
           try {
             final key = slot == primary ? _key(id) : '${_key(id)}/$slot';
             final row = await _core.db.get('kv', key);
+            // A lost primary can also occur while the engine is running.
+            // Re-enter the normal guarded restore path on the next probe.
+            if (row == null && slot == primary && current() &&
+                _slots[id] == slot && !_busy.contains(id) && !_joining(id) &&
+                _verifiedForRepair(id) && !_core.state.hidesChat(id)) {
+              _slots.remove(id);
+              _loaded.remove(id);
+              _ready.remove(id);
+              _lanes.remove(id);
+              _liveSlots.remove(id);
+              _lastSync = 0;
+              _core.state.touch();
+              break;
+            }
             if (row is! Map || row['conn'] != slot) continue;
             final last = (row['cursor'] as int?) ?? 0;
             final expired = row['reply'] != null && row['until'] <= now();
@@ -2909,11 +2952,16 @@ class MobileFallback {
             final due =
                 row['replyPending'] == true &&
                 (_retryReply[slot] ?? 0) <= now();
-            final unchanged =
-                !fresh &&
+            final caughtUp =
                 row['latest'] == peer.latest &&
                 last >= peer.latest &&
                 row['offer'] == null;
+            final unchanged = !fresh && caughtUp;
+            if (caughtUp && !due && !expired && (fresh || sweep) && current() &&
+                slot == primary && row['replyPending'] != true) {
+              // Verification may have completed after the initial sync.
+              await _saveRoute(id, peer, last);
+            }
             if (unchanged && !due && !expired) continue;
             final page = unchanged
                 ? (cursor: last, frames: const <String>[])
@@ -3072,7 +3120,6 @@ class MobileFallback {
                 _slots[id] == primary &&
                 (pending ||
                     expired ||
-                    (fresh && slot == open.first.connection && _verifiedForRepair(id)) ||
                     last != page.cursor ||
                     row['latest'] != peer.latest ||
                     row['offer'] != null)) {
@@ -3084,18 +3131,8 @@ class MobileFallback {
                 'cursor': page.cursor,
                 'latest': peer.latest,
               });
-              if (slot == open.first.connection && current() && _verifiedForRepair(id) &&
-                  row['replyPending'] != true && !_core.state.hidesChat(id)) {
-                // Commit after the durable inbox cursor. No messages, link
-                // secrets or pending invitation tokens are copied.
-                try {
-                  await _core.db.put('kv', _checkpoint(id), {
-                    'ik': _core.contactOf(id)!.ik, 'native': peer.id,
-                    'conn': slot, 'cursor': page.cursor,
-                  });
-                } catch (_) {
-                  // Optional redundancy must never fail normal delivery.
-                }
+              if (current() && slot == primary && row['replyPending'] != true) {
+                await _saveRoute(id, peer, page.cursor);
               }
               if (page.cursor > last && page.cursor < peer.latest) {
                 morePages = true;

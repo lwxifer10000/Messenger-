@@ -836,6 +836,43 @@ void main() {
     expect(MobileFallback.idleSweep(2000, 0, busy: false), 8000);
   });
 
+  test('207 late verification protects an idle route and repairs live index loss', () async {
+    final x = Mailbox(), y = Mailbox();
+    x.other = y;
+    y.other = x;
+    final a = await phone('Ada', x, legacy: false);
+    final b = await phone('Dan', y, legacy: false);
+    await a.core.addContactFromLink(b.link);
+    await unlock(a, b);
+    x.linked = y.linked = true;
+    final key = 'smpFallback/${a.id}/${b.id}';
+    for (final (u, peer) in [(a, b), (b, a)]) {
+      u.mesh.offline = true;
+      await u.core.db.put('kv', 'smpFallback/${u.id}/${peer.id}', {
+        'conn': 1, 'cursor': 0, 'latest': 0,
+      });
+    }
+    path(b, 'mobile', 2);
+    await Future.wait([a.core.mobile.enable(localPolicy), b.core.mobile.enable(localPolicy)]);
+    await waitFor(() => a.core.mobile.available(b.id) && b.core.mobile.available(a.id));
+    expect(await a.core.setVerified(b.id, 'manual'), isTrue);
+    Future<bool> exists(String k) => a.core.db.has('kv', k);
+    Future<void> untilSaved(String k) async {
+      for (var i = 0; i < 80 && !await exists(k); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await a.core.mobile.sync();
+      }
+      expect(await exists(k), isTrue);
+    }
+    await untilSaved('$key/route207');
+    await a.core.db.del('kv', key);
+    await untilSaved(key);
+    expect((await a.core.db.get('kv', key) as Map)['conn'], 1);
+    final msg = await b.core.sendText(a.id, 'after live restore');
+    await waitFor(() => msg.status == 'delivered');
+    expect(a.state.msgs(b.id)!.where((m) => m.text == msg.text), hasLength(1));
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
   for (final mismatch in ['none', 'identity', 'native']) {
     test('207 distant verified contacts recover a lost index, mismatch=$mismatch', () async {
       final x = Mailbox(), y = Mailbox();

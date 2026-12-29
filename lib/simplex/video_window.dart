@@ -19,9 +19,11 @@ class VideoWindow {
     _good = _pause = _rtt = 0;
     _last = -10000;
     _slowAudio = 0;
+    _lastSlowAudio = null;
   }
 
   int _slowAudio = 0;
+  int? _lastSlowAudio;
 
   // Use only measured audio acknowledgements. A single delayed sample
   // during a route change should not collapse the video stream.
@@ -31,6 +33,10 @@ class VideoWindow {
       _slowAudio = 0;
       return;
     }
+    final now = _now();
+    final previous = _lastSlowAudio;
+    if (previous == null || now - previous > 4500) _slowAudio = 0;
+    _lastSlowAudio = now;
     if (++_slowAudio >= 2) {
       congested(audio: true);
       _slowAudio = 0;
