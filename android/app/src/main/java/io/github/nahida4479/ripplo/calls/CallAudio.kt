@@ -96,7 +96,61 @@ internal class CallAudio(
         events = e
     }
 
+    private val cueGeneration = AtomicInteger()
+
+    // A separate local output keeps feedback out of the microphone encoder
+    // and lets the short end cue finish when the voice stream is torn down.
+    private fun playCue(connected: Boolean) {
+        val generation = cueGeneration.incrementAndGet()
+        kotlin.concurrent.thread(name = "call-cue", isDaemon = true) {
+            var output: AudioTrack? = null
+            try {
+                val duration = if (connected) 190 else 150
+                val samples = ShortArray(RATE * duration / 1000)
+                fun pulse(offset: Int, length: Int, hz: Double) {
+                    val n = RATE * length / 1000
+                    val start = RATE * offset / 1000
+                    for (i in 0 until n) {
+                        val envelope = minOf(1.0, i / 240.0, (n - 1 - i) / 720.0)
+                        val wave = kotlin.math.sin(2.0 * Math.PI * hz * i / RATE)
+                        samples[start + i] = (3300 * envelope * wave).toInt().toShort()
+                    }
+                }
+                if (connected) {
+                    pulse(0, 70, 554.0)
+                    pulse(85, 105, 831.0)
+                } else {
+                    pulse(0, 55, 659.0)
+                    pulse(70, 80, 392.0)
+                }
+                if (generation != cueGeneration.get()) return@thread
+                val player = AudioTrack.Builder()
+                    .setAudioAttributes(AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                    .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .setBufferSizeInBytes(samples.size * 2).build()
+                output = player
+                if (player.write(samples, 0, samples.size) != samples.size ||
+                    generation != cueGeneration.get()) return@thread
+                player.play()
+                repeat((duration + 80) / 10) {
+                    if (generation != cueGeneration.get()) return@thread
+                    Thread.sleep(10)
+                }
+            } catch (_: Exception) {
+                // Optional feedback must never end the call.
+            } finally {
+                runCatching { output?.release() }
+            }
+        }
+    }
+
     fun detach() {
+        cueGeneration.incrementAndGet()
         stopAll()
         methods?.setMethodCallHandler(null)
         methods = null
@@ -120,7 +174,12 @@ internal class CallAudio(
                 return
             }
             when (call.method) {
+                "callCue" -> {
+                    runCatching { playCue(call.argument<Boolean>("connected") == true) }
+                    result.success(null)
+                }
                 "audioStart" -> {
+                    cueGeneration.incrementAndGet()
                     val token = requireNotNull(call.argument<String>("session"))
                     Ringer.stop()
                     start(call.argument<Boolean>("raw") ?: false)
