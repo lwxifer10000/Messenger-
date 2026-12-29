@@ -43,22 +43,46 @@ class _Core extends Fake implements Core {
 
 void main() {
   setUpAll(setUpGoldens);
-  testWidgets('One tap only for unlocked verified outgoing individual calls', (tester) async {
+  testWidgets('One tap for unlocked verified individual calls in both directions', (tester) async {
     final core = _Core();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     core.state.contact('a')!.verification = 'qr';
-    core.state.call = {'peer': 'a', 'id': 'test', 'dir': 'out', 'status': 'ringing'};
     await pumpScreen(tester, DirectCallConsent(core: core, rtc: core.rtc),
         theme: Brightness.dark);
     final ask = core.rtc.approveDirectCall!;
     for (final profile in ['balanced', 'performance']) {
       core.state.settings['securityProfile'] = profile;
-      expect(await ask(['a']), isTrue);
-      expect(find.text(t('directCallAllow')), findsNothing);
+      for (final direction in ['out', 'in']) {
+        core.state.call = {
+          'peer': 'a', 'id': 'test', 'dir': direction, 'status': 'ringing',
+        };
+        expect(await ask(['a']), isTrue);
+        expect(find.text(t('directCallAllow')), findsNothing);
+      }
     }
     core.mesh.locked = true;
     expect(await ask(['a']), isFalse);
     core.mesh.locked = false;
+    Future<void> expectPrompt(List<String> peers) async {
+      final result = ask(peers);
+      await tester.pumpAndSettle();
+      expect(find.text(t('directCallAllow')), findsOneWidget);
+      await tester.tap(find.text(t('cancel')));
+      await tester.pumpAndSettle();
+      expect(await result, isFalse);
+    }
+
+    core.state.settings['securityProfile'] = 'balanced';
+    core.state.call = {'peer': 'b', 'id': 'test', 'dir': 'in', 'status': 'ringing'};
+    await expectPrompt(['b']);
+    core.state.call = {'peer': 'a', 'id': 'test', 'dir': 'in', 'status': 'ringing'};
+    core.state.contact('b')!.verification = 'qr';
+    await expectPrompt(['a', 'b']);
+    await expectPrompt(['b']);
+    core.state.settings['relayOnly'] = true;
+    await expectPrompt(['a']);
+    core.state.settings['relayOnly'] = false;
+    core.state.call = {'peer': 'a', 'id': 'test', 'dir': 'in', 'status': 'ringing'};
     core.state.settings['securityProfile'] = 'maximum';
     final answer = ask(['a']);
     await tester.pumpAndSettle();
