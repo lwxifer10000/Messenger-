@@ -305,9 +305,10 @@ class MainActivity : FlutterFragmentActivity() {
             runCatching { TemporaryCache.prune(app.cacheDir, UpdateEngine.busy) }
         }
         current = WeakReference(this)
+        val relayId = lockedRelayId(intent)
         showOverLock(intent)
         super.onCreate(savedInstanceState)
-        coverRelay(intent)
+        coverRelay(relayId)
         if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
     }
 
@@ -367,7 +368,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
-        coverRelay(intent)
+        coverRelay(lockedRelayId(intent))
         showOverLock(intent)
         super.onNewIntent(intent)
     }
@@ -375,9 +376,13 @@ class MainActivity : FlutterFragmentActivity() {
     private var cover: android.view.View? = null
     private var coveredId: String? = null
 
-    private fun coverRelay(intent: Intent?) {
-        val token = intent?.getStringExtra("ripplo.answer") ?: return
-        val id = io.github.nahida4479.ripplo.platform.Opener.lockedRelay(token) ?: return
+    private fun lockedRelayId(intent: Intent?): String? {
+        val token = intent?.getStringExtra("ripplo.answer") ?: return null
+        return io.github.nahida4479.ripplo.platform.Opener.lockedRelay(token)
+    }
+
+    private fun coverRelay(id: String?) {
+        if (id == null) return
         if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true) return
         val mask = android.view.View(this).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
