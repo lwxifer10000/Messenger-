@@ -1630,6 +1630,28 @@ void main() {
         expect(left.started || right.started, isFalse);
       });
     }
+    test('217 answer receipt survives the ringing deadline during SDP gathering', () async {
+      final gate = Completer<void>();
+      right.gathering = gate;
+      try {
+        await a.core.startCall(b.id);
+        await waitFor(() => b.state.call?.status == 'ringing');
+        final accepting = b.core.acceptCall();
+        await waitFor(() => a.state.call?['remoteAnswer216'] == true, 5000);
+        await pause(8300);
+        expect(a.core.calls.ringRemaining, 0);
+        expect(a.state.call?.status, 'ringing');
+        expect(a.state.call?['remoteAnswer216'], isTrue);
+        gate.complete();
+        await accepting;
+        await waitFor(() => a.state.call?.status == 'active' &&
+            b.state.call?.status == 'active', 6000);
+        a.core.hangUp();
+      } finally {
+        if (!gate.isCompleted) gate.complete();
+      }
+    }, timeout: const Timeout(Duration(seconds: 45)));
+
     test('216 simultaneous taps prompt once and establish one call', () async {
       final consent = Completer<bool>();
       var prompts = 0;

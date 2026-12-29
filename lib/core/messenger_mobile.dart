@@ -3058,8 +3058,14 @@ class MobileFallback {
       }
       // Poll the local encrypted inbox if a native activity signal was lost.
       // This is independent of route maintenance and sends no presence ping.
+      // A receipt retry already wakes the engine. With a native activity
+      // listener, coalesce redundant snapshots while waiting for its ACK.
+      // Route changes and real incoming events still bypass this interval.
+      final quietRetry = _background && _receiver != null && !changed &&
+          _receipts.isNotEmpty && !_interactive && !_negotiating &&
+          !_hasWork && !_changingNetwork;
       final checkInbox =
-          time < _lastInbox || time - _lastInbox >= (_background ? 4000 :
+          time < _lastInbox || time - _lastInbox >= (quietRetry ? 10000 : _background ? 4000 :
               _negotiating ? 500 : _changingNetwork && _hasWork ? 1000 : 2000);
       if (!probe && !changed && !review && !checkInbox) return;
       if (probe) _lastProbeScan = time;

@@ -1088,8 +1088,7 @@ class SimplexCalls {
           current.peer == peer && current.status == 'ringing' &&
           current.dir == 'out' && current['simplexCall'] == true &&
           current['remoteAnswer216'] != true) {
-        _core.state.call = {...current, 'remoteAnswer216': true,
-          'remoteReceived': true, 'remoteBlocked': false};
+        _core.calls.remoteAnswering(peer, s.id);
         _core.mobile._confirm209(peer);
       }
       return;

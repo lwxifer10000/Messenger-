@@ -361,6 +361,12 @@ class _CallOverlayState extends State<CallOverlay> {
         return t('dialing198');
       }
       if (c.status == 'ended' && c.reason == 'unreachable' &&
+          c['remoteAnswer216'] == true && c.startedAt == 0) {
+        return locale.value == 'ro'
+            ? 'A răspuns, dar conexiunea a eșuat'
+            : 'Answered, but connection failed';
+      }
+      if (c.status == 'ended' && c.reason == 'unreachable' &&
           c['remotePresented'] != true && c['rtcFailure'] == null &&
           c.startedAt == 0) {
         if (c['remoteBlocked'] == true) return t('blockedAlert211');
@@ -784,7 +790,7 @@ class _CallOverlayState extends State<CallOverlay> {
                               child: c.status == 'active'
                                   ? c['reconnecting'] == true
                                         ? Text(
-                                            t(recovery),
+                                            '↻  ${t(recovery)}',
                                             style: grey,
                                             textAlign: TextAlign.center,
                                           )

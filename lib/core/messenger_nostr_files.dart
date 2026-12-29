@@ -262,6 +262,8 @@ extension _RoutedFiles on MobileFallback {
       _saveFileState(id, m, {
         if (adaptive) 'span': span,
         if (adaptive) 'sentAt': sentAt,
+        if (adaptive && resume && last == path && attempt == 1 &&
+            old?['partUs'] is int) 'partUs': old?['partUs'],
         if (adaptive && start > 0) 'parts': total,
         if (adaptive && resume && last == path && attempt == 1 &&
             old?['estimateUntil'] is int) 'estimateUntil': old?['estimateUntil'],
@@ -377,6 +379,16 @@ extension _RoutedFiles on MobileFallback {
         final elapsed = sent is int ? now() - sent : -1;
         final availableSlots = (_client?.pendingLimit ?? 128) -
           (_controls[id]?.length ?? 0) - (_submitting[id]?.length ?? 0);
+        // Normalize by acknowledged parts so changing window sizes do not
+        // inflate the estimate. Discard samples after a retry or reset.
+        int? partUs;
+        if (adaptive && next > start && elapsed > 0 && elapsed <= 60000 &&
+            state['tries'] == 1) {
+          final sample = elapsed * 1000 ~/ (next - start);
+          final prior = state['partUs'];
+          partUs = prior is int && prior > 0 && prior <= 60000000
+              ? (prior * 3 + sample) ~/ 4 : sample;
+        }
         final fast = adaptive && next > start && frame['photoAck'] == 1 &&
             state['tries'] == 1 && elapsed >= 0 && elapsed < 12000;
         _saveFileState(id, m, {
@@ -386,9 +398,8 @@ extension _RoutedFiles on MobileFallback {
           'sha': sha,
           'next': next,
           if (adaptive) 'parts': total,
-          if (adaptive && next > start && elapsed > 0 && elapsed <= 60000 &&
-              state['tries'] == 1)
-            'estimateUntil': now() + (elapsed * (total - next) ~/ (next - start)),
+          if (partUs != null) 'partUs': partUs,
+          if (partUs != null) 'estimateUntil': now() + partUs * (total - next) ~/ 1000,
           'due': 0,
           'tries': 0,
           'path': path.name,

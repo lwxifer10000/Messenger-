@@ -565,6 +565,7 @@ class ChatViewState extends State<ChatView> {
   }
 
   bool _onTop = true;
+  bool _animateReceipts = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
   bool get _locationAllowed =>
       mounted &&
       _onTop &&
@@ -847,6 +848,11 @@ class ChatViewState extends State<ChatView> {
       ui.addListener(_refreshVisibility);
       _lifecycle = AppLifecycleListener(
         onResume: _refreshVisibility,
+        onStateChange: (state) {
+          if (mounted && _animateReceipts != (state == AppLifecycleState.resumed)) {
+            setState(() => _animateReceipts = state == AppLifecycleState.resumed);
+          }
+        },
         onHide: () {
           _interruptVoice();
         },
@@ -3995,9 +4001,14 @@ class ChatViewState extends State<ChatView> {
           final eta = seconds < 1 ? '' : seconds < 60
               ? ' · ~${seconds}s' : ' · ~${(seconds + 59) ~/ 60} min';
           final label = locale.value == 'ro' ? 'Confirmat' : 'Confirmed';
-          kids.add(Text('$label ${next * 100 ~/ total}%$eta',
-              maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: _s(context, 11, fg)));
+          kids.add(Row(mainAxisSize: MainAxisSize.min, children: [
+            CustomPaint(size: const Size.square(14),
+                painter: _ConfirmedParts(next / total, fg)),
+            const SizedBox(width: 6),
+            Flexible(child: Text('$label ${next * 100 ~/ total}%$eta',
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: _s(context, 11, fg))),
+          ]));
         }
       }
     }
@@ -4151,7 +4162,8 @@ class ChatViewState extends State<ChatView> {
         MessageReceipt(
           state: ReceiptState.forMessage(receipt),
           sending:
-              widget.live &&
+              widget.live && _animateReceipts && _onTop &&
+              widget.lock?.locked != true && !st.lockedCall &&
               (receipt.status == 'sending' || receipt.status == 'encrypting'),
           color: fg,
           label: statusLabel(receipt),
@@ -5005,4 +5017,25 @@ class _VideoThumbState extends State<_VideoThumb> {
           ),
         )
       : const SizedBox.shrink();
+}
+
+class _ConfirmedParts extends CustomPainter {
+  const _ConfirmedParts(this.fraction, this.color);
+  final double fraction;
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bounds = (Offset.zero & size).deflate(1);
+    final brush = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..color = color.withValues(alpha: .25);
+    canvas.drawOval(bounds, brush);
+    canvas.drawArc(bounds, -math.pi / 2, math.pi * 2 * fraction, false,
+        brush..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_ConfirmedParts oldDelegate) =>
+      fraction != oldDelegate.fraction || color != oldDelegate.color;
 }

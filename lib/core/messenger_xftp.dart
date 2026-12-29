@@ -348,10 +348,14 @@ class XftpTransfers {
       if (valid() && readingStatus && polling && temporary && !accept) {
         final attempts = min(7, (_failures[m.id] ?? 0) + 1);
         _failures[m.id] = attempts;
-        if (attempts < 7 || !available(m.chatId)) {
-          _schedule(m, min(60, 2 << (attempts - 1)) + Random.secure().nextInt(3));
+        if (attempts == 7) {
+          // A lost status response says nothing about delivery. Check the
+          // existing transfer at low frequency until the route returns.
+          _schedule(m, 120 + Random.secure().nextInt(11));
           return;
         }
+        _schedule(m, min(60, 2 << (attempts - 1)) + Random.secure().nextInt(3));
+        return;
       }
       if (valid() && !available(m.chatId) && !accept && readingStatus) {
         _schedule(m, 20);

@@ -96,6 +96,7 @@ class _Call {
   int liveAt = 0;
   Timer? ringTimer;
   int ringUntil = 0;
+  int answerUntil = 0;
   Timer? watch;
   int outQuiet = 0;
   int lastRecv = 0;
@@ -255,6 +256,30 @@ class Calls {
   final _clock = Stopwatch()..start();
   int get _elapsed => elapsedMs?.call() ?? _clock.elapsedMilliseconds;
   int get ringRemaining => max(0, (_cur?.ringUntil ?? 0) - _elapsed);
+
+  // Acknowledge the user's action without granting media access. Only the
+  // authenticated accept payload may advance negotiation to _begin.
+  void remoteAnswering(String peer, String id) {
+    final c = _cur;
+    if (c == null || c.role != 0 || c.done || c.peer != peer ||
+        c.idB64 != id || !_ringing || c.answerUntil != 0 ||
+        ringRemaining == 0 || state.call?['simplexCall'] != true) {
+      return;
+    }
+    c.reported = true;
+    c.retryOffer?.cancel();
+    c.ringTimer?.cancel();
+    // Never shorten the original offer window. Duplicate receipts cannot
+    // restart or lengthen this one-shot setup deadline.
+    c.answerUntil = max(c.ringUntil, _elapsed + _t['first']!);
+    c.ringTimer = Timer(Duration(milliseconds: max(0, c.answerUntil - _elapsed)), () {
+      if (identical(c, _cur) && !c.done && _ringing) {
+        _finish(c, 'unreachable', 'end');
+      }
+    });
+    lastStage = 'negotiating';
+    _set({'remoteAnswer216': true, 'remoteReceived': true, 'remoteBlocked': false});
+  }
 
   void _stopAlert(_Call c, String phase) {
     if (!c.relayRinging) return;
@@ -1190,7 +1215,7 @@ class Calls {
     if (c == null || c.peer != f || msg['id'] != c.idB64) return;
     if (k == 'received198' || k == 'presented198') {
       if (c.role != 0 || !_ringing || c.done || ringRemaining == 0 ||
-          c.presented || viaRelay != (state.call?['simplexCall'] == true)) {
+          c.presented || c.answerUntil != 0 || viaRelay != (state.call?['simplexCall'] == true)) {
         return;
       }
       c.reported = true;
@@ -1203,8 +1228,8 @@ class Calls {
       return;
     }
     if (k == 'accept' && c.role == 0 && _ringing) {
-      if (ringRemaining == 0) {
-        _finish(c, 'noanswer', 'end');
+      if (c.answerUntil != 0 ? _elapsed >= c.answerUntil : ringRemaining == 0) {
+        _finish(c, c.answerUntil != 0 ? 'unreachable' : 'noanswer', 'end');
         return;
       }
       c.wifiHandover =

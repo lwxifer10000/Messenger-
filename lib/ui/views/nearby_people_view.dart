@@ -97,6 +97,17 @@ class _PeopleViewState extends State<PeopleView> {
   }
 
   Timer? _timer;
+  Timer? _neighborBurst;
+  Unsub? _offNeighbor;
+
+  void _stopPolling() {
+    _timer?.cancel();
+    _timer = null;
+    _neighborBurst?.cancel();
+    _neighborBurst = null;
+    _offNeighbor?.call();
+    _offNeighbor = null;
+  }
 
   RipploState get _state => widget.state ?? api.state;
 
@@ -135,17 +146,23 @@ class _PeopleViewState extends State<PeopleView> {
         widget.lock?.locked == true ||
         !_current ||
         (state != null && state != AppLifecycleState.resumed)) {
-      _timer?.cancel();
-      _timer = null;
+      _stopPolling();
     } else if (_timer == null) {
-      _timer = Timer.periodic(const Duration(seconds: 3), (_) => _sync());
+      _timer = Timer.periodic(const Duration(seconds: 15), (_) => _sync());
+      _offNeighbor = mesh.on('neighbor', (_) {
+        if (_timer == null || _neighborBurst != null) return;
+        _neighborBurst = Timer(const Duration(milliseconds: 350), () {
+          _neighborBurst = null;
+          if (mounted && _timer != null) _sync();
+        });
+      });
       _sync();
     }
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _stopPolling();
     widget.lock?.removeListener(_syncPolling);
     _lifecycle.dispose();
     super.dispose();
@@ -157,7 +174,8 @@ class _PeopleViewState extends State<PeopleView> {
     final timer = _timer;
     try {
       final neighbors = await mesh.getNeighbors();
-      if (!mounted || timer != _timer) return;
+      if (!mounted || timer != _timer || _state.settings.maximum ||
+          _state.settings.nearbyOff) return;
       for (final f in neighbors) {
         final cur = _state.neighbors
             .where((n) => n.node == f['node'])
