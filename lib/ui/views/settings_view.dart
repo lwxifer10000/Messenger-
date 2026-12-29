@@ -2030,12 +2030,6 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         if (_android && !fromPlay)
           _toggle2(
-            _tr('Descarcă doar prin Wi-Fi', 'Download on Wi-Fi only'),
-            s.settings['updateWifiOnly'] == true,
-            (on) => _saveOption('updateWifiOnly', on),
-          ),
-        if (_android && !fromPlay)
-          _toggle2(
             t('autoUpdate'),
             s.settings.autoUpdate,
             (on) => _saveOption('autoUpdate', on),
