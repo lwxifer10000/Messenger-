@@ -31,7 +31,7 @@ class UpdateJobService : JobService() {
             val js = ctx.getSystemService(JobScheduler::class.java) ?: return
             val b = JobInfo.Builder(ID, ComponentName(ctx, UpdateJobService::class.java))
                 .setPeriodic(PERIOD)
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setPersisted(true)
             b.setRequiresBatteryNotLow(true)
             js.schedule(b.build())
