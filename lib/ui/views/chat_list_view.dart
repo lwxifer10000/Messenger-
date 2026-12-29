@@ -450,7 +450,6 @@ class _ChatsViewState extends State<ChatsView> {
                     (q.isEmpty || c.name.toLowerCase().contains(q)))
               c,
       ];
-      final profile = s.profile;
       final queued = s.outbox.values
           .where((m) => m.waiting && !hidden.contains(m.chatId))
           .length;
@@ -502,15 +501,6 @@ class _ChatsViewState extends State<ChatsView> {
                 else
                   RHdr(
                     children: [
-                      RIconBtn(
-                        label: t('profile'),
-                        onTap: widget.onOpenSettings,
-                        child: Avatar(
-                          name: profile?.name,
-                          photo: profile?.avatar,
-                          size: 36,
-                        ),
-                      ),
                       Expanded(
                         child: Align(
                           alignment: AlignmentDirectional.centerStart,
