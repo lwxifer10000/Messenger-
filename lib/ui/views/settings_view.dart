@@ -11,7 +11,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../components/backup_card.dart';
 import '../components/privacy_prompt.dart';
-import '../components/app_icon.dart' show AppIcon;
 import '../components/connection_diagnostics.dart';
 import '../components/device_check.dart';
 import '../components/portraits.dart';
@@ -2970,7 +2969,7 @@ class _SettingsViewState extends State<SettingsView> {
         SectionHead(t('setDevice')),
         RCard(children: [
           _toggle(t('appLock'), t('appLockHint'), s.settings.appLock,
-            (v) => widget.onSetAppLock?.call(v), leading: const AppIcon(size: kIconFrameSize)),
+            (v) => widget.onSetAppLock?.call(v), leading: const RIconFrame(LucideIcons.keyRound)),
           if (s.settings.appLock)
             _privacyOption(s, 'lockNow', LucideIcons.lock, s.settings.lockNow),
           if (_android && _mesh is bridge.MeshBridge)
