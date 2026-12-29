@@ -28,21 +28,20 @@ void main() {
       ('emojiRude', '🖕'),
       ('emojiRomania', '🇷🇴'),
     ]) {
-      await tester.tap(find.bySemanticsLabel(t(label)));
+      final tab = find.bySemanticsLabel(t(label));
+      await tester.ensureVisible(tab);
+      await tester.pumpAndSettle();
+      await tester.tap(tab);
       await tester.pump();
-      final glyph = find.byKey(ValueKey('shake-$label'));
-      await tester.pump(const Duration(milliseconds: 120));
-      expect(
-        tester.widget<Transform>(glyph).transform.entry(0, 1).abs(),
-        greaterThan(.05),
-      );
-      await tester.pump(const Duration(milliseconds: 480));
-      expect(
-        tester.widget<Transform>(glyph).transform.entry(0, 1).abs(),
-        lessThan(.001),
-      );
+      final grid = find.byKey(ValueKey(emojiSets.indexWhere(
+        (row) => row.first == symbol,
+      )));
+      final fade = find.descendant(of: grid, matching: find.byType(Opacity)).first;
+      expect(tester.widget<Opacity>(fade).opacity, lessThan(1));
       expect(tester.hasRunningAnimations, isTrue);
       await tester.pumpAndSettle();
+      expect(tester.widget<Opacity>(fade).opacity, 1);
+
       expect(find.text(t(label)), findsOneWidget);
       final icons = find.byType(EmojiMotion);
       expect(icons, findsNWidgets(24));
