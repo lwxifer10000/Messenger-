@@ -36,6 +36,7 @@ void main() {
       tester,
     ) async {
       final s = scene('settings-network');
+      s.state.devCrypto = false;
       locale.value = lang;
       final controller = ScrollController();
       addTearDown(controller.dispose);

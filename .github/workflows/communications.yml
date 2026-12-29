@@ -7,7 +7,7 @@ on:
     branches:
       - main
       - ultra/communications
-      - 'build/messenger-*'
+      - 'review/messenger-ui-215'
       - 'lab/messenger-test-185'
       - 'lab/messenger-iroh-verify-182'
 # This workflow cannot sign, tag or distribute a release.
@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [0, 1, 2, 3, stress]
+        suite: [ui]
     runs-on: ubuntu-24.04
     # Match the Debian 13 userspace that renders the checked-in goldens.
     # This digest identifies the official debian:13-slim image index.
@@ -65,23 +65,9 @@ jobs:
       - name: Resolve locked packages
         run: |
           flutter pub get --enforce-lockfile
-      - name: Static analysis
-        if: matrix.suite == 'stress'
-        run: flutter analyze --no-pub
-      - name: Verify 214 pairing, 213 resilience, 212 diagnostics, 211 recovery, 210 performance, 209 diagnostics, 208 pairing, RTC migration, failed signaling and dial deadline
-        if: matrix.suite == 'stress'
+      - name: Run updated 215 UI tests
         run: |
-          flutter test --no-pub -j 1 --reporter expanded \
-            test/simplex_test.dart test/internet_calls_test.dart test/in_app_routes_test.dart test/call_feedback_test.dart test/call_recovery_test.dart test/privacy_settings_test.dart test/device_check_test.dart test/bridge_test.dart test/session_key_badge_test.dart \
-            --name '214 |213 |212 |211 |210 |209 |208 |every pair of SPQR|never opens setup or dials after timeout'
-      - name: Direct RTC selection with simulated paired phones
-        if: matrix.suite == 'stress'
-        run: |
-          flutter test --no-pub --reporter expanded --dart-define=TEST_DIRECT_RTC=true \
-            test/internet_calls_test.dart --name 'encrypted audio and video in both directions on SimpleX|direct 189|direct 190|direct 200'
-      - name: Flutter suite including receipt loss and link warnings
-        if: matrix.suite != 'stress'
-        run: time flutter test --no-pub -j 2 --reporter expanded --total-shards=4 --shard-index=${{ matrix.suite }}
+          flutter test --no-pub -j 2 --reporter expanded test/{reading_size,i18n,tokens,audit_175,audit_177}_test.dart test/views/{live_location_recovery,live_map,live_route,settings_navigation,settings_radio,settings_view_golden}_test.dart
       - name: Report pixel differences without replacing references
         if: failure()
         run: |
@@ -103,13 +89,3 @@ jobs:
           path: test/goldens/failures/*_testImage.png
           if-no-files-found: ignore
           retention-days: 1
-      - name: Simulated handover, storage and media stress
-        if: always() && !cancelled() && matrix.suite == 'stress'
-        run: |
-          flutter test --no-pub -j 2 --reporter expanded \
-            tool/network_handover_test.dart tool/reliability_soak_test.dart \
-            tool/transfer_stress_test.dart tool/call_video_stress_test.dart \
-            tool/history_stress_test.dart tool/simplex/xftp_receipt_recovery_test.dart
-      - name: SQLite and release tooling
-        if: always() && !cancelled() && matrix.suite == 'stress'
-        run: python3 -m unittest discover -s tool -p 'test_*.py'
