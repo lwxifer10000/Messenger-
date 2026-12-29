@@ -347,7 +347,7 @@ class _AddContactSheetState extends State<AddContactSheet>
     try {
       final String text;
       if (install) {
-        text = 'Messenger · Android 12+ ARM64\n$projectUrl/releases';
+        text = 'Messenger\n$projectUrl/releases';
       } else {
         final request = _seen;
         final rev = _revision;
@@ -671,8 +671,8 @@ class _AddContactSheetState extends State<AddContactSheet>
               ),
             REntry(
               LucideIcons.download,
-              t('inviteInstall'),
-              subtitle: RHint(t('inviteInstallHint')),
+              'Messenger',
+              subtitle: RHint('$projectUrl/releases'),
               opens: true,
               onTap: () => _share(install: true),
             ),
