@@ -825,12 +825,12 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     }
 
     private fun endLockedCall(call: Call) {
-        val a = activity
-        a?.runOnUiThread {
+        val a = activity ?: return call.resolve()
+        a.runOnUiThread {
             a.setShowWhenLocked(false)
             a.finishAndRemoveTask()
+            call.resolve()
         }
-        call.resolve()
     }
 
     private fun requestFullScreen(call: Call) {
