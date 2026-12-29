@@ -72,11 +72,15 @@ extension _Reads on _Base {
     chat['pendingReads'] = pending
         .skip(max(0, pending.length - _window))
         .toList();
-    _delivery.readTimers.remove(chat.id)?.cancel();
+    // Keep the first short deadline while scrolling. Only interrupt a
+    // long retry timer when new visible IDs become eligible.
+    if (_delivery.readBackoff.remove(chat.id)) {
+      _delivery.readTimers.remove(chat.id)?.cancel();
+    }
     _wakeReads(chat.id);
   }
 
-  void _wakeReads(String peer, {int delayMs = 250}) {
+  void _wakeReads(String peer, {int delayMs = 160}) {
     final q = _delivery;
     if (!_readsAllowed(peer) ||
         chatOf(peer)?['pendingReads'] == null ||
@@ -84,8 +88,10 @@ extension _Reads on _Base {
         q.reading.contains(peer)) {
       return;
     }
+    if (delayMs >= 2000) q.readBackoff.add(peer);
     q.readTimers[peer] = Timer(Duration(milliseconds: delayMs), () {
       q.readTimers.remove(peer);
+      q.readBackoff.remove(peer);
       if (!q.closed) fire(_sendReads(peer));
     });
   }
@@ -133,7 +139,11 @@ extension _Reads on _Base {
         final time = now();
         final attempts = session.readAttempts;
         attempts.removeWhere((key, _) => key.$1 == peer && !pending.contains(key.$2));
-        final ids = pending.where((id) => (attempts[(peer, id)] ?? 0) <= time)
+        // Never mix replay IDs with fresh reads. A mixed batch would
+        // discard the fresh IDs without requesting an acknowledgement.
+        final fresh = pending.where((id) => !attempts.containsKey((peer, id)));
+        final ids = (fresh.isNotEmpty ? fresh :
+            pending.where((id) => (attempts[(peer, id)] ?? 0) <= time))
             .take(_batch).toList();
         if (ids.isEmpty) return;
         bool current() =>

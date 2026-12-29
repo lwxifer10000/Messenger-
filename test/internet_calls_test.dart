@@ -910,6 +910,15 @@ void main() {
       );
     });
 
+    test('210 media reports measured loss only while packets arrive', () async {
+      await call();
+      voiceA.say(71);
+      await waitFor(() => voiceB.played.contains(71), 5000);
+      await waitFor(() => b.state.call?.stats?['lossPercent'] == 0, 4000);
+      await waitFor(() => b.state.call?.stats?['lossPercent'] == null, 4000);
+      expect(b.state.call?.status, 'active');
+    });
+
     test('209 diagnostic distinguishes RTC permission from a live call', () async {
       final rtc = a.core.rtc;
       expect(rtc.directReady(b.id), true);

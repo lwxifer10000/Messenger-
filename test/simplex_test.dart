@@ -898,6 +898,13 @@ void main() {
     expect(x.proxy, isNotNull);
   });
 
+  test('210 quiet polls slow down until interactive work resumes', () {
+    int delay(int n) => MobileFallback.fallbackInterval(70, n, urgent: false);
+    expect([delay(0), delay(6), delay(8), delay(16)], [70, 400, 1000, 1500]);
+    expect(MobileFallback.fallbackInterval(70, 16, urgent: true), 70);
+    expect(MobileFallback.fallbackInterval(2000, 16, urgent: false), 2000);
+  });
+
   test('207 idle safety sweeps stay bounded and interactive work takes priority', () {
     expect(MobileFallback.idleSweep(2000, 8, busy: false), 16000);
     expect(MobileFallback.idleSweep(2000, 8, busy: true), 8000);
@@ -2015,6 +2022,26 @@ void main() {
     );
     return (a, b);
   }
+
+  test('210 batched mobile reads clear all pending IDs without duplicate text', () async {
+    final (a, b) = await cellular(Mailbox(), Mailbox());
+    for (final u in [a, b]) {
+      await u.core.saveSettings({'readReceipts': true});
+    }
+    final items = <Msg>[];
+    for (var i = 0; i < 3; i++) {
+      items.add(await a.core.sendText(b.id, 'batch $i'));
+    }
+    await waitFor(() => items.every((m) => m.status == 'delivered'), 10000);
+    for (final m in items) {
+      b.core.markRead(a.id, visibleIds: {'${a.id}.${m.id}'});
+    }
+    await waitFor(() => items.every((m) => m['readByPeer'] == true) &&
+        b.core.chatOf(a.id)!['pendingReads'] == null, 10000);
+    for (final m in items) {
+      expect(b.state.msgs(a.id)!.where((r) => r.text == m.text), hasLength(1));
+    }
+  });
 
   test('209 reciprocal manual check uses Tor without adding chat entries', () async {
     final x = Mailbox(), y = Mailbox();

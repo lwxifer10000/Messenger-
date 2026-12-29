@@ -862,6 +862,7 @@ const Map<String, String> _en = {
   'netCalls': 'Internet calls',
   'netCallsHint':
       'SimpleX carries invitations. Direct calls can reveal your IP to participants.',
+  'loss210': 'Voice loss {n}%',
   'callVoiceGaps': 'Voice packets · {reordered} recovered · {missed} missing',
   'callVideoRates': 'Video · {out} sent FPS · {in} received FPS',
   'callHdOnly': 'HD 720p profile, up to 60 FPS',
@@ -2486,6 +2487,7 @@ const Map<String, String> _ro = {
   'netCalls': 'Apeluri prin internet',
   'netCallsHint':
       'SimpleX transmite invitațiile. Participanții la apeluri directe îți pot vedea IP-ul.',
+  'loss210': 'Pierderi audio {n}%',
   'callVoiceGaps': 'Pachete audio · {reordered} recuperate · {missed} lipsă',
   'callVideoRates': 'Video · {out} FPS la trimitere · {in} FPS la recepție',
   'callHdOnly': 'Profil HD 720p, până la 60 FPS',

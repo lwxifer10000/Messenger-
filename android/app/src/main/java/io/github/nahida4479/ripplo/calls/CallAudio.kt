@@ -303,12 +303,19 @@ internal class CallAudio(
                     aec = AcousticEchoCanceler.create(r.audioSessionId)
                     aec?.setEnabled(true)
                 }
+            } catch (ignored: RuntimeException) {
+                // A vendor effect can fail independently of the other one.
+                runCatching { aec?.release() }
+                aec = null
+            }
+            try {
                 if (NoiseSuppressor.isAvailable()) {
                     ns = NoiseSuppressor.create(r.audioSessionId)
                     ns?.setEnabled(true)
                 }
-            } catch (e: RuntimeException) {
-                releaseEffects()
+            } catch (ignored: RuntimeException) {
+                runCatching { ns?.release() }
+                ns = null
             }
         }
         try {

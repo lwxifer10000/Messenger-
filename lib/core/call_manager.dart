@@ -702,7 +702,7 @@ class Calls {
     final route = path?.call(c.peer, c.node);
     final interrupted = c.reconnecting || !hasNeighbor(c.peer, c.node);
     if (!interrupted && c.slowTicks > 0 && isInternetCall(route)) {
-      return (bitrate: 16000, level: 1);
+      return (bitrate: c.severeLoss >= 2 ? 12000 : 16000, level: 1);
     }
     final q = callQuality(route, interrupted || c.slowTicks > 0);
     // A small Wi-Fi probe includes the whole RTT. Use recent authenticated
@@ -868,6 +868,9 @@ class Calls {
         c.video?.suspendForHandover();
       }
     }
+    final samples = c.received + c.lost;
+    final loss = samples == 0 || c.nativeMedia || c.reconnecting
+        ? null : (100 * c.lost / samples).round().clamp(0, 100);
     if (c.lost >= 2 && c.lost * 10 >= c.received + c.lost) {
       c.slowTicks = 3;
     } else if (c.slowTicks > 0) {
@@ -925,7 +928,8 @@ class Calls {
         : '';
     final link = path?.call(c.peer, c.node);
     _set({
-      'stats': {...st, 'reordered': c.reordered, 'missed': c.missed},
+      'stats': {...st, 'reordered': c.reordered, 'missed': c.missed,
+        'lossPercent': ?loss},
       'warn': warn,
       'relayRttMs': isInternetCall(link) && link!.rttMs > 0 ? link.rttMs : null,
     });
@@ -1000,7 +1004,9 @@ class Calls {
       if (!pending()) return;
       if (ok) lastStage = 'submitted';
       if (state.call?['simplexCall'] == true && retries < 2) {
-        final delay = retries == 0 ? 2500 : 5000;
+        // Retry an unsubmitted offer sooner. Keep the slower retry for
+        // accepted offers so a delayed notification cannot cause a storm.
+        final delay = retries == 0 ? (ok ? 2000 : 900) : 5000;
         if (ringRemaining > delay + 300) {
           c.retryOffer = Timer(Duration(milliseconds: delay), () {
             if (!pending()) return;
@@ -1371,6 +1377,7 @@ class Calls {
       c.reconnecting = false;
       final repaired = state.call?['repairRtc'] == true;
       if (repaired) {
+        c.stable = c.severeLoss = c.received = 0;
         c.slowTicks = 0;
         c.lost = 0;
         // Restore a small video stream before ramping back up normally.

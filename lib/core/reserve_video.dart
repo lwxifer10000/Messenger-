@@ -154,7 +154,11 @@ extension _ReserveVideo on SimplexCalls {
     s.trialGeneration = _core.internet.generation;
     final trial = s.trialId = id ?? hex(random(12));
     final link = s.trial = _create!();
-    bool pending() => identical(s.trial, link) && _usingReserve(s);
+    // Never cut over from working Tor media using candidates gathered
+    // on a previous network. A later trial will use the new generation.
+    final generation = s.trialGeneration;
+    bool pending() => identical(s.trial, link) && _usingReserve(s) &&
+        generation == _core.internet.generation && available(s.peer);
     bool activeLink() => identical(s.link, link) && _eligible(s) && s.connected;
     void drop() {
       if (identical(s.trial, link)) _discardTrial(s);
@@ -180,7 +184,10 @@ extension _ReserveVideo on SimplexCalls {
         drop();
         return;
       }
-      if (!pending()) return;
+      if (!pending()) {
+        drop();
+        return;
+      }
       s.trial = null;
       s.metrics.directReturns++;
       _releaseReserve(s);

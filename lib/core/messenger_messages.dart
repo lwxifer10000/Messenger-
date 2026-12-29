@@ -59,6 +59,7 @@ class _DeliveryQueue {
   final pendingResets = <String>{};
   final repairing = <String, Future<bool>>{};
   final upgradeAttempts = <(String, String), int>{};
+  final readBackoff = <String>{};
   final readTimers = <String, Timer>{};
   final reading = <String>{};
   final readAttempts = <(String, String), int>{};
@@ -119,6 +120,7 @@ class _DeliveryQueue {
       timer.cancel();
     }
     readTimers.clear();
+    readBackoff.clear();
     radioGrace?.cancel();
     radioAttempts.clear();
     for (final check in checks.values) {

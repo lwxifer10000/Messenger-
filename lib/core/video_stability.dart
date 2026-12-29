@@ -46,7 +46,14 @@ class VideoStability {
       reset();
       return;
     }
-    if (ms > 120 && extra > 90) {
+    // Gradual queue growth can stay below the two-jump threshold.
+    // Back off frame rate before dropping resolution on a congested path.
+    final drift = _recent.length >= 5 && extra >= 65 &&
+        _recent[_recent.length - 5] < _recent[_recent.length - 4] &&
+        _recent[_recent.length - 4] < _recent[_recent.length - 3] &&
+        _recent[_recent.length - 3] < _recent[_recent.length - 2] &&
+        _recent[_recent.length - 2] < ms;
+    if (ms > 120 && (extra > 90 || drift)) {
       // A single jitter spike slows the camera without a resolution jump.
       _fast = 0;
       if (++_pressure >= 2) reset();

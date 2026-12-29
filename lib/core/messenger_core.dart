@@ -3554,6 +3554,7 @@ abstract class _Base {
         timer.cancel();
       }
       _delivery.readTimers.clear();
+      _delivery.readBackoff.clear();
       for (final chat in state.chats.toList()) {
         if (chat['unseenIds'] != null || chat['pendingReads'] != null) {
           chat.remove('unseenIds');

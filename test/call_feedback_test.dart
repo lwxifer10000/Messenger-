@@ -27,6 +27,25 @@ void main() {
     time += 1000 - ms;
   }
 
+  test('210 gradual delay reduces frame rate before resolution and recovers', () {
+    final link = VideoStability();
+    for (var i = 0; i < 5; i++) {
+      link.sample(140);
+    }
+    expect(link.fast, isTrue);
+    for (final ms in [157, 174, 191, 208]) {
+      link.sample(ms);
+    }
+    expect(link.fast, isFalse);
+    expect(link.hd, isTrue);
+    link.sample(225);
+    expect(link.hd, isFalse);
+    for (var i = 0; i < 5; i++) {
+      link.sample(180);
+    }
+    expect(link.fast, isTrue);
+  });
+
   test('only fresh media receipts promote a video link', () {
     sample(15);
     sample(24);

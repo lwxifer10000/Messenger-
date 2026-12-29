@@ -461,9 +461,13 @@ class _CallOverlayState extends State<CallOverlay> {
       final report = c['simplexCall'] == true && identical(_state, api.state)
           ? api.core.rtc.torReport : null;
       final rtt = c['relayRttMs'] ?? report?['rttMs'];
-      final latency = route != null && rtt is int && rtt > 0
-          ? "${t('callRoundTrip', {'ms': rtt})} · "
-          : '';
+      final loss = stats?['lossPercent'];
+      final latency = [
+        if (route != null && rtt is int && rtt > 0)
+          t('callRoundTrip', {'ms': rtt}),
+        if (loss is int) t('loss210', {'n': loss}),
+        '',
+      ].join(' · ');
       final voiceGaps =
           stats != null &&
               ((stats['reordered'] as int? ?? 0) > 0 ||

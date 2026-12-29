@@ -36,6 +36,11 @@ class MobileFallback {
   final _readyReply = <String, int>{};
   Timer? _timer;
   int _interval = 0;
+  int _nextTick = 0;
+  int _timerWakes = 0, _nativeWakes = 0;
+  int _handoverUntil = 0;
+  bool get _negotiating => const {'ringing', 'connecting'}.contains(_core.state.call?.status);
+  bool get _changingNetwork => _retryClock.elapsedMilliseconds < _handoverUntil;
   StreamSubscription<void>? _receiver;
   bool _notified = false;
   int _receiverRetryAt = 0, _receiverFailures = 0, _receiverGeneration = 0;
@@ -83,7 +88,7 @@ class MobileFallback {
     // The timer is relative to the last check, not the last SMP notification.
     if (_tor && _verifiedTorEpoch == _epoch && _nextTorCheck > 0) {
       final remaining = _nextTorCheck - _retryClock.elapsedMilliseconds;
-      wait = min(wait, max(tick, remaining + 2000));
+      wait = min(wait, max(tick, remaining + (_idleSweeps >= 8 && !_interactive ? 4000 : 2000)));
     }
     for (final entry in _receipts.entries) {
       final receipt = entry.value;
@@ -1252,6 +1257,7 @@ class MobileFallback {
       'simplex=$enabled running=${_client?.running == true} radioOnly=${_core.internet.radioOnly} failed=$failed',
       'syncStage=$_syncStage failure=$_syncError proxyVerified=$privateTorReady unsupportedBridge=$unsupportedBridge',
       'lastSubmit=$_lastSubmit receiptAgeSeconds=${age(_lastProof)} blockedPeers=${_quotaUntil.values.where((t) => t > now()).length}',
+      'timerWakes=$_timerWakes nativeWakes=$_nativeWakes intervalMs=$_interval',
       'recentPeerProofs=${_proof209.keys.where(confirmedRecently).length} localRepairs=$_localRepairs209',
       'joining=${_invites.values.where((r) => r['peer'] != null).length} missingRoutes=${_missingRoute.length} pendingReplies=${_retryReply.length}',
       'torReady=$torReady bridge=${activeBridge ?? "none"} onionService=$onionAvailable',
@@ -2136,6 +2142,7 @@ class MobileFallback {
           return;
         }
         _receiverFailures = 0;
+        _nativeWakes++;
         _notified = true;
         if (!_polling && !offline) fire(sync());
       },
@@ -2221,6 +2228,14 @@ class MobileFallback {
       _tor && _torPort == null && !_core.state.settings.torBridges &&
       (!_background || _core.state.call != null);
 
+  // Fallback only when the native activity stream is unavailable. A live
+  // call or handshake needs low latency even with an empty text outbox.
+  static int fallbackInterval(int base, int quiet, {required bool urgent}) {
+    if (urgent || quiet < 6) return base;
+    if (quiet < 8) return max(base, 400);
+    return max(base, quiet < 16 ? 1000 : 1500);
+  }
+
   void _scheduleMaintenance() {
     if (!_maintain || _offlineIdle) {
       _timer?.cancel();
@@ -2238,7 +2253,8 @@ class MobileFallback {
         _retryReply.isEmpty;
     // A captive or unvalidated default route cannot deliver an SMP upload.
     // Android's validated route callback immediately reschedules and syncs.
-    final interval = !enabled
+    final clock = _retryClock.elapsedMilliseconds;
+    final normal = !enabled
         ? (_background
               ? (_tor || _hasWork ? 8000 : 15000)
               : (_profile == SecurityProfile.performance && _hasWork
@@ -2254,16 +2270,30 @@ class MobileFallback {
               ? _nextBackground(now())
               : _core.tm('smpBackground')
         : _receiver == null
-        ? idle && _quietPolls >= 8
-              ? max(_core.tm('smpPoll'), 1000)
-              : _core.tm('smpPoll')
-        : idle
-        ? 2000
-        : 1000;
-    if (_timer?.isActive == true && _interval == interval) return;
+        ? fallbackInterval(_core.tm('smpPoll'), _quietPolls,
+            urgent: !idle || _interactive || (_changingNetwork && _deferredRebind))
+        : _invites.values.any((row) => row['peer'] != null) ||
+            _retryReply.isNotEmpty || _negotiating
+        ? 500
+        : idle ? 2000 : 1000;
+    // A trailing rebind and an upload review must not sleep through the
+    // longer idle interval. Keep an earlier wake when deadlines converge.
+    var interval = normal;
+    if (enabled && !offline && _torPort != null && _deferredRebind &&
+        _rebindAfter != null && _rebindAfter! > clock) {
+      interval = min(interval, max(150, _rebindAfter! - clock));
+    }
+    if (_timer?.isActive == true && (_interval == interval ||
+        (_deferredRebind && _nextTick > clock && _nextTick <= clock + interval &&
+            _interval <= normal))) {
+      return;
+    }
     _timer?.cancel();
     _interval = interval;
+    _nextTick = clock + interval;
     _timer = Timer.periodic(Duration(milliseconds: interval), (_) {
+      _nextTick = 0;
+      _timerWakes++;
       _extraPages = 0;
       fire(sync());
     });
@@ -2488,6 +2518,7 @@ class MobileFallback {
     _syncStage = offline ? 'offline' : 'handover';
     _probeDelay.clear();
     _quietPolls = _extraPages = _idleSweeps = 0;
+    _handoverUntil = offline ? 0 : _retryClock.elapsedMilliseconds + 6000;
     if ((!enabled && !_autoConsent) || _closed) return;
     _onion?.networkChanged();
     for (final window in _briarWindows.values) {
@@ -2508,7 +2539,7 @@ class MobileFallback {
     }
     // A real handover can shorten a long backoff. Several consecutive
     // Android network callbacks must not immediately resend the same proof.
-    final resumeBy = now() + 10000;
+    final resumeBy = now() + 3000;
     _retryJoin.updateAll((_, next) => next > resumeBy ? resumeBy : next);
     // Give the first usable handover an immediate chance, then retain
     // per-receipt backoff while Android reports a burst of new routes.
@@ -2738,6 +2769,7 @@ class MobileFallback {
           // A new network can replace an apparently successful uplink.
           for (final id in _ready.keys) {
             _core._delivery.readTimers.remove(id)?.cancel();
+            _core._delivery.readBackoff.remove(id);
             _core._wakeReads(id);
           }
           _core._delivery.readAttempts.updateAll((key, due) => 0);
@@ -2776,7 +2808,7 @@ class MobileFallback {
           ? 0
           : min(8, _idleSweeps + 1);
       // Back off only the fallback timer. Native wakeups stay immediate.
-      _quietPolls = changed || _receiver != null ? 0 : min(8, _quietPolls + 1);
+      _quietPolls = changed || _receiver != null ? 0 : min(16, _quietPolls + 1);
       if (!current() || offline) return;
       final time = now();
       if (time < _lastSync || time < _lastReview || time < _lastInbox) {
@@ -2812,9 +2844,10 @@ class MobileFallback {
       // Notifications wake the inbox immediately. A slower timer still
       // checks health, discovers new contacts and repairs missed events.
       final probe =
-          sweep || time < _lastProbeScan || time - _lastProbeScan >= 2000;
+          sweep || time < _lastProbeScan || time - _lastProbeScan >=
+              (_invites.isNotEmpty || _retryReply.isNotEmpty ? 500 : 2000);
       final review =
-          (time < _lastReview || time - _lastReview >= 1000) && _hasWork;
+          (time < _lastReview || time - _lastReview >= (_changingNetwork ? 500 : 1000)) && _hasWork;
       if (_core.state.outbox.isEmpty) {
         _stranded.clear();
         _askedReceipt.clear();
@@ -2838,7 +2871,8 @@ class MobileFallback {
       // Poll the local encrypted inbox if a native activity signal was lost.
       // This is independent of route maintenance and sends no presence ping.
       final checkInbox =
-          time < _lastInbox || time - _lastInbox >= (_background ? 4000 : 2000);
+          time < _lastInbox || time - _lastInbox >= (_background ? 4000 :
+              _negotiating ? 500 : _changingNetwork && _hasWork ? 1000 : 2000);
       if (!probe && !changed && !review && !checkInbox) return;
       if (probe) _lastProbeScan = time;
       for (final id
@@ -3249,7 +3283,7 @@ class MobileFallback {
           : error is SxException && const {'consent','unsupportedBridge','sxBlocked','sxQuota','sxUnavailable'}.contains(error.code)
           ? error.code : _syncStage;
       final delay = _fastBootstrap && _syncFailures < 2
-          ? 1000 << _syncFailures
+          ? 750 << _syncFailures
           : max(_tor ? 3000 : 0, 500 << min(_syncFailures, 6));
       if (_syncFailures < 6) _syncFailures++;
       _retryAt =
@@ -3548,9 +3582,9 @@ class MobileFallback {
     final time = now();
     final last = _lastProbe[id];
     // A lost first request must not outlast the call setup window.
-    final delay = _probeDelay[id] ?? 2000;
+    final delay = _probeDelay[id] ?? 1500;
     if (last != null && time >= last && time - last < delay) return;
-    _probeDelay[id] = last == null ? 2000 : min(30000, delay * 2);
+    _probeDelay[id] = last == null ? 1500 : min(30000, delay * 2);
     _lastProbe[id] = time;
     fire(_control(id, _routeRequest(id)));
   }
@@ -3671,7 +3705,9 @@ class MobileFallback {
     _lastSync = _lastProbeScan = 0;
     _core._wakeReads(id);
     _probeContact(id);
-    if (failed || offline || (_tor && !torReady) || _suspended(id)) {
+    if ((failed || offline || (_tor && !torReady) || _suspended(id)) &&
+        !_polling && !_deferredRebind && !offline &&
+        _retryClock.elapsedMilliseconds >= (_rebindAfter ?? 0)) {
       reconnect();
     } else {
       fire(sync());

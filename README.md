@@ -1,6 +1,6 @@
-# Messenger 0.66.209 · candidat Android ARM64
+# Messenger 0.66.210 · candidat Android ARM64
 
-Pachetul Stable este `org.meshchat.messenger.stable` (6809). Compilarea din Actions produce un APK nesemnat. Pentru actualizarea de la 0.66.208 este necesară semnarea cu aceeași cheie. Păstrează datele aplicației.
+Pachetul Stable este `org.meshchat.messenger.stable` (6810). Compilarea din Actions produce un APK nesemnat. Pentru actualizarea de la 0.66.209 este necesară semnarea cu aceeași cheie. Păstrează datele aplicației.
 
 Mesajele online folosesc SimpleX prin Tor. Dacă Tor nu este disponibil, verifică starea conexiunii și coada de livrare. Wi-Fi local, Wi-Fi Direct, Bluetooth și LoRa rămân opțiuni locale. [Condiții SimpleX](assets/simplex-conditions.md) · [Licență AGPLv3](LICENSE)
 
@@ -21,6 +21,12 @@ Activarea din Adaugă un contact include contactele existente și viitoare. O ac
 **Repară automat** verifică starea locală și poate trimite o cerere criptată, fără a porni un apel. Pentru răspunsul de diagnostic, actualizați ambele telefoane și verificați reciproc identitatea. Un telefon offline poate răspunde mai târziu la mesajele obișnuite. Lipsa confirmării nu șterge contactul și nu dovedește pierderea mesajului.
 
 Dacă o rută acceptă mesaje fără să le livreze, verificarea automată poate cere confirmarea pe o rută alternativă. Doar un răspuns autentificat privind lipsa mesajului permite retrimiterea lui prin acest mecanism. Când există o legătură locală autorizată cu un contact verificat, aplicația poate negocia o rută paralelă. Restricțiile profilului rămân active.
+
+## Verificări pentru 0.66.210
+
+- Comută între Wi-Fi și date mobile în timpul asocierii și al livrării. Verifică reluarea prin SimpleX și Tor, inclusiv confirmările de citire în rafală.
+- Verifică apelurile în ambele sensuri, cu trecere pe Tor și revenire la legătura directă. Pierderile audio se afișează numai pentru intervalele măsurate. Urmărește adaptarea video la creșterea treptată a latenței și izolarea participanților cu conexiuni lente.
+- Compară contoarele timerWakes și nativeWakes din diagnostic pe intervale egale de repaus. Măsoară separat consumul pe telefoane reale cu ecranul stins. Contoarele indică activitatea aplicației, nu energia consumată.
 
 ## Verificări pentru 0.66.209
 

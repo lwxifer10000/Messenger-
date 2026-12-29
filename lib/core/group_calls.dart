@@ -122,6 +122,8 @@ class _Room {
     peers.remove(p);
     frames.remove(p);
     videoAt.remove(p);
+    nextPicture.remove(p);
+    compactAt.remove(p);
     awaitingProgress.remove(p);
     clockOffsets.remove(p);
     challenges.remove(p);
@@ -136,6 +138,7 @@ class _Room {
   final last = <String, int>{}, seq = <String, int>{};
   final frames = <String, Uint8List>{};
   final compactAt = <String, int>{};
+  final nextPicture = <String, int>{};
   final videoAt = <String, int>{};
   final challenges = <String, ({int at, Uint8List nonce})>{};
   final answered = <String, int>{};
@@ -1185,6 +1188,17 @@ class GroupCalls extends ChangeNotifier {
           (move == null
               ? r.online
               : !move.local.fresh(at) && move.net.fresh(at));
+      // Slow participants get fewer pictures, never fewer voice frames.
+      // Scope throttling to fresh route measurements, not historical RTT.
+      if (data.first == 1 && move != null) {
+        final path = netVideo ? move.net : move.local;
+        if (path.fresh(at) && path.roundTrip >= 350) {
+          if (at < (r.nextPicture[peer] ?? 0)) return;
+          r.nextPicture[peer] = at + (path.roundTrip >= 700 ? 450 : 280);
+        } else {
+          r.nextPicture.remove(peer);
+        }
+      }
       if (data.first == 1 && isCallBluetooth(medium) && !netVideo) {
         if (at - (r.compactAt[peer] ?? -2000) <
             (medium == 'ble' ? 1000 : 400)) {

@@ -929,7 +929,7 @@ class SimplexCalls {
         }
         s.deadline?.cancel();
         s.deadline = Timer(
-          Duration(seconds: _core.internet.path == InternetPath.mobile ? 5 : 7),
+          Duration(seconds: _core.internet.path == InternetPath.mobile ? 4 : 7),
           () => _propose(s),
         );
       }
