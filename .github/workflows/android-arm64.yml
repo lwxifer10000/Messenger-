@@ -92,6 +92,18 @@ jobs:
         run: |
           bash tool/simplex/smp.sh
           bash tool/simplex/tor_core.sh
+      - name: Prepare required JNI NDK with bounded retries
+        if: steps.previous.outputs.reused != 'true'
+        run: |
+          set -euo pipefail
+          ndk=28.2.13676358
+          compiler="$ANDROID_HOME/ndk/$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          for delay in 0 10 30; do
+            if test -x "$compiler"; then break; fi
+            sleep "$delay"
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" || continue
+          done
+          test -x "$compiler"
       - name: Compile full Release for ARM64 without signing credentials
         if: steps.previous.outputs.reused != 'true'
         run: |

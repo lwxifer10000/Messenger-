@@ -398,7 +398,7 @@ extension _RoutedFiles on MobileFallback {
           'sha': sha,
           'next': next,
           if (adaptive) 'parts': total,
-          if (partUs != null) 'partUs': partUs,
+          'partUs': ?partUs,
           if (partUs != null) 'estimateUntil': now() + partUs * (total - next) ~/ 1000,
           'due': 0,
           'tries': 0,

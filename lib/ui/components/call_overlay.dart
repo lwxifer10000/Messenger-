@@ -789,10 +789,16 @@ class _CallOverlayState extends State<CallOverlay> {
                               -1,
                               child: c.status == 'active'
                                   ? c['reconnecting'] == true
-                                        ? Text(
-                                            '↻  ${t(recovery)}',
-                                            style: grey,
-                                            textAlign: TextAlign.center,
+                                        ? Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text('↻  ', style: grey),
+                                              Flexible(child: Text(
+                                                t(recovery),
+                                                style: grey,
+                                                textAlign: TextAlign.center,
+                                              )),
+                                            ],
                                           )
                                         : _CallClock(c, grey)
                                   : Text(_status(c), style: grey),

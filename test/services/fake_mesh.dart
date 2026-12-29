@@ -70,6 +70,8 @@ class FakeMesh implements Mesh {
     return requested;
   }
 
+  void notifyNeighbors() => _handlers['neighbor']?.call({});
+
   @override
   Unsub on(String event, void Function(Map<String, Object?> data) cb) {
     _handlers[event] = cb;

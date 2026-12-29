@@ -175,7 +175,9 @@ class _PeopleViewState extends State<PeopleView> {
     try {
       final neighbors = await mesh.getNeighbors();
       if (!mounted || timer != _timer || _state.settings.maximum ||
-          _state.settings.nearbyOff) return;
+          _state.settings.nearbyOff) {
+        return;
+      }
       for (final f in neighbors) {
         final cur = _state.neighbors
             .where((n) => n.node == f['node'])
