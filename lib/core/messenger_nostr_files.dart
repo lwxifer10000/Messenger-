@@ -98,6 +98,15 @@ extension _FileInbox on _Base {
 // Keep the original encrypted attachment and a separate, smaller chunk grid.
 const _nrPart = 6144;
 const _nrWindow = 4;
+
+// An upgraded receiver advertises support in its authenticated receipt.
+// The first batch and legacy transfers keep the original four-part format.
+int _photoSpan(Object? value) => value == 16 ? 16 : value == 8 ? 8 : 4;
+
+int _photoWait(int attempt, int? previousMs) {
+  final base = previousMs == null ? 20000 : (previousMs * 3 + 4000).clamp(15000, 60000).toInt();
+  return min(600000, base << (attempt - 1));
+}
 int _nrCount(int size) => (size + 28 + _nrPart - 1) ~/ _nrPart;
 
 extension _RoutedFiles on MobileFallback {
@@ -136,6 +145,9 @@ extension _RoutedFiles on MobileFallback {
           needed: active,
           submitted: (_, _) => sent = true,
         );
+      } on TimeoutException {
+        if (frame['kind'] != 'image') rethrow;
+        return false;
       } on SxException {
         return false;
       }
@@ -235,11 +247,22 @@ extension _RoutedFiles on MobileFallback {
           identical(_core.state.outbox[m.id], m);
       if (!valid()) continue;
       _attempt(id, m, path, index > 0 || (attempt > 1 && last != path));
+      final photo = path == DeliveryPath.simplex && m.att?.kind == 'image';
+      final span = photo && resume && last == path
+          ? _photoSpan(old?['span']) : _nrWindow;
+      final sentAt = now();
+      final wait = photo
+          ? _photoWait(attempt, old?['sampleMs'] as int?) + _jitter.nextInt(1000)
+          : (30000 << attempt) + _jitter.nextInt(10000);
+      final retryKey = (m.id, id);
+      session.photoRetries.remove(retryKey)?.cancel();
       _saveFileState(id, m, {
+        if (photo) 'span': span,
+        if (photo) 'sentAt': sentAt,
         'sha': sha,
         'next': start,
         'path': path.name,
-        'due': now() + (30000 << attempt) + _jitter.nextInt(10000),
+        'due': sentAt + wait,
         'tries': attempt,
       });
       bool active() =>
@@ -247,23 +270,42 @@ extension _RoutedFiles on MobileFallback {
           _fileState(id, m)?['next'] == start &&
           identical(_core.state.outbox[m.id], m);
       await _core.persistMsg(m);
+      if (!active()) return;
+      if (photo) {
+        session.photoRetries[retryKey] = Timer(Duration(milliseconds: wait), () {
+          session.photoRetries.remove(retryKey);
+          if (!session.closed && active() && _fileState(id, m)?['sentAt'] == sentAt) {
+            _core.resendFor(id);
+          }
+        });
+      }
+      final end = min(start + span, total);
+      var cursor = start;
       var failed = false;
-      for (var i = start; i < min(start + _nrWindow, total) && active(); i++) {
-        final bytes = Uint8List.sublistView(
-          enc.ct,
-          i * _nrPart,
-          min(enc.ct.length, (i + 1) * _nrPart),
-        );
-        if (!await _sendSealed(id, path, {
-          ...body,
-          't': 'nrFile1',
-          'i': i,
-          'chunks': total,
-          'data': b64(bytes),
-        }, active)) {
-          failed = true;
-          break;
+      Future<void> worker() async {
+        while (!failed && cursor < end && active()) {
+          final i = cursor++;
+          final bytes = Uint8List.sublistView(
+            enc.ct, i * _nrPart, min(enc.ct.length, (i + 1) * _nrPart),
+          );
+          if (!await _sendSealed(id, path, {
+            ...body,
+            't': 'nrFile1',
+            'i': i,
+            if (span > _nrWindow) 'photoBase': start,
+            if (span > _nrWindow) 'photoSpan': span,
+            'chunks': total,
+            'data': b64(bytes),
+          }, active)) {
+            failed = true;
+          }
         }
+      }
+      // Never bypass the client's per-contact quota or route checks.
+      if (photo && attempt == 1 && end - start > 1 && !_negotiating) {
+        await Future.wait([worker(), worker()]);
+      } else {
+        await worker();
       }
       if (!failed || epoch != _epoch || _fileState(id, m)?['next'] != start) {
         return;
@@ -302,7 +344,9 @@ extension _RoutedFiles on MobileFallback {
       final next = frame['next'];
       final total = _nrCount(m.att!.size);
       final start = state['next'] as int;
-      if (next is! int || next < 0 || next > min(total, start + _nrWindow)) {
+      final photo = path == DeliveryPath.simplex && m.att?.kind == 'image';
+      final span = photo ? _photoSpan(state['span']) : _nrWindow;
+      if (next is! int || next < 0 || next > min(total, start + span)) {
         return false;
       }
       if (next == total) {
@@ -313,15 +357,26 @@ extension _RoutedFiles on MobileFallback {
           route: path == DeliveryPath.simplex ? 'smp' : path.name,
           viaTor: m[_torMarker(id,m,path)] == true,
         );
+        _core._delivery.photoRetries.remove((mid, id))?.cancel();
         if (m.undelivered?.isEmpty == true) {
           if (_core._delivery.mediaBatch?.mid == mid) {
             _core._delivery.clearMedia();
           }
           await _core.db.del('transfers', 'send/$mid');
         }
-      } else if (next == start + _nrWindow ||
+      } else if (next == start + span ||
           (next == 0 && start > 0 && frame['reset'] == start)) {
+        _core._delivery.photoRetries.remove((mid, id))?.cancel();
+        final sent = state['sentAt'];
+        final elapsed = sent is int ? now() - sent : -1;
+        final availableSlots = (_client?.pendingLimit ?? 128) -
+          (_controls[id]?.length ?? 0) - (_submitting[id]?.length ?? 0);
+        final fast = photo && next > start && frame['photoAck'] == 1 &&
+            state['tries'] == 1 && elapsed >= 0 && elapsed < 12000;
         _saveFileState(id, m, {
+          if (photo) 'span': fast && availableSlots >= 40
+              ? min(availableSlots >= 80 ? 16 : 8, span * 2) : _nrWindow,
+          if (photo && elapsed >= 0 && elapsed <= 60000) 'sampleMs': elapsed,
           'sha': sha,
           'next': next,
           'due': 0,
@@ -346,8 +401,15 @@ extension _RoutedFiles on MobileFallback {
     }
     final total = _nrCount(size);
     if (index < 0 || index >= total || frame['chunks'] != total) return false;
-    final start = index - index % _nrWindow;
-    final end = min(total, start + _nrWindow);
+    final photo = path == DeliveryPath.simplex && frame['kind'] == 'image';
+    final span = photo ? _photoSpan(frame['photoSpan']) : _nrWindow;
+    final base = frame['photoBase'];
+    if (span > _nrWindow && (base is! int || base < _nrWindow ||
+        base % _nrWindow != 0 || index < base || index >= base + span)) {
+      return false;
+    }
+    final start = span == _nrWindow ? index - index % _nrWindow : base as int;
+    final end = min(total, start + span);
     // Distinct namespace from LAN transfers, bound to the authenticated sender.
     final aid = c.sha256
         .convert(utf8(jsonEncode(['nrFile1', id, chat, mid, sha])))
@@ -356,6 +418,8 @@ extension _RoutedFiles on MobileFallback {
     final descriptor =
         <String, Object?>{...frame, 'attId': aid, 't': 'att', 'chunks': total}
           ..remove('data')
+          ..remove('photoBase')
+          ..remove('photoSpan')
           ..remove('i');
     bool valid() =>
         allowed() &&
@@ -422,6 +486,7 @@ extension _RoutedFiles on MobileFallback {
     if (!valid()) return false;
     final sent = await _sendSealed(id, path, {
       't': 'nrStored1',
+      if (photo) 'photoAck': 1,
       'id': mid,
       'g': ?frame['g'],
       'sha256': sha,
