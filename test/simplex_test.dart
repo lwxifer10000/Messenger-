@@ -2099,6 +2099,23 @@ void main() {
     expect(mobile.confirmedRecently(b.id), false);
   });
 
+  test('212 a single SMP lane recovers a lost peer proof without adding messages', () async {
+    final x = Mailbox(), y = Mailbox();
+    final (a, b) = await cellular(x, y);
+    await a.core.setVerified(b.id, 'manual');
+    await b.core.setVerified(a.id, 'manual');
+    final count = a.state.msgs(b.id)!.length;
+    final baseline = y.submissions.length;
+    y.hold = true;
+    final check = a.core.mobile.diagnoseAndRepair(b.id);
+    await waitFor(() => y.submissions.length > baseline, 6000);
+    expect(a.core.mobile.confirmedRecently(b.id), false);
+    y.hold = false;
+    expect(await check, 'd209Confirmed');
+    expect(a.state.msgs(b.id), hasLength(count));
+    expect(y.submissions.length, baseline + 2);
+  }, timeout: const Timeout(Duration(seconds: 40)));
+
   test('209 stale reply cannot confirm another network or an offline peer', () async {
     final x = Mailbox(), y = Mailbox();
     final (a, b) = await cellular(x, y);

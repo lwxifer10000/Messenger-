@@ -3522,17 +3522,23 @@ class MobileFallback {
       if (paths.isEmpty) paths.add(_ready[id]!);
       bool needed() => live() && _checking209[id] == request &&
           _retryClock.elapsedMilliseconds < request.$2 && _verifiedForRepair(id);
-      for (final lane in paths) {
-        if (!needed()) break;
+      // A local subscription cannot prove that the encrypted probe or its
+      // reply arrived. Allow one retry on the same lane when no spare exists.
+      // Keep the nonce, contact, network epoch and original 24 s deadline.
+      for (var attempt = 0; attempt < 2 && needed(); attempt++) {
+        final lane = paths[attempt % paths.length];
+        final remaining = request.$2 - _retryClock.elapsedMilliseconds;
+        if (remaining <= 0) break;
         try {
           await _post(id, {'t': 'smpCheck209', 'nonce': nonce, 'at': now()},
-              lane: lane, needed: needed).timeout(const Duration(seconds: 5));
+              lane: lane, needed: needed)
+              .timeout(Duration(milliseconds: min(5000, remaining)));
         } catch (_) {
           if (!needed()) break;
-          continue;
+          // A timeout may still result in a late native acknowledgement.
         }
-        final until = paths.length == 1 || lane == paths.last
-            ? request.$2 : start + 5000;
+        final until = attempt == 1
+            ? request.$2 : start + (paths.length == 1 ? 10000 : 5000);
         while (needed() && _retryClock.elapsedMilliseconds < until) {
           await Future<void>.delayed(const Duration(milliseconds: 250));
         }
