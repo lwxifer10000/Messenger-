@@ -187,7 +187,6 @@ internal object UpdateEngine {
         try {
             ReleaseSource.validate(url)
             if (sha == null || !sha.matches(SHA256)) throw IllegalArgumentException("invalid_update")
-            requireNetwork(ctx)
             download(ctx, url, apk, sha, progress)
             verifyCerts(ctx, apk, url!!)
             progress?.on(1.0)
@@ -226,15 +225,6 @@ internal object UpdateEngine {
         throw Exception("download failed")
     }
 
-    private fun requireNetwork(ctx: Context) {
-        if (!ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("wifiOnly", false)) return
-        val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
-        if (cm?.getNetworkCapabilities(cm.activeNetwork)
-                ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) != true) {
-            throw Exception("wifi_required")
-        }
-    }
-
     private fun download(ctx: Context, url: String?, out: File, sha: String?, progress: Progress?) {
         val c = openApk(requireNotNull(url))
         try {
@@ -248,7 +238,6 @@ internal object UpdateEngine {
                     val buf = ByteArray(65536)
                     var n: Int
                     while (input.read(buf).also { n = it } > 0) {
-                        requireNetwork(ctx)
                         md.update(buf, 0, n)
                         os.write(buf, 0, n)
                         got += n
