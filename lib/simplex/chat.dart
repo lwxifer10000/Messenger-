@@ -69,6 +69,20 @@ class SimplexChat {
   }
 
   Future<Map> _ask(String cmd, Set<String> expected) async {
+    // Permit local account preparation and shutdown before Tor verification.
+    // Every other command (including SMP, call signaling and XFTP) needs
+    // both a verified proxy and a started session on preset infrastructure.
+    if (operatorTerms != null && (!running || !_verifiedProxy)) {
+      final local = const {'/_conditions', '/_operators', '/network', '/_stop'}.contains(cmd) ||
+          cmd.startsWith('/_servers ') || // Restore the SDK pool even during shutdown.
+          cmd.startsWith('/_create user ') ||
+          cmd.startsWith('/_accept_conditions ') ||
+          cmd.startsWith('/_network {') ||
+          cmd.startsWith('/_temp_folder ') ||
+          cmd.startsWith('/_files_folder ') ||
+          (cmd == '/_start main=on' && _verifiedProxy);
+      if (!local) throw StateError('Tor required');
+    }
     final raw = await _transport.command(cmd);
     if (_restricted(raw['error'])) throw const SxException('sxBlocked');
     final r = raw['result'];
@@ -175,11 +189,13 @@ class SimplexChat {
 
   Future<void> stop() async {
     if (!running) return;
+    _verifiedProxy = false;
     await _ask('/_stop', {'chatStopped'});
     running = false;
   }
 
   Future<void> network(String transport, {required bool online}) async {
+    if (operatorTerms != null && !online && (!running || !_verifiedProxy)) return;
     final info = jsonEncode({'networkType': transport, 'online': online});
     await _ask('/_network info $info', {'cmdOk'});
   }

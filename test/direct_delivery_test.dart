@@ -2,7 +2,7 @@ import 'dart:io';
 import 'package:ripplo/crypto/contact_card_codec.dart' show RipploError;
 import 'support/relay_fixture.dart';
 import 'simplex_test.dart' show Mailbox;
-import 'package:ripplo/routing/mqtt_relay.dart';
+import 'support/retired/mqtt_relay.dart';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -102,7 +102,7 @@ void main() {
       final mesh = _TestLink(key)..offline = true;
       final core = Core(
         mesh: mesh,
-        relayDial: dial,
+        relayAdapter: dial == null ? null : FixtureAdapter(dial),
         mobileFactory: smpCapable ? () async => Mailbox() : null,
         raw: MemoryRawStore(),
         timing: {...timing, 'ack': ack, 'radioGrace': 100, 'resend': resend},

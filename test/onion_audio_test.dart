@@ -7,7 +7,36 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/simplex/onion_audio.dart';
 import 'support/audio_proxy.dart';
 
+class _RestartingProxy extends AudioProxy {
+  int? stale;
+  @override
+  Future<int?> poll() async {
+    final current = await super.poll();
+    return polls == 2 ? stale : current;
+  }
+}
+
 void main() {
+  test('Onion refreshes the SOCKS port after a Tor restart', () async {
+    final proxy = _RestartingProxy();
+    await proxy.start();
+    addTearDown(proxy.close);
+    final old = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    proxy.stale = old.port;
+    var attempts = 0;
+    old.listen((s) { attempts++; s.destroy(); });
+    addTearDown(old.close);
+    final connected = Completer<void>();
+    final host = OnionAudio(proxy, () => true, connected.complete, (_) {}, () {});
+    final client = OnionAudio(proxy, () => true, () {}, (_) {}, () {});
+    addTearDown(host.close);
+    addTearDown(client.close);
+    await host.host(client.dial).timeout(const Duration(seconds: 6));
+    await connected.future.timeout(const Duration(seconds: 2));
+    expect(attempts, 1);
+    expect(proxy.polls, 3);
+  });
+
   test('Onion group channel isolates group packets and enforces consent', () async {
     final proxy = AudioProxy();
     await proxy.start();

@@ -4,7 +4,7 @@ extension _AutoRelays on _Base {
   bool get _directDelivery => mesh.isNative && !state.settings.maximum && !mobile.supported;
 
   bool get _relayNetwork =>
-      relayDial != null && !Platform.isAndroid && !Platform.isIOS &&
+      relayAdapter != null && legacyRouteAdapters &&
       !_delivery.closed &&
       !_suspendTraffic &&
       state.ready &&
@@ -103,8 +103,9 @@ extension _AutoRelays on _Base {
       }
     }
     if (epoch != _relayEpoch || !_relayNetwork || contacts.isEmpty) return;
-    for (final server in relayServers) {
-      final bus = RelayBus(server, relayDial!, contacts, (link) {
+    final adapter = relayAdapter!;
+    for (var index = 0; index < adapter.slots; index++) {
+      final bus = adapter.create(index, contacts, (link) {
         if (!link.connected) session.peerLost(link);
         if (session.closed || epoch != _relayEpoch) return;
         state.touch();

@@ -174,6 +174,7 @@ extension _ReserveVideo on SimplexCalls {
       }
       if (!pending()) return;
       s.trial = null;
+      s.metrics.directReturns++;
       _releaseReserve(s);
       s.link = link;
       s.feedback = meter;

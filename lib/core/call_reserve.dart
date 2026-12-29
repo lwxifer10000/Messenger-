@@ -108,6 +108,9 @@ extension _ReserveCalls on SimplexCalls {
     if (!_eligible(s) || !s.reserve || !_switchable(s)) return;
     s.connected = true;
     s.generation = _core.internet.generation;
+    s.metrics.setup.stop();
+    s.metrics.setupMs = s.metrics.setup.elapsedMilliseconds;
+    s.metrics.connections++;
     s.metrics.opened = true;
     s.metrics.clock.start();
     _routeLabel(s, label);
@@ -142,6 +145,8 @@ extension _ReserveCalls on SimplexCalls {
 
   void _voice(_RtcSession s) {
     if (!_eligible(s) || !s.reserve || !_switchable(s) || s.onion != null) return;
+    s.window.reset();
+    s.metrics.setup..reset()..start();
     final channel = s.onion = OnionAudio(audioControl ?? NativeAudioControl(),
         () => _eligible(s) && s.reserve,
         () => _openedReserve(s, 'Tor · Onion Audio'),

@@ -1649,6 +1649,10 @@ class _SettingsViewState extends State<SettingsView> {
             _tr('Copiază raportul apelului', 'Copy call report'),
             subtitle: RHint([
               '${report["mode"]} · ${report["path"]} · ${report["stage"]}',
+              if (report['onionOpened'] == true) ...[
+                '${_tr("Conectare Tor", "Tor setup")} ${report["torSetupMs"]} ms · ${_tr("Conexiuni", "Connections")} ${report["torConnections"]}',
+                '${_tr("Trecere automată pe Tor", "Automatic Tor fallback")} ${report["automaticFallback"] == true ? _tr("Da", "Yes") : _tr("Nu", "No")} · ${_tr("Reveniri P2P", "P2P returns")} ${report["p2pReturns"]}',
+              ],
               'Tor audio ↑${report["torAudioTx"]} ↓${report["torAudioRx"]} B',
               'Tor video ↑${report["torVideoTx"]} ↓${report["torVideoRx"]} B',
               'Tor ↑${report["torTxKbps"]} ↓${report["torRxKbps"]} kb/s',

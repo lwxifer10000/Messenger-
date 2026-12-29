@@ -1,5 +1,5 @@
 import '../routing/direct_peer.dart';
-import '../routing/mqtt_relay.dart';
+import '../routing/delivery_adapter.dart';
 import 'live_position.dart' show LiveClock;
 import 'xftp_receipt.dart';
 import '../routing/private_routes.dart';
@@ -270,7 +270,7 @@ class DiscoverRound {
 }
 
 abstract class _Base {
-  final RelayDial? relayDial;
+  final DeliveryAdapter? relayAdapter;
   final _buses = <RelayBus>[];
   final _relayMembers = <String, (Contact, String)>{};
   Timer? _relayTimer;
@@ -415,7 +415,7 @@ abstract class _Base {
 
   _Base({
     required this.mesh,
-    this.relayDial,
+    this.relayAdapter,
     this.dbName = 'ripplo',
     RipploState? state,
     Notifier? notifier,
@@ -2288,7 +2288,7 @@ abstract class _Base {
     );
     unsubs.add(mesh.on('loraReach', (e) => onLoraReach('${e['dest']}')));
     unsubs.add(mesh.on('opened', (rec) => enqueue(() => handleOpened(rec))));
-    if (Platform.isAndroid || relayDial != null) {
+    if (relayAdapter != null) {
       state.removeListener(_scheduleRelays);
       state.addListener(_scheduleRelays);
       _scheduleRelays();
@@ -2309,7 +2309,7 @@ abstract class _Base {
     fire(flushUnsends());
     logTimer?.cancel();
     logTimer = Timer.periodic(const Duration(seconds: 60), (_) {
-      if (Platform.isAndroid || relayDial != null) {
+      if (relayAdapter != null) {
         if (_relayMembers.length !=
             (_buses.firstOrNull?.contacts.length ?? 0)) {
           _stopRelays();
@@ -3709,7 +3709,7 @@ class Core extends _Base with _Msgs, _Contacts {
   }) => _moderate(group, action, target, value: value, message: message);
   Core({
     required super.mesh,
-    super.relayDial,
+    super.relayAdapter,
     super.dbName,
     super.state,
     super.notifier,

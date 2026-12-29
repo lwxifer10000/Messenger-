@@ -207,7 +207,7 @@ class SimplexCalls {
       try {
         final row = await _core.db.get('kv', k);
         if (row is! Map || row['v'] != 1 || row['mode'] == 'off') continue;
-        _options[peer] = RtcOptions.fromStored(row);
+        if (_core.legacyRouteAdapters) _options[peer] = RtcOptions.fromStored(row);
       } catch (_) {
         // Never downgrade an unreadable relay-only setting to direct.
       }
@@ -282,15 +282,9 @@ class SimplexCalls {
       if (!value.direct) {
         throw const FormatException('TURN');
       }
-      if (!supported ||
-          !_core.mobile._known(peer) ||
-          _core.state.insecureStorage ||
-          owns(peer)) {
-        throw StateError('unavailable');
-      }
-      await _core.db.put('kv', '$_root/$peer', value.toStored());
-      _core.documents.cancelInternet(peer);
-      _options[peer] = value;
+      // Direct consent is represented by removing the opt-out. Never
+      // serialize a direct route through the retired TURN record format.
+      return enableDirect(peer);
     }
     _core.state.touch();
   }
@@ -1082,6 +1076,8 @@ class _TorMetrics {
   int txAudio = 0, rxAudio = 0, txVideo = 0, rxVideo = 0;
   bool opened = false;
   int peakRtt = 0;
+  final setup = Stopwatch();
+  int connections = 0, directReturns = 0, setupMs = 0;
 
   Map<String, Object> snapshot({
     required bool forced, required bool connected, required bool reserve,
@@ -1094,6 +1090,11 @@ class _TorMetrics {
       'mode': forced ? 'Tor only' : 'auto',
       'path': path,
       'onionOpened': opened,
+      'torConnections': connections,
+      'automaticFallback': !forced && opened,
+      'p2pReturns': directReturns,
+      'torSetupMs': setupMs,
+      'torActiveMs': ms,
       'torAudioTx': txAudio, 'torAudioRx': rxAudio,
       'torVideoTx': txVideo, 'torVideoRx': rxVideo,
       'torTxKbps': ms == 0 ? 0 : (txAudio + txVideo) * 8 ~/ ms,

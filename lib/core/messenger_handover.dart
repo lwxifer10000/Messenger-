@@ -92,7 +92,7 @@ extension _Handover on _Base {
 
   void _routesChanged() {
     _stopRelays();
-    if (Platform.isAndroid || relayDial != null) _scheduleRelays();
+    if (relayAdapter != null) _scheduleRelays();
     if (internet.radioOnly) {
       _stopPeers();
     } else if (_peers.isNotEmpty) {

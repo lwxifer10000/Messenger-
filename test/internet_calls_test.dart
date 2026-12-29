@@ -1,7 +1,7 @@
 import 'package:ripplo/crypto/contact_card_codec.dart' show RipploError;
 import 'support/audio_proxy.dart';
 import 'support/relay_fixture.dart';
-import 'package:ripplo/routing/mqtt_relay.dart';
+import 'support/retired/mqtt_relay.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:convert' as convert;
@@ -258,7 +258,7 @@ void main() {
       raw: raw ?? MemoryRawStore(),
       notifier: (_) {},
       timing: {...timing, 'callHold': 300, 'callRing': 8000},
-      relayDial: callDial,
+      relayAdapter: callDial == null ? null : FixtureAdapter(callDial),
       legacyRouteAdapters: callDial == null,
       mobileFactory: client == null ? null : () async => client,
       rtcFactory: rtc,
@@ -637,6 +637,13 @@ void main() {
         expect(note['deliveredViaTor'], true);
         final id = a.state.call?.id;
         network(b, 'wifi', 3);
+        for (final u in [a, b]) {
+          final report = u.core.rtc.torReport!;
+          expect(report['automaticFallback'], mode != 'forced');
+          expect(report['torConnections'], 1);
+          expect(report['torSetupMs'], greaterThanOrEqualTo(0));
+          expect(report['p2pReturns'], 0);
+        }
         if (mode == 'forced') {
           expect(a.core.rtc.testArmed, isFalse);
           await waitFor(() => b.core.internet.path == InternetPath.wifi);
@@ -663,6 +670,11 @@ void main() {
         expect(approved, [b.id, a.id]);
         voiceA.say(9);
         await waitFor(() => voiceB.played.contains(9));
+        for (final u in [a, b]) {
+          expect(u.core.rtc.torReport!['p2pReturns'], 1);
+          expect(u.core.rtc.torReport!['automaticFallback'], true);
+          expect(u.core.rtc.torReport!['path'], 'P2P');
+        }
         await waitFor(() => proxy.removed == 2);
         a.core.hangUp();
         return;
@@ -1474,7 +1486,9 @@ void main() {
         expect(stored, {'v': 1, 'mode': 'off'});
         expect(a.core.callAccess(b.id)?.simplex, SimplexCallStatus.disabled);
         expect(a.core.callAccess(b.id)?.ready, false);
-        await a.core.rtc.enableDirect(b.id);
+        await a.core.rtc.configure(b.id, const RtcOptions.direct());
+        expect(a.core.rtc.options(b.id)?.direct, true);
+        expect(await a.core.db.get('kv', 'rtcCalls/${a.id}/${b.id}'), isNull);
         a.mesh.emit('networkRoute', {
           'kind': 'mobile',
           'generation': 3,

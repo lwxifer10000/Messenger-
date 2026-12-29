@@ -11,6 +11,15 @@ class VideoWindow {
   }
 
   final int Function() _now;
+  String? _stalled;
+  void reset() {
+    _inFlight.clear();
+    _stalled = null;
+    _tier = 1;
+    _good = _pause = _rtt = 0;
+    _last = -10000;
+  }
+
   final _inFlight = <String, int>{};
   static const sizes = [144, 240, 360, 480, 720];
   int _tier = 1, _good = 0, _pause = 0, _last = -10000, _rtt = 0;
@@ -30,10 +39,15 @@ class VideoWindow {
     if (frame.length == 31) return true;
     if (now < _pause) return false;
     if (_inFlight.isNotEmpty && now - _inFlight.values.first > 1600) {
-      congested();
+      final oldest = _inFlight.keys.first;
+      if (_stalled != oldest) {
+        _stalled = oldest;
+        congested();
+      }
       // One low-rate probe after feedback loss, never a backlog of frames.
       if (now - _inFlight.values.first < 4500) return false;
       _inFlight.clear();
+      _stalled = null;
     }
     if (_inFlight.length >= 3) return false;
     _inFlight[_tag(frame)] = now;
@@ -47,11 +61,14 @@ class VideoWindow {
 
   void receipt(Uint8List data) {
     if (data.length != 17 || data.first != 5) return;
-    final start = _inFlight.remove(_tag(data));
+    final tag = _tag(data);
+    final start = _inFlight.remove(tag);
     if (start == null) return;
     _last = _now();
     _rtt = (_last - start).clamp(1, 60000);
-    if (_rtt > 650) {
+    if (_stalled == tag) {
+      _stalled = null;
+    } else if (_rtt > 650) {
       congested();
     } else if (_rtt < 300 && ++_good >= 12) {
       _good = 0;

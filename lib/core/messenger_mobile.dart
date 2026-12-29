@@ -306,6 +306,7 @@ class MobileFallback {
   int _nextScan = 0;
   bool _scanning = false;
   Future<void> _syncBriar() async {
+    if (!_core.legacyRouteAdapters) return;
     for (final entry in _briarWindows.entries.toList()) {
       final window = entry.value;
       final id = entry.key;
@@ -2625,11 +2626,11 @@ class MobileFallback {
       return;
     }
     _reviewHedges();
-    _readPrivate();
+    if (_core.legacyRouteAdapters) _readPrivate();
     // Background sweeps may be 8 s apart. At 16 s the previous Tor
     // observation expires. Recheck before tick() interprets the stale
     // snapshot as a lost connection and closes a healthy Bramble stream.
-    fire(_warmBriar());
+    if (_core.legacyRouteAdapters) fire(_warmBriar());
     var pendingBriar =
         _tor &&
         !offline &&

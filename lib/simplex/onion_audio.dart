@@ -149,16 +149,18 @@ class OnionAudio {
       final token = base64Decode(key);
       if (token.length != 32) return;
       _started = true;
-      final port = await _bootstrap();
-      if (port == null) return;
       for (var i = 0; i < 12 && _live && _wire == null; i++) {
+        // Tor can restart on a different SOCKS port during a handover.
+        final port = await _bootstrap();
+        if (port == null || !_live) return;
         try {
           final socket = await Socket.connect(InternetAddress.loopbackIPv4, port,
               timeout: const Duration(seconds: 2));
           await _attach(socket, token, id);
         } catch (_) {}
-        if (_wire == null && _live) {
-          await Future<void>.delayed(const Duration(seconds: 2));
+        if (_wire == null && _live && i < 11) {
+          final delay = i == 0 ? 500 : i == 1 ? 1000 : 2000;
+          await Future<void>.delayed(Duration(milliseconds: delay));
         }
       }
     } catch (_) { close(); }

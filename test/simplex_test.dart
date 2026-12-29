@@ -703,6 +703,19 @@ void main() {
     await expectLater(engine.configureProxy(null), throwsStateError);
     await expectLater(engine.start(), throwsStateError);
     expect(native.calls.any((cmd) => cmd.startsWith('/_start')), false);
+    final before = native.calls.length;
+    for (final started in [false, true]) {
+      engine.running = started;
+      await expectLater(engine.send(7, 'private'), throwsStateError);
+      await expectLater(engine.invite(), throwsStateError);
+      await expectLater(engine.reconnect(), throwsStateError);
+      await expectLater(engine.network('wifi', online: true), throwsStateError);
+    }
+    engine.filesReady = true;
+    await expectLater(engine.receiveFile(
+      const SxFile(1, 2, 128, 'private', 'rcvInvitation', 'X1.', false, null),
+    ), throwsStateError);
+    expect(native.calls.length, before);
   });
   late _Local local;
   late SimplexChat client;

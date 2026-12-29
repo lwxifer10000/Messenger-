@@ -297,7 +297,7 @@ extension _SavedDelivery on _Base {
       return (path, node, selected);
     }
 
-    while (valid() && used.length < 5 + relayServers.length) {
+    while (valid() && used.length < 5 + _buses.length) {
       final route = nextRoute();
       if (route == null) return txFail;
       final (path, node, selected) = route;

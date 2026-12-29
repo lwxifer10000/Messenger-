@@ -4,6 +4,34 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/simplex/video_window.dart';
 
 void main() {
+  test('one late frame reduces quality once and old ACKs expire on handover', () {
+    var time = 0;
+    final w = VideoWindow(clock: () => time);
+    Uint8List frame(int i) => Uint8List(500)..last = i;
+    Uint8List ack(int i) => Uint8List(17)..first = 5..last = i;
+    for (var i = 0; i < 24; i++) {
+      expect(w.admit(frame(i)), isTrue);
+      time += 80;
+      w.receipt(ack(i));
+    }
+    expect(w.height, 480);
+    expect(w.admit(frame(30)), isTrue);
+    time += 1700;
+    for (var i = 0; i < 12; i++) {
+      expect(w.admit(frame(31)), isFalse);
+      time += 20;
+    }
+    w.receipt(ack(30));
+    expect(w.height, 360);
+    expect(w.admit(frame(32)), isTrue);
+    w.reset();
+    time += 1200;
+    w.receipt(ack(32));
+    expect(w.height, 240);
+    expect(w.rtt, 0);
+    expect(w.admit(frame(33)), isTrue);
+  });
+
   test('bounded video queue and ACK-based quality, audio always wins', () {
     int time = 0;
     final w = VideoWindow(clock: () => time);

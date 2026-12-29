@@ -5,9 +5,9 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
-import '../crypto/database_vault.dart';
-import '../util/byte_encoding.dart';
-import 'direct_peer.dart';
+import 'package:ripplo/crypto/database_vault.dart';
+import 'package:ripplo/util/byte_encoding.dart';
+import 'package:ripplo/routing/delivery_adapter.dart';
 
 typedef RelayDial = Future<WebSocket> Function(String url);
 
@@ -70,24 +70,27 @@ Stream<(int, Uint8List)> mqttPackets(Stream<dynamic> stream) async* {
   }
 }
 
-class RelayContact {
-  RelayContact(this.id, this.key, this.first, this.allowed, this.receive);
-  final String id;
-  final Uint8List key;
-  final bool first;
-  final bool Function() allowed;
-  final Future<void> Function(SealedLink, Uint8List) receive;
+class FixtureAdapter implements DeliveryAdapter {
+  FixtureAdapter(this.dial);
+  final RelayDial dial;
+  @override
+  int get slots => relayServers.length;
+  @override
+  RelayBus create(int index, List<RelayContact> contacts, void Function(RelayPeer) changed) =>
+      _FixtureBus(relayServers[index], dial, contacts, changed);
 }
 
 // One multiplexed socket per provider. No names, address book IDs, phone
 // numbers, invitations or raw Signal identities appear in broker topics.
-class RelayBus {
-  RelayBus(this.url, this.dial, this.contacts, this.changed);
+class _FixtureBus implements RelayBus {
+  _FixtureBus(this.url, this.dial, this.contacts, this.changed);
   final String url;
   final RelayDial dial;
+  @override
   final List<RelayContact> contacts;
-  final void Function(RelayPeer) changed;
-  final peers = <String, RelayPeer>{};
+  final void Function(_FixturePeer) changed;
+  @override
+  final Map<String, _FixturePeer> peers = <String, _FixturePeer>{};
   WebSocket? _socket;
   Timer? _retry;
   Timer? _watch;
@@ -95,6 +98,7 @@ class RelayBus {
   bool _closed = false;
   bool get active => !_closed && contacts.any((p) => p.allowed());
 
+  @override
   void close() {
     _closed = true;
     _retry?.cancel();
@@ -113,6 +117,7 @@ class RelayBus {
     }
   }
 
+  @override
   void start() => unawaited(_run());
   Future<void> _run() async {
     if (!active) return;
@@ -145,8 +150,8 @@ class RelayBus {
           ..._string('m${hex(random(10))}'),
         ]),
       );
-      final topics = <String, RelayPeer>{};
-      final pending = <int, RelayPeer>{};
+      final topics = <String, _FixturePeer>{};
+      final pending = <int, _FixturePeer>{};
       var accepted = false;
       var ping = false;
       var ticks = 0;
@@ -177,7 +182,7 @@ class RelayBus {
           var id = 0;
           for (final c in contacts) {
             if (!c.allowed()) continue;
-            final peer = RelayPeer._(this, c);
+            final peer = _FixturePeer._(this, c);
             topics[peer._inbox] = peer;
             peers[c.id] = peer;
             pending[++id] = peer;
@@ -223,17 +228,19 @@ class RelayBus {
   }
 }
 
-class RelayPeer implements SealedLink {
-  RelayPeer._(this.bus, this.contact);
+class _FixturePeer implements RelayPeer {
+  _FixturePeer._(this.bus, this.contact);
   // Local source of an authenticated receipt. Never read a provider label
   // from a message or infer it from the most recent outbound attempt.
+  @override
   String? get provider => switch (bus.url) {
     'fixture-emqx.invalid' => 'EMQX',
     'fixture-hivemq.invalid' => 'HiveMQ',
     _ => null,
   };
 
-  final RelayBus bus;
+  final _FixtureBus bus;
+  @override
   final RelayContact contact;
   Uint8List _derive(String label, bool outgoing) => Uint8List.fromList(
     Hmac(sha256, contact.key)
@@ -255,10 +262,12 @@ class RelayPeer implements SealedLink {
   bool _live = false;
   Timer? _proofDeadline;
   final _failureAge = Stopwatch();
+  @override
   bool get degraded =>
       _failureAge.isRunning &&
       _failureAge.elapsed < const Duration(seconds: 60);
 
+  @override
   void deliveryResult(bool stored) {
     _failureAge.stop();
     _failureAge.reset();
