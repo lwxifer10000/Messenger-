@@ -2763,7 +2763,7 @@ abstract class _Base {
         ? SimplexCallStatus.ready
         : mobile.offline
         ? SimplexCallStatus.validating
-        : mobile.failed
+        : mobile.contactFailed(id)
         ? SimplexCallStatus.failed
         : SimplexCallStatus.connecting;
     final local = !state.settings.maximum && simplex != SimplexCallStatus.ready &&

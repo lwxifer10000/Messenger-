@@ -232,6 +232,15 @@ class _PartiallyRestored extends Mailbox {
   }
 }
 
+class _OneFailingInbox extends _PartiallyRestored {
+  bool fail = true;
+  @override
+  Future<({int cursor, List<String> frames})> packets(int id, int after) async {
+    if (fail && id == 77) throw const SxException('sxRequestFailed');
+    return super.packets(id, after);
+  }
+}
+
 class DualMailbox extends Mailbox {
   final spare = <String>[];
   @override
@@ -870,6 +879,27 @@ void main() {
     expect(a.core.mobile.contactStatus(b.id), 'rtcInvite');
     expect(a.core.mobile.available(b.id), false);
     expect(a.state.neighbors, isEmpty);
+  });
+
+  test('205 a failed inbox does not mark a second contact unavailable', () async {
+    final x = _OneFailingInbox()..linked = true;
+    final a = await phone('Ada', x, legacy: false);
+    final b = await phone('Ana', Mailbox(), legacy: false);
+    final c = await phone('Dan', Mailbox(), legacy: false);
+    for (final (peer, slot) in [(b, 77), (c, 1)]) {
+      await a.core.addContactFromLink(peer.link);
+      await unlock(a, peer);
+      await a.core.db.put('kv', 'smpFallback/${a.id}/${peer.id}', {'conn': slot});
+      peer.mesh.offline = true;
+    }
+    a.mesh.offline = true;
+    await a.core.mobile.enable(localPolicy);
+    await waitFor(() => a.core.mobile.failed && a.core.mobile.contactReady(c.id));
+    expect(a.core.mobile.contactStatus(b.id), 'net_retry');
+    expect(a.core.mobile.contactStatus(c.id), 'mobileReady');
+    x.fail = false;
+    await waitFor(() => a.core.mobile.contactReady(b.id), 8000);
+    expect(a.core.mobile.contactStatus(b.id), 'mobileReady');
   });
 
   test('205 Maximum Privacy recovers an expired confirmation after a handover', () async {

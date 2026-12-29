@@ -2691,18 +2691,20 @@ class MobileFallback {
       // Reconcile before processing a pending invitation. A handover clears
       // missing-route evidence. Waiting for the next sweep can consume the
       // only authenticated reply while the dead primary still looks valid.
-      for (final id in {..._slots.keys, ..._spares.keys}) {
-        if (!_known(id)) continue;
-        final live = _connections(id).any(links.containsKey);
-        if (live) {
-          _missingRoute.remove(id);
-        } else {
-          _missingRoute.add(id);
-          _lanes.remove(id);
-          if (_ready.remove(id) != null) _core.state.touch();
+      if (_invites.isNotEmpty) {
+        for (final id in {..._slots.keys, ..._spares.keys}) {
+          if (!_known(id)) continue;
+          if (_connections(id).any(links.containsKey)) {
+            _missingRoute.remove(id);
+          } else {
+            _missingRoute.add(id);
+            _lanes.remove(id);
+            _liveSlots.remove(id);
+            if (_ready.remove(id) != null) _core.state.touch();
+          }
         }
+        await _processInvites(engine, links, current);
       }
-      await _processInvites(engine, links, current);
       if (!current()) return;
       final reviews = <({String id, int contact, bool fresh})>[];
       // A restored phone may retain a working reserve without the main row.
@@ -2726,6 +2728,7 @@ class MobileFallback {
         }
         _missingRoute.remove(id);
         _probeDelay.remove(id);
+        final previouslyFailed = contactFailed(id);
         _liveSlots[id] = {for (final p in open) p.connection};
         final recovered = _spares[id]?[_repairLane];
         if (recovered != null && links.containsKey(recovered)) {
@@ -2971,6 +2974,7 @@ class MobileFallback {
             diagLog('simplex inbox read failed ${error.runtimeType}');
           }
         }
+        if (previouslyFailed != contactFailed(id)) _core.state.touch();
         reviews.add((id: id, contact: open.first.id, fresh: fresh));
       }
       // Drain every inbox before querying uploads. Rotate both dimensions
