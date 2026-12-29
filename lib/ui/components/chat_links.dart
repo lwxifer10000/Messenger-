@@ -197,7 +197,8 @@ class _LinkedMessageState extends State<LinkedMessage> {
           TextSpan(children: parts),
           style: rs(context, RipploText.chatBody, widget.fg),
         ),
-        for (final link in unique.values.take(3))
+        for (final link in unique.values.where((link) =>
+            !link.video || api.state.settings['disableVideoPreviews'] != true).take(3))
           _LinkCard(
             link,
             widget.autoVideo && link.supportsVideoPreview,
@@ -291,6 +292,7 @@ class _LinkCardState extends State<_LinkCard> {
     bool permitted() =>
         mounted &&
         widget.link.uri == target.uri &&
+        (!target.video || api.state.settings['disableVideoPreviews'] != true) &&
         playbackEpoch.value == epoch &&
         (!api.state.settings.maximum || maximum) &&
         (!api.state.settings.askVideo || asked) &&
