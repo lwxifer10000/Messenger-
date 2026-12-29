@@ -1097,7 +1097,7 @@ class _SettingsViewState extends State<SettingsView> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(
-                          '${t(key)} · ${BackdropArt.values.where((art) => art.intensity == index).length}',
+                          t(key),
                           textAlign: TextAlign.center,
                           style: rs(
                             ctx,
