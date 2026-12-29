@@ -199,6 +199,7 @@ class _SettingsViewState extends State<SettingsView> {
   bool _shield = false;
   bool _shieldBusy = false;
   bool _changingProfile = false;
+  bool _monitorExpanded = false;
 
   Future<void> _screen([bool? value]) async {
     final platform = _mesh;
@@ -1694,12 +1695,86 @@ class _SettingsViewState extends State<SettingsView> {
 
   List<Widget> _monitor(RipploState s) {
     final live = s.ready && identical(s, api.state) && api.core.mobile.supported;
+    final coreReady = s.ready && identical(s, api.state);
+    final relay = live ? api.core.mobile : null;
+    final incomplete = coreReady && api.core.profileIncomplete;
+    final radioOnly = coreReady && api.core.internet.radioOnly;
+    final tor = relay != null && relay.torReady && !relay.offline && !radioOnly;
+    final enabled = relay != null && relay.enabled && !radioOnly;
+    final blocked = s.devCrypto || s.insecureStorage ||
+        s.integrity.status == 'mismatch' || incomplete;
+    final checkRoutes = enabled && tor && !incomplete && api.core.dbOrNull != null;
+    var total = 0, ready = 0, calls = 0, missing = 0;
+    if (relay != null && checkRoutes) {
+      for (final id in s.contacts.keys) {
+        if (!relay.selected(id)) continue;
+        final route = relay.monitorRoute(id);
+        if (route == 'monitorOff' || route == 'trust212') continue;
+        total++;
+        if (route == 'pair212') missing++;
+        if (route != 'connected' || !relay.contactReady(id)) continue;
+        ready++;
+        if (api.core.rtc.directReady(id)) calls++;
+      }
+    }
+    final queued = s.outbox.values.where((m) => m.waiting).length;
+    final retry = relay != null && enabled && !relay.offline &&
+        !relay.reconnecting && !blocked && !relay.unsupportedBridge &&
+        (relay.failed || relay.suspended > 0);
+    final transport = !live ? t('diagUnavailable')
+        : radioOnly ? t('netRadioOnly')
+        : relay?.unsupportedBridge == true ? t('smpBridge208')
+        : !enabled ? t('net_off')
+        : relay?.offline == true ? t('net_offline')
+        : relay?.failed == true ? t('net_retry')
+        : relay?.reconnecting == true ? t('net_switching')
+        : !tor ? t('torPending')
+        : !checkRoutes ? t('routeWaiting')
+        : total == 0 ? _tr('Niciun contact eligibil', 'No eligible contacts')
+        : missing > 0 ? _tr('Fără asociere SimpleX: $missing', 'Missing SimpleX pairing: $missing')
+        : ready == 0 ? _tr('Nicio rută confirmată', 'No confirmed route')
+        : ready < total || (relay?.suspended ?? 0) > 0
+            ? _tr('Unele rute sunt în așteptare', 'Some routes are pending')
+            : null;
+    final issue = s.devCrypto ? t('devCryptoWarn')
+        : s.integrity.status == 'mismatch' ? t('integrityBad')
+        : s.insecureStorage ? t('dbInsecure')
+        : incomplete ? _tr('Selectează din nou profilul', 'Select your profile again')
+        : transport ?? (s.integrity.status != 'ok'
+            ? _tr('Integritatea aplicației nu e confirmată', 'App integrity unconfirmed')
+            : queued > 0 ? _tr('Mesaje în așteptare: $queued', 'Pending messages: $queued')
+            : null);
+    final colors = context.rc;
+    final tint = blocked ? colors.danger : issue != null ? colors.warn : colors.ok;
+    final counts = _tr('$ready din $total contacte cu rută confirmată',
+        '$ready of $total contacts with a confirmed route');
+    final activeCall = coreReady && api.core.rtc.connected && s.call?.status == 'active';
+    final callText = activeCall ? _tr('Apel conectat', 'Call connected')
+        : !live || !api.core.rtc.supported ? t('diagUnavailable')
+        : !checkRoutes || ready == 0 ? _tr('Fără rută confirmată', 'No confirmed route')
+        : _tr('Contacte eligibile: $calls din $total', 'Eligible contacts: $calls of $total');
     return [
+      RCard(children: [
+        RRow(children: [
+          RIconFrame(blocked ? LucideIcons.shieldAlert :
+              issue != null ? LucideIcons.shieldQuestion : LucideIcons.shieldCheck, color: tint),
+          _twoLine(context, blocked ? _tr('Problemă de securitate', 'Security issue')
+              : issue != null ? _tr('De verificat', 'Review needed')
+              : _tr('Verificări locale în regulă', 'Local checks passed'),
+              issue ?? counts, color: tint),
+        ]),
+        if (retry)
+          RBtn(text: _tr('Reconectează SimpleX', 'Reconnect SimpleX'),
+              onTap: () => api.core.mobile.reconnect())
+        else if (!blocked && missing > 0)
+          _hintRow(_tr('Deschide conversația și apasă pe scut pentru a repara asocierea.',
+              'Open the chat and tap the shield to repair pairing.')),
+      ]),
       if (live) ...[
         SectionHead(_tr('Profil de securitate', 'Security profile')),
-        RCard(
-          children: [
-            for (final m in SecurityProfile.values)
+        for (final m in SecurityProfile.values)
+          RCard(
+            children: [
               REntry(
                 switch (m) {
                   SecurityProfile.performance => LucideIcons.pulse,
@@ -1707,7 +1782,8 @@ class _SettingsViewState extends State<SettingsView> {
                   SecurityProfile.maximum => LucideIcons.torLayers,
                 },
                 _mode(m),
-                subtitle: RHint(switch (m) {
+                color: m == s.settings.profile && !incomplete ? colors.ok : null,
+                subtitle: m != s.settings.profile ? null : RHint(switch (m) {
                   SecurityProfile.performance => _tr('Prioritate pentru rapiditate', 'Prioritize responsiveness'),
                   SecurityProfile.balanced => _tr('Rețele locale și SimpleX prin Tor', 'Local networks and SimpleX over Tor'),
                   SecurityProfile.maximum => _tr('SimpleX prin Tor. Apeluri directe numai cu acordul tău.', 'SimpleX over Tor. Direct calls require your consent.'),
@@ -1717,10 +1793,8 @@ class _SettingsViewState extends State<SettingsView> {
                     : null,
                 onTap: _changingProfile ? null : () => _chooseProfile(m),
               ),
-          ],
-        ),
-        if (api.core.profileIncomplete)
-          RCard(children: [_hintRow(_tr('Profil incomplet. Selectează din nou profilul.', 'Incomplete profile. Select a profile again.'))]),
+            ],
+          ),
       ],
       if (s.ready && identical(s, api.state)) ...[
         if (!live && s.settings.maximum)
@@ -1737,51 +1811,95 @@ class _SettingsViewState extends State<SettingsView> {
       SectionHead(t('setDetails')),
       _security(s),
       RCard(children: [
-        if (live)
-          REntry(LucideIcons.torLayers, 'Tor · SimpleX · ${t('mobileTerms')}',
-            onTap: () => enableSimplexRelay(context, review: api.core.mobile.enabled),
-            subtitle: RHint(t(api.core.mobile.torReady ? 'torReady' : 'torPending'))),
-        if (live && api.core.mobile.unsupportedBridge) ...[
-          _hintRow(t('smpBridge208')),
-          RBtn(text: t('smpTorStandard'), onTap: () async {
-            try {
-              await api.core.changeSecurityProfile(s.settings.profile);
-              api.core.mobile.reconnect();
-            } catch (_) {
-              if (mounted) toast(t('netFailed'));
-            }
-          }),
-        ],
-        _settingsLink(LucideIcons.pulse, 'diagnose', _diagnostics),
+        RRow(children: [
+          RIconFrame(LucideIcons.torLayers, color: tor ? colors.ok : colors.text2),
+          _twoLine(context, 'Tor', tor ? t('torReady') :
+              !enabled || relay?.offline == true ? transport ?? t('net_off') : t('torPending')),
+        ]),
+        RRow(children: [
+          RIconFrame(LucideIcons.radioTower, color: transport == null ? colors.ok : colors.warn),
+          _twoLine(context, 'SimpleX SMP', transport ?? t('connected')),
+        ]),
+        RRow(children: [
+          RIconFrame(LucideIcons.messageCircle),
+          _twoLine(context, _tr('Mesaje online', 'Internet messages'),
+              !checkRoutes || total == 0 ? transport ?? t('routeWaiting') : counts,
+              detail: queued > 0 ? _tr('În așteptare: $queued', 'Pending: $queued') : null),
+        ]),
+        RRow(children: [
+          RIconFrame(LucideIcons.phone),
+          _twoLine(context, _tr('Apeluri online', 'Internet calls'), callText),
+        ]),
       ]),
-      if (live && _android && _mesh is bridge.MeshBridge && !s.insecureStorage && !s.devCrypto)
-        DeviceCheck(
-          device: ({required bool media}) async {
-            if (!mounted || !s.ready || s.lockedCall || s.call != null || api.core.groupCalls.busy) {
-              return {};
-            }
-            return (_mesh as bridge.MeshBridge).deviceCheck(media: media);
-          },
-          network: () async {
-            final relay = api.core.mobile;
-            final result = await relay.checkTransport();
-            return [
-              switch (result) {
-                'checked' => _tr('Verificare locală încheiată', 'Local checks complete'),
-                'busy' => _tr('Verificare în curs sau recentă', 'Running or recently checked'),
-                'changed' => t('d209Changed'),
-                'pending' => t('routeWaiting'),
-                'skipped' => _tr('Test indisponibil momentan', 'Test currently unavailable'),
-                _ => t('diagUnavailable'),
-              },
-              t(relay.offline ? 'rtcOffline' : relay.torReady ? 'torReady' : 'torPending'),
-              if (relay.frequentWakes) t('wake213'),
-              t('diagQueues', {'active': relay.subscribed, 'pending': relay.suspended, 'missing': relay.unpaired}),
-              "${t('diagQueue')} · ${s.outbox.length}",
-            ].join('\n');
-          },
+      RCard(children: [
+        RRow(
+          onTap: () => setState(() => _monitorExpanded = !_monitorExpanded),
+          children: [
+            RIconFrame(LucideIcons.pulse),
+            _oneLine(context, _tr('Diagnostic avansat', 'Advanced diagnostics')),
+            RotatedBox(
+              quarterTurns: _monitorExpanded ? 3 : 1,
+              child: Lucide(LucideIcons.chevronRight, size: 18, color: colors.text2),
+            ),
+          ],
         ),
-      if (live && api.core.rtc.supported) ..._torDiagnostic(s),
+      ]),
+      if (_monitorExpanded) ...[
+        if (live)
+          _hintRow(t('diagQueues', {
+            'active': api.core.mobile.subscribed,
+            'pending': api.core.mobile.suspended,
+            'missing': api.core.mobile.unpaired,
+          })),
+        _hintRow(_tr('Rutele și eligibilitatea pentru apeluri sunt verificate local. Livrarea și conectarea necesită confirmare.',
+            'Routes and call eligibility are checked locally. Delivery and connection require confirmation.')),
+        RCard(children: [
+          if (live)
+            REntry(LucideIcons.torLayers, 'SimpleX · ${t('mobileTerms')}',
+              onTap: () => enableSimplexRelay(context, review: api.core.mobile.enabled),
+              opens: true),
+          if (live && api.core.mobile.unsupportedBridge) ...[
+            _hintRow(t('smpBridge208')),
+            RBtn(text: t('smpTorStandard'), onTap: () async {
+              try {
+                await api.core.changeSecurityProfile(s.settings.profile);
+                api.core.mobile.reconnect();
+              } catch (_) {
+                if (mounted) toast(t('netFailed'));
+              }
+            }),
+          ],
+          _settingsLink(LucideIcons.pulse, 'diagnose', _diagnostics),
+        ]),
+        if (live && _android && _mesh is bridge.MeshBridge && !s.insecureStorage && !s.devCrypto)
+          DeviceCheck(
+            device: ({required bool media}) async {
+              if (!mounted || !s.ready || s.lockedCall || s.call != null || api.core.groupCalls.busy) {
+                return {};
+              }
+              return (_mesh as bridge.MeshBridge).deviceCheck(media: media);
+            },
+            network: () async {
+              final relay = api.core.mobile;
+              final result = await relay.checkTransport();
+              return [
+                switch (result) {
+                  'checked' => _tr('Verificare locală încheiată', 'Local checks complete'),
+                  'busy' => _tr('Verificare în curs sau recentă', 'Running or recently checked'),
+                  'changed' => t('d209Changed'),
+                  'pending' => t('routeWaiting'),
+                  'skipped' => _tr('Test indisponibil momentan', 'Test currently unavailable'),
+                  _ => t('diagUnavailable'),
+                },
+                t(relay.offline ? 'rtcOffline' : relay.torReady ? 'torReady' : 'torPending'),
+                if (relay.frequentWakes) t('wake213'),
+                t('diagQueues', {'active': relay.subscribed, 'pending': relay.suspended, 'missing': relay.unpaired}),
+                "${t('diagQueue')} · ${s.outbox.length}",
+              ].join('\n');
+            },
+          ),
+        if (live && api.core.rtc.supported) ..._torDiagnostic(s),
+      ],
     ];
   }
 
@@ -1932,7 +2050,12 @@ class _SettingsViewState extends State<SettingsView> {
         RRow(
           children: [
             RIconFrame(LucideIcons.lock),
-            _twoLine(context, t('signal'), t('signalInfo')),
+            _twoLine(context, _tr('Criptarea mesajelor', 'Message encryption'),
+                s.devCrypto ? _tr('Dezactivată', 'Disabled') : t('signal'),
+                detail: _monitorExpanded && !s.devCrypto
+                    ? _tr('Verifică sesiunea fiecărui contact în conversație.',
+                        'Check each contact’s session in the chat.')
+                    : null),
           ],
         ),
       ],
@@ -2401,6 +2524,7 @@ class _SettingsViewState extends State<SettingsView> {
     setState(() {
       if (!returning && _panel != null) _trail.add(_panel!);
       _panel = panel;
+      _monitorExpanded = false;
       _draft = null;
       _draftCtl.clear();
     });
