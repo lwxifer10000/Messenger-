@@ -121,6 +121,7 @@ class SimplexCalls {
 
   Map<String, Object> _routeFacts(String id) => {
     'network': _core.internet.path.name,
+    'generation': _core.internet.generation,
     'validated': _core.internet.validated,
     'route': _core.mobile.contactStatus(id),
     'paired': _core.mobile.paired(id),
@@ -131,6 +132,21 @@ class SimplexCalls {
   Map<String, Object>? get torReport {
     final s = _session;
     return s == null ? _lastReport : _snapshot(s);
+  }
+
+  String connectionReport() {
+    final report = torReport;
+    if (report == null) return 'call=none';
+    return [
+      _session == null ? 'call=last' : 'call=active',
+      for (final key in const [
+        'generation', 'network', 'stage', 'paired', 'subscribed',
+        'remoteReceived', 'remotePresented', 'remoteBlocked',
+        'path', 'mode', 'onionOpened', 'automaticFallback', 'p2pReturns',
+        'torAudioTx', 'torAudioRx', 'torVideoTx', 'torVideoRx',
+      ])
+        'call.$key=${report[key] ?? "unknown"}',
+    ].join(' ');
   }
 
   Map<String, Object> _snapshot(_RtcSession s) {

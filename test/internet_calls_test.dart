@@ -800,6 +800,11 @@ void main() {
         network(b, 'wifi', 3);
         for (final u in [a, b]) {
           final report = u.core.rtc.torReport!;
+          final diagnostic = u.core.mobile.deliveryReport();
+          expect(diagnostic, contains('call=active'));
+          expect(diagnostic, contains('call.automaticFallback=${mode != "forced"}'));
+          expect(diagnostic, isNot(contains('private fallback')));
+          expect(diagnostic, isNot(contains(u.id)));
           expect(report['automaticFallback'], mode != 'forced');
           expect(report['torConnections'], 1);
           expect(report['torSetupMs'], greaterThanOrEqualTo(0));

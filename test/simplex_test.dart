@@ -2129,6 +2129,12 @@ void main() {
     final m = await a.core.sendText(b.id, 'resume 211');
     path(a, 'mobile', 8);
     await waitFor(() => m.status == 'delivered', 12000);
+    final report = a.core.mobile.deliveryReport();
+    expect(report, contains('7/none/true > 8/mobile/true'));
+    expect(report, contains('networkReported=true'));
+    expect(report, contains('call=none'));
+    expect(report, isNot(contains(b.id)));
+    expect(report, isNot(contains(m.text)));
     expect(a.core.mobile.deliveryStage, isNot('network'));
     expect(b.state.msgs(a.id)!.where((r) => r.text == m.text), hasLength(1));
   });

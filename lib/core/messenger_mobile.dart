@@ -1333,8 +1333,11 @@ class MobileFallback {
   String get deliveryStage {
     if (!enabled) return 'disabled';
     if (offline) return 'network';
-    if (_tor && !torReady) return 'tor';
+    if (_syncFailures > 0 && _syncError != 'none') return 'sync:$_syncStage';
+    if (_tor && !privateTorReady) return 'tor';
     if (_client?.running != true) return 'engine';
+    if (_reported != _epoch) return 'rebind';
+    if (_tor && !_verifiedSmpRoute) return 'binding';
     if (_pendingInbox.isNotEmpty || _volatileInbox.isNotEmpty) return 'storage';
     final pending = <String>{
       for (final m in _core.state.outbox.values)
@@ -1355,6 +1358,8 @@ class MobileFallback {
   }
 
   int _lastProof = 0;
+  // Process-local history. No network handles, addresses or contact data.
+  final _transitions = <String>[];
   bool get unsupportedBridge =>
       _core.state.settings.torBridges && _core.torGateway is! TorExtensions;
 
@@ -1362,6 +1367,9 @@ class MobileFallback {
     int age(int ts) => ts == 0 ? -1 : max(0, (now() - ts) ~/ 1000);
     return [
       'transport=${_core.internet.path.name} validated=${_core.internet.validated} background=$_background',
+      'routeHistory=${_transitions.join(" > ")}',
+      'currentStage=$deliveryStage networkReported=${_reported == _epoch} smpBound=$_verifiedSmpRoute',
+      _core.rtc.connectionReport(),
       'simplex=$enabled running=${_client?.running == true} radioOnly=${_core.internet.radioOnly} failed=$failed',
       'syncStage=$_syncStage failure=$_syncError proxyVerified=$privateTorReady unsupportedBridge=$unsupportedBridge',
       'lastSubmit=$_lastSubmit receiptAgeSeconds=${age(_lastProof)} blockedPeers=${_quotaUntil.values.where((t) => t > now()).length}',
@@ -2691,6 +2699,9 @@ class MobileFallback {
     _lastInbox = 0;
     _notified = true;
     _syncError = 'none';
+    final net = _core.internet;
+    _transitions.add('${net.generation}/${net.path.name}/${net.validated}');
+    if (_transitions.length > 6) _transitions.removeAt(0);
     _syncStage = offline ? 'offline' : 'handover';
     _probeDelay.clear();
     _quietPolls = _extraPages = _idleSweeps = 0;
