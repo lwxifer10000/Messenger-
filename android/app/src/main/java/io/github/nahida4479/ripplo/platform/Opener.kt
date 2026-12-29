@@ -61,7 +61,11 @@ internal object Opener {
 
     // Only the original local call flow can show the main activity over keyguard.
     @Synchronized
-    fun peek(token: String?): Boolean = ring.peek(token)?.relay == false
+    fun peek(token: String?): Boolean = ring.peek(token)?.let { !it.relay || it.allowLocked } == true
+
+    @Synchronized
+    fun lockedRelay(token: String?): String? =
+        ring.peek(token)?.takeIf { it.relay && it.allowLocked }?.id
 
     @Synchronized
     fun matches(token: String?, peer: String, id: String): Boolean =
