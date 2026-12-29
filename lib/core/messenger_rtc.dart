@@ -33,7 +33,7 @@ class _RtcSession {
   int lastTrial = -60000;
   String? pendingIce;
   Timer? retry;
-  int revision = 0, generation = -1, setupRequests = 0;
+  int revision = 0, generation = -1, setupRequests = 0, setupWaits = 0;
   Stopwatch? lastAttempt, reopened;
   int quickRepairs = 0;
   bool requestedRepair = false;
@@ -148,6 +148,10 @@ class SimplexCalls {
       }.contains(stage) ? stage : 'other',
       'torReady': _core.mobile.torReady,
       'retries': _core.calls.retries,
+      if (s.feedback?.variationMs case final int variation)
+        'rttVariationMs': variation,
+      if (_core.state.call?.stats?['lossPercent'] case final int loss)
+        'lossPercent': loss,
       ...s.metrics.snapshot(
       forced: s.torTest, connected: s.connected, reserve: s.reserve,
       video: s.visualReady, rtt: s.feedback?.rttMs ?? 0,
@@ -476,7 +480,8 @@ class SimplexCalls {
     // Wi-Fi loss during acceptance may temporarily leave Android with no
     // validated default route. The call's original setup deadline still applies.
     if (!available(s.peer)) {
-      s.retry = Timer(const Duration(milliseconds: 350), () => _retrySetup(s));
+      final delay = s.setupWaits++ < 2 ? 300 : 900;
+      s.retry = Timer(Duration(milliseconds: delay), () => _retrySetup(s));
       return;
     }
     if (s.caller) {
@@ -544,7 +549,8 @@ class SimplexCalls {
     }
     if (s.peer != peer || s.id != id || !_canResume(s)) return false;
     if (s.reserve && !s.connected) return true;
-    if (s.reserve && s.connected && s.enhanced && silenceMs < 6000) {
+    if (s.reserve && s.connected && s.enhanced &&
+        silenceMs < (s.generation != _core.internet.generation ? 3500 : 6000)) {
       if (s.trialGeneration != _core.internet.generation && s.trial != null) {
         _discardTrial(s);
       }
@@ -934,7 +940,7 @@ class SimplexCalls {
         s.deadline?.cancel();
         s.deadline = Timer(
           Duration(seconds: _core.internet.path == InternetPath.mobile
-              ? (s.hot ? 3 : 4) : (s.hot ? 5 : 7)),
+              ? (s.hot ? 2 : 4) : (s.hot ? 4 : 7)),
           () => _propose(s),
         );
       }

@@ -27,6 +27,33 @@ void main() {
     time += 1000 - ms;
   }
 
+  test('213 round trip variation expires and recovers after a delay spike', () {
+    sample(60);
+    expect(a.variationMs, isNull);
+    sample(200);
+    expect(a.variationMs, 140);
+    expect(a.hdReady, isFalse);
+    for (var i = 0; i < 12; i++) {
+      sample(65);
+    }
+    expect(a.variationMs, lessThan(10));
+    expect(a.fast, isTrue);
+    time += 3500;
+    expect(a.variationMs, isNull);
+    sample(80);
+    expect(a.variationMs, isNull);
+  });
+
+  test('213 twenty four simulated hours of media feedback stay bounded', () {
+    for (var i = 0; i < 86400; i++) {
+      sample(i % 3600 == 0 ? 300 : 70);
+      if (i % 3600 == 3599) {
+        expect(a.fast, isTrue);
+        expect(a.variationMs, lessThan(10));
+      }
+    }
+  });
+
   test('210 gradual delay reduces frame rate before resolution and recovers', () {
     final link = VideoStability();
     for (var i = 0; i < 5; i++) {

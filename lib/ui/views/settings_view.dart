@@ -1658,6 +1658,10 @@ class _SettingsViewState extends State<SettingsView> {
               'Tor video ↑${report["torVideoTx"]} ↓${report["torVideoRx"]} B',
               'Tor ↑${report["torTxKbps"]} ↓${report["torRxKbps"]} kb/s',
               'RTT ${report["rttMs"] == 0 ? "—" : report["rttMs"]} ms · ${_tr("Goluri audio", "Audio gaps")} ${report["audioGaps"]}',
+              if (report['rttVariationMs'] case final int variation)
+                '${_tr("Variație RTT", "RTT variation")} $variation ms',
+              if (report['lossPercent'] case final int loss)
+                '${_tr("Pierderi audio", "Audio loss")} $loss%',
               _tr('Ultimul apel online individual din această sesiune. Fără nume, IP sau conținut.',
                   'Last one-to-one internet call in this session. No names, IPs or content.'),
             ].join('\n')),

@@ -243,6 +243,11 @@ class _OneFailingInbox extends _PartiallyRestored {
 }
 
 class DualMailbox extends Mailbox {
+  bool suspendPrimary = false;
+  @override
+  Future<bool?> subscription(int id, int connection) async =>
+      suspendPrimary ? connection != 1 : null;
+
   final spare = <String>[];
   @override
   Future<List<SxContact>> contacts() async => [
@@ -2079,7 +2084,7 @@ void main() {
     }
   });
 
-  test('209 reciprocal manual check uses Tor without adding chat entries', () async {
+  test('213 209 reciprocal manual check uses Tor without adding chat entries', () async {
     final x = Mailbox(), y = Mailbox();
     final (a, b) = await cellular(x, y);
     await a.core.setVerified(b.id, 'manual');
@@ -2089,6 +2094,7 @@ void main() {
     expect(mobile.confirmedRecently(b.id), false);
     expect(await mobile.diagnoseAndRepair(b.id), 'd209Confirmed');
     expect(mobile.confirmedRecently(b.id), true);
+    expect(mobile.probeMs(b.id), inInclusiveRange(0, 23999));
     expect(await mobile.diagnoseAndRepair(b.id), 'd209Cooldown');
     expect(mobile.deliveryReport(), isNot(contains(b.id)));
     expect(x.proxy, 9150);
@@ -2097,6 +2103,7 @@ void main() {
     path(a, 'wifi', 3);
     await waitFor(() => a.core.internet.generation == 3);
     expect(mobile.confirmedRecently(b.id), false);
+    expect(mobile.probeMs(b.id), isNull);
   });
 
   test('212 a single SMP lane recovers a lost peer proof without adding messages', () async {
@@ -2159,6 +2166,7 @@ void main() {
       final second = await a.core.sendText(b.id, 'second');
       await waitFor(() => (second['smpItems'] as Map?)?[b.id] == 0, 4200);
       expect(first.status, isNot('delivered'));
+      expect(a.core.mobile.pendingReason(b.id, second), 'receipt213');
       expect(x.submissions, hasLength(2));
     } finally {
       x.blocked.complete('sndSent');
@@ -2486,6 +2494,32 @@ void main() {
       );
     });
   }
+
+  test('213 suspended primary sends on active standby first', () async {
+      final x = DualMailbox(), y = DualMailbox();
+      x.suspendPrimary = true;
+      x.other = y;
+      y.other = x;
+      final a = await phone('Ana', x), b = await phone('Ion', y);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      a.mesh.offline = b.mesh.offline = true;
+      x.linked = y.linked = true;
+      for (final (u, peer) in [(a, b), (b, a)]) {
+        final key = 'smpFallback/${u.id}/${peer.id}';
+        await u.core.db.put('kv', key, {'conn': 1});
+        await u.core.db.put('kv', '$key/spares', {'other.local': 2});
+        await u.core.db.put('kv', '$key/2', {'conn': 2});
+        await u.core.mobile.enable(await u.core.mobile.policy());
+        await waitFor(() => u.core.mobile.routeCount(peer.id) == 2);
+      }
+      await waitFor(() => a.core.mobile.suspended == 1);
+      final m = await a.core.sendText(b.id, 'healthy standby');
+      await waitFor(() => m.status == 'delivered', 9000);
+      expect(y.frames, isEmpty);
+      expect(y.spare, isNotEmpty);
+      expect(a.core.mobile.routeCount(b.id), 2);
+  });
 
   test('209 silent primary repairs missing text via authenticated standby', () async {
       final x = DualMailbox(), y = DualMailbox();

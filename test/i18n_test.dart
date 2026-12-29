@@ -13,6 +13,14 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'queued213',
+      'file213',
+      'paused213',
+      'upload213',
+      'receipt213',
+      'test213',
+      'wake213',
+      'pending213',
       'pair212',
       'join212',
       'quota212',

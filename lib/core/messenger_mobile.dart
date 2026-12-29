@@ -125,6 +125,7 @@ class MobileFallback {
         }
         final check = _askedReceipt[(id, m.id)];
         final expiry = at + 3600000;
+        if (time >= expiry) continue;
         final due = check == null
             ? at + _core.tm('smpReceiptCheck')
             : check.tries < 5
@@ -590,6 +591,7 @@ class MobileFallback {
     }
     await _saveSelection(_all, next);
     _proof209.remove(id);
+    _probeTimes.remove(id);
     _checking209.remove(id);
     _resetHealth();
     _ready.remove(id);
@@ -777,7 +779,13 @@ class MobileFallback {
   }
 
   int routeCount(String id) => selected(id) ? (_lanes[id]?.length ?? 0) : 0;
-  bool _healthy(int lane) => (_penaltyUntil[lane] ?? 0) <= now();
+  bool _healthy(int lane) {
+    if ((_penaltyUntil[lane] ?? 0) > now()) return false;
+    if (_suspendedSince.isEmpty) return true;
+    final cutoff = _retryClock.elapsedMilliseconds - 2 * _core.tm('smpHealth') - 2000;
+    return !_suspendedSince.keys.any((key) =>
+        key.$1 == lane && (_observedAt[key] ?? -1000000000) >= cutoff);
+  }
 
   List<int> _routes(String id, {int? first}) {
     final current = _lanes[id] ?? const <int>[];
@@ -837,7 +845,15 @@ class MobileFallback {
       final hosts = _hosts;
       if (hosts == null || hosts.length < 2) return;
       final client = _client!;
-      final used = _primaryHosts[id] ??= await client.contactServers(primary);
+      final epoch = _epoch;
+      final identity = _core.contactOf(id)?.ik;
+      bool valid() => epoch == _epoch && identical(client, _client) &&
+          _core.contactOf(id)?.ik == identity && _ready[id] == primary &&
+          available(id) && !blockedFor(id);
+      if (!valid()) return;
+      final used = _primaryHosts[id] ?? await client.contactServers(primary);
+      if (!valid()) return;
+      _primaryHosts[id] = used;
       final extras = _spares[id] ?? {};
       if (!available(id)) return;
       final live = _lanes[id] ?? [];
@@ -846,9 +862,10 @@ class MobileFallback {
           .where((h) => !used.contains(h) && !extras.containsKey(h))
           .toList();
       String? target, link;
-      for (final e in extras.entries) {
+      for (final e in extras.entries.toList()) {
         if (e.key == _repairLane) continue;
         final row = await _core.db.get('kv', '${_key(id)}/${e.value}');
+        if (!valid()) return;
         if (row is Map &&
             row['offer'] is String &&
             (row['attempts'] ?? 0) is int &&
@@ -871,9 +888,10 @@ class MobileFallback {
         // Spread new queues across the entire eligible preset pool.
         candidates.shuffle(Random.secure());
         for (final candidate in candidates) {
-          if (!available(id)) return;
+          if (!valid()) return;
           try {
             final next = await client.invite(host: candidate);
+            if (!valid()) return;
             target = candidate;
             link = next.link;
             await _addLane(id, target, next.connection, offer: link);
@@ -883,13 +901,13 @@ class MobileFallback {
           }
         }
       }
-      if (target != null && link != null && available(id)) {
+      if (target != null && link != null && valid()) {
         await _post(id, {
           't': 'smpStandby',
           'v': 1,
           'host': target,
           'offer': link,
-        });
+        }, needed: valid);
       }
     } finally {
       _provisioning.remove(id);
@@ -1293,7 +1311,7 @@ class MobileFallback {
       'syncStage=$_syncStage failure=$_syncError proxyVerified=$privateTorReady unsupportedBridge=$unsupportedBridge',
       'lastSubmit=$_lastSubmit receiptAgeSeconds=${age(_lastProof)} blockedPeers=${_quotaUntil.values.where((t) => t > now()).length}',
       'path211=$deliveryStage lowPower=$_lowPower suspended=$suspended pendingJoins=${_retryJoin.length} pendingReplay=${_pendingInbox.length}',
-      'timerWakes=$_timerWakes nativeWakes=$_nativeWakes intervalMs=$_interval',
+      'timerWakes=$_timerWakes nativeWakes=$_nativeWakes intervalMs=$_interval frequentIdleWakes=$frequentWakes',
       'recentPeerProofs=${_proof209.keys.where(confirmedRecently).length} localRepairs=$_localRepairs209',
       'joining=${_invites.values.where((r) => r['peer'] != null).length} missingRoutes=${_missingRoute.length} pendingReplies=${_retryReply.length}',
       'torReady=$torReady bridge=${activeBridge ?? "none"} onionService=$onionAvailable',
@@ -1343,6 +1361,12 @@ class MobileFallback {
     }.toList();
     final before = (subscribed, suspended);
     final known = paths.toSet();
+    final lanes = paths.map((k) => k.$1).toSet();
+    _latency.removeWhere((lane, _) => !lanes.contains(lane));
+    _samples.removeWhere((lane, _) => !lanes.contains(lane));
+    _penaltyUntil.removeWhere((_, until) => until <= now());
+    _repairAfter209.removeWhere((_, until) => until <= clock);
+    _answerAfter209.removeWhere((_, until) => until <= clock);
     _subscriptions.removeWhere((k, _) => !known.contains(k));
     _observedAt.removeWhere((k, _) => !known.contains(k));
     _suspendedSince.removeWhere((k, _) => !known.contains(k));
@@ -1399,6 +1423,19 @@ class MobileFallback {
     }
     if (before != (subscribed, suspended)) _core.state.touch();
     if (_suspendedSince.isEmpty && subscribed > 0) _repairs = 0;
+    if (repair) {
+      for (final entry in _lanes.entries) {
+        final id = entry.key;
+        final primary = _ready[id];
+        if (primary != null && entry.value.any(_healthy) &&
+            entry.value.any((lane) => !_healthy(lane)) &&
+            _verifiedForRepair(id) && _safe209(id) &&
+            _core.me.id.compareTo(id) < 0 && (_nextSpare[id] ?? 0) <= now()) {
+          fire(_reserve(id, primary));
+          break;
+        }
+      }
+    }
     if (!repair ||
         clock < _repairAfter ||
         clock < (_rebindAfter ?? 0) ||
@@ -2191,6 +2228,7 @@ class MobileFallback {
         }
         _receiverFailures = 0;
         _nativeWakes++;
+        _observeWake();
         _notified = true;
         if (!_polling && !offline) fire(sync());
       },
@@ -2210,7 +2248,23 @@ class MobileFallback {
     _core.state.touch();
   }
 
-  int _quietPolls = 0;
+  int _quietPolls = 0, _calm = 0;
+  int _idleStart = 0, _idleEvents = 0, _warningUntil = 0;
+  bool get frequentWakes => _retryClock.elapsedMilliseconds < _warningUntil;
+
+  void _observeWake() {
+    final clock = _retryClock.elapsedMilliseconds;
+    if (!_background || _interactive || _receiver == null ||
+        _receipts.isNotEmpty || _negotiating || _hasWork) {
+      _idleStart = _idleEvents = 0;
+      return;
+    }
+    if (_idleEvents++ == 0) _idleStart = clock;
+    final elapsed = clock - _idleStart;
+    if (elapsed < 60000) return;
+    if (_idleEvents * 1000 > elapsed) _warningUntil = clock + 120000;
+    _idleEvents = 0;
+  }
   int _extraPages = 0;
 
   // A timed-out native response must never update a newer route. Use the
@@ -2225,6 +2279,7 @@ class MobileFallback {
     _nextContactSnapshot = 0;
     _epoch++;
     _proof209.clear();
+    _probeTimes.clear();
     _checking209.clear();
     _bootstrap.invalidatePending();
     _cycle.invalidatePending();
@@ -2323,7 +2378,7 @@ class MobileFallback {
         : _invites.values.any((row) => row['peer'] != null) ||
             _retryReply.isNotEmpty || _negotiating
         ? 500
-        : idle ? 2000 : 1000;
+        : idle ? (_calm >= 8 && suspended == 0 && !_interactive ? 3500 : 2000) : 1000;
     // A trailing rebind and an upload review must not sleep through the
     // longer idle interval. Keep an earlier wake when deadlines converge.
     var interval = normal;
@@ -2342,6 +2397,7 @@ class MobileFallback {
     _timer = Timer.periodic(Duration(milliseconds: interval), (_) {
       _nextTick = 0;
       _timerWakes++;
+      _observeWake();
       _extraPages = 0;
       fire(sync());
     });
@@ -2520,6 +2576,7 @@ class MobileFallback {
     _localChecks.removeWhere((k, _) => k.$1 == id);
     _liveSlots.remove(id);
     _proof209.remove(id);
+    _probeTimes.remove(id);
     _checking209.remove(id);
     _answerAfter209.remove(id);
     _repairAfter209.remove(id);
@@ -2558,6 +2615,9 @@ class MobileFallback {
   // The Android default may change directly from Wi-Fi to cellular without
   // an intermediate offline callback. A stored contact is not a live socket.
   void _network() {
+    _loaded.removeAll(_missingRoute);
+    _primaryHosts.clear();
+    _preferred.clear();
     _missingRoute.clear();
     _lastProbeScan = 0;
     _lastInbox = 0;
@@ -2865,7 +2925,9 @@ class MobileFallback {
               !current()
           ? 0
           : min(8, _idleSweeps + 1);
-      // Back off only the fallback timer. Native wakeups stay immediate.
+      // Native events bypass the quiet foreground safety timer.
+      _calm = changed || _background || _receiver == null || _interactive ||
+          failed || _receipts.isNotEmpty || _hasWork ? 0 : min(8, _calm + 1);
       _quietPolls = changed || _receiver != null ? 0 : min(16, _quietPolls + 1);
       if (!current() || offline) return;
       final time = now();
@@ -2937,16 +2999,23 @@ class MobileFallback {
           in probe ? _core.state.contacts.keys.toList() : const <String>[]) {
         if (!_known(id) || !_allowed) continue;
         if (!_loaded.contains(id)) {
+          final identity = _core.contactOf(id)?.ik;
+          bool obsolete() => !_known(id) || _busy.contains(id) ||
+              _loaded.contains(id) || identity != _core.contactOf(id)?.ik;
           final row = await _core.db.get('kv', _key(id));
           final spares = await _core.db.get('kv', '${_key(id)}/spares');
-          if (row == null && _known(id) && !_core.state.insecureStorage) {
+          if (!current()) return;
+          if (obsolete()) continue;
+          if (row == null && !_core.state.insecureStorage) {
             Object? saved;
             try {
               saved = await _core.db.get('kv', _checkpoint(id));
             } catch (_) {
               // An unreadable optional index cannot block other contacts.
             }
-            if (saved is Map && current() && _known(id)) {
+            if (!current()) return;
+            if (obsolete()) continue;
+            if (saved is Map) {
               _recoverable[id] = saved;
             }
           }
@@ -3014,6 +3083,7 @@ class MobileFallback {
         ];
         if (open.isEmpty || !_known(id)) {
           _proof209.remove(id);
+          _probeTimes.remove(id);
           _checking209.remove(id);
           _liveSlots.remove(id);
           if (_ready.remove(id) != null) _core.state.touch();
@@ -3415,6 +3485,14 @@ class MobileFallback {
   }
 
   // Only transient, per-contact evidence. Never persist nonces or export IDs.
+  final _probeTimes = <String, (int, int)>{};
+  int? probeMs(String id) {
+    final sample = _probeTimes[id];
+    if (sample == null || !confirmedRecently(id) ||
+        _retryClock.elapsedMilliseconds - sample.$1 >= 120000) return null;
+    return sample.$2;
+  }
+
   final _proof209 = <String, (String, int)>{};
   final _checking209 = <String, (String, int, int)>{};
   final _answerAfter209 = <String, int>{};
@@ -3517,6 +3595,7 @@ class MobileFallback {
       final request = (nonce, start + 24000, epoch);
       _checking209[id] = request;
       _proof209.remove(id);
+      _probeTimes.remove(id);
       _core.state.touch();
       final paths = _routes(id).where(_healthy).take(2).toList();
       if (paths.isEmpty) paths.add(_ready[id]!);
@@ -3571,6 +3650,7 @@ class MobileFallback {
       }
       _preferred[id] = lane;
       _penaltyUntil.remove(lane);
+      _probeTimes[id] = (clock, clock + 24000 - check.$2);
       _confirm209(id);
       return;
     }
@@ -3613,6 +3693,18 @@ class MobileFallback {
 
   // Read only. An established Tor proxy and a Signal session do not
   // establish a usable SMP mailbox for this contact.
+  String pendingReason(String id, Msg m) {
+    if (m.attachmentMissing) return 'file213';
+    if (m.retryPaused || m['manualRetryOnly'] == true) return 'paused213';
+    if (_core._heldForTor(m)) return 'torPending';
+    final route = monitorRoute(id);
+    if (route != 'connected' && route != 'smpUnknown208') return route;
+    final items = _value(m, 'smpItems', id);
+    if (items == null) return 'queued213';
+    if (items > 0) return 'upload213';
+    return 'receipt213';
+  }
+
   String monitorRoute(String id) {
     if (!enabled || !selected(id)) return 'monitorOff';
     if (offline || _core.internet.radioOnly) return 'rtcOffline';
@@ -4370,7 +4462,7 @@ class MobileFallback {
       _ => 600000,
     };
     _retryChecks++;
-    if (tries == 2) _stalled209(id);
+    if (tries == 1 && !confirmedRecently(id)) _stalled209(id);
     // Only a matching authenticated negative response to one of these two
     // probes can authorize a repair. Silence alone is not a request.
     final proof = tries == 1 || tries == 3 ? hex(random(16)) : null;

@@ -23,8 +23,11 @@ class CallFeedback {
   final _quality = VideoStability();
 
   int get rttMs => _clock() - _measured < 3500 ? _rtt : 0;
-  bool get hdReady => _quality.hd && _clock() - _videoAt < 2800;
-  bool get fast => hdReady && _quality.fast;
+  // Variation of consecutive round trips, not one-way RTP jitter.
+  int? _variation;
+  int? get variationMs => rttMs == 0 ? null : _variation;
+  bool get hdReady => (variationMs ?? 0) < 90 && _quality.hd && _clock() - _videoAt < 2800;
+  bool get fast => hdReady && (variationMs ?? 0) < 55 && _quality.fast;
 
   void resetVideo() {
     _quality.reset();
@@ -78,6 +81,12 @@ class CallFeedback {
     final now = _clock();
     final elapsed = now - sample.at;
     if (elapsed < 0 || elapsed > 3500) return null;
+    if (now - _measured >= 3500 || _rtt == 0) {
+      _variation = null;
+    } else {
+      final delta = (_rtt - elapsed).abs();
+      _variation = (3 * (_variation ?? delta) + delta + 2) ~/ 4;
+    }
     _measured = now;
     _rtt = elapsed.clamp(1, 3500);
     if (_rtt > VideoStability.maxRtt) {

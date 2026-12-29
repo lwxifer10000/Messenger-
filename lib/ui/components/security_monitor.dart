@@ -449,6 +449,13 @@ class _ConnectionCheckState extends State<_ConnectionCheck> {
               'SimpleX · ${t(relay.monitorHint(id))}',
               'SMP · ${t(relay.subscriptionStatus(id))}',
               t('d209Queue', {'n': relay.queuedFor(id), 'r': relay.routeCount(id)}),
+              if (relay.probeMs(id) case final int elapsed)
+                '${t("test213")} · $elapsed ms',
+              for (final (index, msg) in core.state.outbox.values.where((m) =>
+                  !m.unsent && m.chatId == id &&
+                  m.undelivered?.contains(id) == true).take(5).indexed)
+                '${t("pending213", {"n": index + 1})} · ${t(relay.pendingReason(id, msg))}',
+              if (relay.frequentWakes) t('wake213'),
               t(rtc.directReady(id) ? 'd209P2P' : 'rtcOff'),
               t(rtc.reserveReady(id) ? 'd209Reserve' : 'd209NoReserve'),
               '${t("backgroundRelay")} · ${t(core.state.settings.backgroundRelay ? "monitorOn" : "monitorOff")}',
