@@ -2946,9 +2946,17 @@ class _SettingsViewState extends State<SettingsView> {
     ];
   }
 
-  Widget _monitorLink(RipploState s) => _menuItem(
-      _Panel.monitor, _tr('Profil, criptare și diagnostic', 'Profile, encryption and diagnostics'),
-      first: true, highlight: s.insecureStorage || s.devCrypto || s.integrity.status == 'mismatch');
+  Widget _monitorLink(RipploState s) {
+    final incomplete = s.ready && identical(s, api.state) && api.core.profileIncomplete;
+    final warning = s.insecureStorage || s.devCrypto || s.integrity.status == 'mismatch';
+    final status = warning
+        ? _tr('Verifică alertele', 'Review alerts')
+        : incomplete
+            ? _tr('Profil aplicat incomplet', 'Profile partially applied')
+            : _tr('Criptare și diagnostic', 'Encryption and diagnostics');
+    return _menuItem(_Panel.monitor, '${_mode(s.settings.profile)} · $status',
+        first: true, highlight: warning || incomplete);
+  }
 
   List<Widget> _detail(_Panel panel, RipploState s) => switch (panel) {
     _Panel.profile => [
@@ -2966,30 +2974,46 @@ class _SettingsViewState extends State<SettingsView> {
     _Panel.privacy => [
       RCard(children: [_monitorLink(s)]),
       if (_mesh.isNative) ...[
-        SectionHead(t('setDevice')),
+        SectionHead(_tr('Protecția aplicației', 'App protection')),
         RCard(children: [
-          _toggle(t('appLock'), t('appLockHint'), s.settings.appLock,
-            (v) => widget.onSetAppLock?.call(v), leading: const RIconFrame(LucideIcons.keyRound)),
+          _toggle(t('appLock'),
+            _tr('Cere deblocarea la deschidere și ascunde aplicația în Recente.',
+                'Require authentication and hide Messenger in Recents.'),
+            s.settings.appLock, (v) => widget.onSetAppLock?.call(v),
+            leading: const RIconFrame(LucideIcons.keyRound)),
           if (s.settings.appLock)
-            _privacyOption(s, 'lockNow', LucideIcons.lock, s.settings.lockNow),
-          if (_android && _mesh is bridge.MeshBridge)
-            _toggle(_tr('Blochează capturile de ecran', 'Block screenshots'),
-              _tr('Protejează fereastra Messenger. Blocarea aplicației și recuperarea rămân protejate.', 'Protect the Messenger window. App lock and recovery stay protected.'),
-              _shield || s.settings.appLock, (on) {
-                if (s.settings.appLock) {
-                  toast(t('appLockHint'));
-                } else {
-                  unawaited(_screen(on));
-                }
-              }, leading: const RIconFrame(LucideIcons.shieldCheck)),
+            _toggle(t('lockNow'),
+              _tr('La ieșire. Dacă oprești opțiunea, aplicația se blochează după 30 s.',
+                  'Lock on exit. When off, lock after 30 seconds.'),
+              s.settings.lockNow, (on) => _saveOption('lockNow', on),
+              leading: const RIconFrame(LucideIcons.lock)),
+          if (_android && _mesh is bridge.MeshBridge) ...[
+            if (s.settings.appLock)
+              REntry(LucideIcons.shieldCheck, _tr('Capturi blocate', 'Screenshots blocked'),
+                subtitle: RHint(_tr('Automat prin blocarea aplicației.', 'Enforced by App Lock.')))
+            else
+              _toggle(_tr('Blochează capturile de ecran', 'Block screenshots'),
+                _tr('Ecranele de blocare și recuperare rămân protejate.',
+                    'Lock and recovery screens stay protected.'),
+                _shield, (on) => unawaited(_screen(on)),
+                leading: const RIconFrame(LucideIcons.shieldCheck)),
+          ],
         ]),
       ],
-      SectionHead(t('setCommunication')),
+      SectionHead(_tr('Mesaje și apeluri', 'Messages and calls')),
       RCard(children: [
-        _toggle(t('readReceipts'), t(s.settings.maximum ? 'torReadWarning' : 'readReceiptsHint'), s.settings.readReceipts,
-          (on) => _saveOption('readReceipts', on), leading: const RIconFrame(LucideIcons.checkCheck)),
-        _privacyOption(s, 'relayOnly', LucideIcons.phone, s.settings.relayOnly),
-        _menuItem(_Panel.files, _tr('Galerie și descărcări', 'Gallery and downloads')),
+        _toggle(t('readReceipts'),
+          s.settings.maximum ? t('torReadWarning')
+            : _tr('Funcționează dacă amândoi activați opțiunea.',
+                  'Both people must turn this on.'),
+          s.settings.readReceipts, (on) => _saveOption('readReceipts', on),
+          leading: const RIconFrame(LucideIcons.checkCheck)),
+        if (s.settings.maximum)
+          REntry(LucideIcons.phone, _tr('Apeluri locale blocate', 'Local calls blocked'),
+            subtitle: RHint(_tr('Setare impusă de profilul Maximum Privacy.',
+                                'Enforced by Maximum Privacy.')))
+        else
+          _privacyOption(s, 'relayOnly', LucideIcons.phone, s.settings.relayOnly),
       ]),
     ],
     _Panel.alerts => _notificationPanel(s),
