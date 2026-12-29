@@ -3523,6 +3523,7 @@ abstract class _Base {
     for (final k in const [
       'lockNow',
       'buzzAlerts',
+      'senderOnlyAlerts',
       'privateAlerts',
       'nearbyOff',
       'directMesh',
@@ -3542,6 +3543,15 @@ abstract class _Base {
       'dev',
     ]) {
       if (patch[k] is bool) state.settings[k] = patch[k];
+    }
+    for (final key in ['buzzPulses', 'buzzRounds']) {
+      final value = patch[key];
+      if (value is int && value >= 1 && value <= (key == 'buzzPulses' ? 5 : 3)) {
+        state.settings[key] = value;
+      }
+    }
+    if (const {'soft', 'default', 'strong'}.contains(patch['buzzStrength'])) {
+      state.settings['buzzStrength'] = patch['buzzStrength'];
     }
     if (mobile.supported && patch['autoUpdate'] is bool) {
       state.settings['githubUpdateOptIn'] = patch['autoUpdate'];
@@ -3589,7 +3599,7 @@ abstract class _Base {
       if (mesh is MeshBridge) 'hidden': true,
     });
     if (mesh is MeshBridge) {
-      if (patch.containsKey('privateAlerts')) {
+      if (patch.containsKey('privateAlerts') || patch.containsKey('senderOnlyAlerts')) {
         await mesh.setSecure(state.settings.appLock);
       }
       if (patch.keys.any(const {'nearbyOff', 'directMesh'}.contains)) {
