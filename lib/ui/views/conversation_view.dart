@@ -3981,6 +3981,26 @@ class ChatViewState extends State<ChatView> {
         ),
       );
     }
+    if (att != null && out && !m.unsent && !m.attachmentMissing &&
+        (m.waiting || m.status == 'sending') && m['torRequired'] != true) {
+      final entries = m['nrFiles'];
+      final entry = entries is Map ? entries[m.chatId] : null;
+      if (entry is Map && entry['path'] == 'simplex') {
+        final next = entry['next'], total = entry['parts'];
+        if (next is int && total is int && next > 0 && next < total) {
+          final until = entry['estimateUntil'], due = entry['due'];
+          final time = js.now();
+          final seconds = until is int && due is int && due > time
+              ? (until - time) ~/ 1000 : 0;
+          final eta = seconds < 1 ? '' : seconds < 60
+              ? ' · ~${seconds}s' : ' · ~${(seconds + 59) ~/ 60} min';
+          final label = locale.value == 'ro' ? 'Confirmat' : 'Confirmed';
+          kids.add(Text('$label ${next * 100 ~/ total}%$eta',
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: _s(context, 11, fg)));
+        }
+      }
+    }
     if (att != null && out && m.status == 'sending' && m.progress == 1) {
       kids.add(Text(t('documentConfirming'), style: _s(context, 11, fg)));
     }
