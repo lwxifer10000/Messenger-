@@ -387,6 +387,8 @@ List<_StreetLabel> _drawArea(
   Color water,
   Color land,
   Color river,
+  AtlasViewAngle angle,
+  Rect screenBounds,
 ) {
   final labels = <_StreetLabel>[];
   if (camera.zoom < 13) return labels;
@@ -395,6 +397,9 @@ List<_StreetLabel> _drawArea(
   final paint = Paint()
     ..strokeCap = StrokeCap.round
     ..strokeJoin = StrokeJoin.round;
+  final buildings = <({Path path, Path wall, double depth, Offset lift, Color color})>[];
+  final mercator = math.pi * (1 - 2 * camera.center.dy);
+  final pxPerMeter = camera.pixels * (math.exp(mercator) + math.exp(-mercator)) / 80150033.4;
   bool visible = false;
   for (final tile in tiles) {
     final origin =
@@ -422,8 +427,8 @@ List<_StreetLabel> _drawArea(
           'place' => 0,
           'transportation_name' => 1,
           'water_name' => 2,
-          'poi' when z >= 16 => 3,
-          'housenumber' when z >= 17 => 4,
+          'poi' when z >= 15.5 => 3,
+          'housenumber' when z >= 16.5 => 4,
           _ => -1,
         };
         if (priority >= 0) {
@@ -482,7 +487,7 @@ List<_StreetLabel> _drawArea(
       if (f.type == 2) {
         final width = main
             ? 6.0
-            : f.kind == 'path' || f.kind == 'service'
+            : const {'path', 'service', 'footway', 'cycleway', 'track'}.contains(f.kind)
             ? 1.5
             : 3.0;
         paint
@@ -491,9 +496,50 @@ List<_StreetLabel> _drawArea(
       } else {
         paint.style = PaintingStyle.fill;
       }
+      if (f.layer == 'transportation' && f.type == 2 && z >= 15) {
+        final width = paint.strokeWidth;
+        canvas.drawPath(path, paint
+          ..strokeWidth = width + (main ? 2 : 1)
+          ..color = c.text.withValues(alpha: .24));
+        paint.strokeWidth = width;
+      }
       canvas.drawPath(path, paint..color = color);
+      if (angle.pitch > 0 && z >= 15 && f.layer == 'building' && f.type == 3 &&
+          rect.contains(box.center) && buildings.length < 1600) {
+        final base = screenBounds.center + angle.project(box.center - viewport.center);
+        if (!screenBounds.inflate(96).contains(base)) continue;
+        final rise = ((f.heightMeters ?? 9.0) * pxPerMeter * math.sin(angle.pitch))
+            .clamp(0.0, 84.0).toDouble();
+        final lift = angle.ground(Offset(0, -rise));
+        final wall = Path();
+        for (final ring in f.paths) {
+          var prev = origin + Offset(ring[ring.length - 2], ring.last) * span;
+          for (int k = 0; k < ring.length; k += 2) {
+            final pt = origin + Offset(ring[k], ring[k+1]) * span;
+            final edge = pt - prev;
+            if (edge.dx * lift.dy - edge.dy * lift.dx > 0) {
+              wall.addPolygon([prev, pt, pt + lift, prev + lift], true);
+            }
+            prev = pt;
+          }
+        }
+        buildings.add((path: path, wall: wall, depth: base.dy,
+            lift: lift, color: color));
+      }
     }
     canvas.restore();
+  }
+  buildings.sort((a, b) => a.depth.compareTo(b.depth));
+  for (final building in buildings) {
+    final roof = building.path.shift(building.lift);
+    canvas.drawPath(building.path.shift(Offset(-building.lift.dy * .32, 1)),
+        paint..style = PaintingStyle.fill..color = const Color(0x33101a2a));
+    canvas.drawPath(building.wall, paint..style = PaintingStyle.fill
+      ..color = Color.lerp(building.color, const Color(0xff14253a), .46)!);
+    canvas.drawPath(roof, paint..color = Color.lerp(building.color, c.text, .16)!);
+    canvas.drawPath(roof, paint..style = PaintingStyle.stroke
+      ..strokeWidth = .65
+      ..color = c.text.withValues(alpha: .42));
   }
   if (visible) {
     final credit = TextPainter(
@@ -507,13 +553,20 @@ List<_StreetLabel> _drawArea(
       ),
       textDirection: TextDirection.ltr,
     )..layout(maxWidth: math.max(1, viewport.width - 12));
+    canvas.save();
+    final mid = screenBounds.center;
+    canvas.translate(mid.dx, mid.dy);
+    canvas.rotate(-angle.yaw);
+    canvas.scale(1.0, 1 / math.cos(angle.pitch));
+    canvas.translate(-mid.dx, -mid.dy);
     credit.paint(
       canvas,
       Offset(
-        viewport.width - credit.width - 6,
-        viewport.height - credit.height - 34,
+        screenBounds.width - credit.width - 6,
+        screenBounds.height - credit.height - 34,
       ),
     );
+    canvas.restore();
     credit.dispose();
   }
   return labels..sort((a, b) => a.priority.compareTo(b.priority));
