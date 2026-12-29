@@ -1090,6 +1090,38 @@ void main() {
     });
   }
 
+  test('214 dormant checkpoint permits authenticated nearby pairing from zero routes', () async {
+    final x = Mailbox(), y = Mailbox();
+    x.other = y;
+    y.other = x;
+    final left = _SnapshotMesh(), right = _SnapshotMesh();
+    final a = await phone('Ada', x, device: left, legacy: false);
+    final b = await phone('Ana', y, device: right, legacy: false);
+    await a.core.addContactFromLink(b.link);
+    await unlock(a, b);
+    for (final (u, peer) in [(a, b), (b, a)]) {
+      await u.core.setVerified(peer.id, 'manual');
+      final key = 'smpFallback/${u.id}/${peer.id}';
+      await u.core.db.put('kv', '$key/route207', {
+        'conn': 77, 'cursor': 42, 'native': 73, 'ik': u.core.contactOf(peer.id)!.ik,
+      });
+      expect(u.state.neighbors, isEmpty);
+    }
+    await Future.wait([a.core.mobile.enable(localPolicy), b.core.mobile.enable(localPolicy)]);
+    await waitFor(() => a.core.mobile.monitorRoute(b.id) == 'pair212' &&
+        b.core.mobile.monitorRoute(a.id) == 'pair212');
+    expect(a.core.mobile.routeCount(b.id), 0);
+    expect(b.core.mobile.routeCount(a.id), 0);
+    connect(a.mesh, b.mesh);
+    await waitFor(() => a.core.mobile.available(b.id) &&
+        b.core.mobile.available(a.id), 18000);
+    await waitFor(() => a.core.mobile.confirmedRecently(b.id) &&
+        b.core.mobile.confirmedRecently(a.id), 12000);
+    expect(a.core.mobile.monitorHint(b.id), 'd209Confirmed');
+    expect(a.state.contact(b.id)!.identityVerified, true);
+    expect(b.state.contact(a.id)!.identityVerified, true);
+  }, timeout: const Timeout(Duration(seconds: 45)));
+
   test('203 missed discovery events repair existing contacts without opening a chat', () async {
     final x = Mailbox(), y = Mailbox();
     x.other = y;

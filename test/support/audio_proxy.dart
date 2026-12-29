@@ -40,7 +40,15 @@ class AudioProxy implements AudioOnionControl {
       target = await Socket.connect(InternetAddress.loopbackIPv4, port!);
       sockets.add(target);
       socket.add([5,0,0,1,127,0,0,1,1,187]);
-      target.listen(socket.add, onDone: socket.destroy);
+      // A discarded onion attempt may reset the upstream TCP stream.
+      // Forward that disconnect to the client so its real retry logic runs.
+      target.listen(socket.add, onDone: socket.destroy, cancelOnError: true,
+          onError: (Object error, StackTrace trace) {
+        socket.destroy();
+        if (error is! SocketException || error.osError?.errorCode != 104) {
+          Error.throwWithStackTrace(error, trace);
+        }
+      });
     }
     target?.destroy();
   }

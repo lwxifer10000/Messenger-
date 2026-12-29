@@ -3137,6 +3137,13 @@ class MobileFallback {
       if (_recoverable.isNotEmpty) {
         await _recoverRemote(links, current);
         if (!current()) return;
+        // A dormant native checkpoint must not suppress a live, authorized
+        // nearby exchange when there is no primary row at all.
+        for (final id in _recoverable.keys.toList()) {
+          if (!_slots.containsKey(id) && !_connections(id).any(links.containsKey)) {
+            _probeContact(id);
+          }
+        }
       }
       _waitingOffers.removeWhere((k, _) => !links.containsKey(k));
       _laneRetry.removeWhere((k, _) => !links.containsKey(k));
@@ -3593,7 +3600,7 @@ class MobileFallback {
   }
 
   final _proof209 = <String, (String, int)>{};
-  final _checking209 = <String, (String, int, int)>{};
+  final _checking209 = <String, (String, int, int, bool)>{};
   final _answerAfter209 = <String, int>{};
   final _repairAfter209 = <String, int>{};
   int _nextManual209 = 0;
@@ -3657,7 +3664,7 @@ class MobileFallback {
     if (!canDiagnose(id)) return 'd209Blocked';
     final clock = _retryClock.elapsedMilliseconds;
     final check = _checking209[id];
-    if (check != null && clock < check.$2) return 'd209Waiting';
+    if (check != null && clock < check.$2 && !check.$4) return 'd209Waiting';
     if (clock < _nextManual209) return 'd209Cooldown';
     _nextManual209 = clock + 10000;
     final peer = _core.contactOf(id);
@@ -3674,6 +3681,16 @@ class MobileFallback {
     final epoch = _epoch;
     bool live() => valid() && epoch == _epoch;
     try {
+      // Join an automatic pairing probe first. The peer rate-limits answers
+      // for four seconds. Only then fall back to the manual two-lane test.
+      if (check != null && check.$4 && check.$3 == epoch) {
+        while (live() && _checking209[id] == check &&
+            _retryClock.elapsedMilliseconds < min(check.$2, clock + 4500)) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        if (!live()) return 'd209Changed';
+        if (probeMs(id) != null) return 'd209Confirmed';
+      }
       await sync().timeout(const Duration(seconds: 8));
       // reconnect() can already own the single native poll. Wait for the
       // validated route without starting competing polls or bypassing backoff.
@@ -3694,7 +3711,7 @@ class MobileFallback {
       if (!_verifiedForRepair(id)) return 'd209Verify';
       final nonce = hex(random(16));
       final start = _retryClock.elapsedMilliseconds;
-      final request = (nonce, start + 24000, epoch);
+      final request = (nonce, start + 24000, epoch, false);
       _checking209[id] = request;
       _proof209.remove(id);
       _probeTimes.remove(id);
@@ -3731,7 +3748,7 @@ class MobileFallback {
         return 'd209Confirmed';
       }
       if (_checking209[id] == request) {
-        _checking209[id] = (nonce, _retryClock.elapsedMilliseconds, epoch);
+        _checking209[id] = (nonce, _retryClock.elapsedMilliseconds, epoch, false);
         _stalled209(id);
       }
       return 'd209Silent';
@@ -3745,11 +3762,13 @@ class MobileFallback {
   // ordinary app starts, network changes or opening the monitor.
   void _checkNewLane(String id, int lane) {
     if (!canDiagnose(id) || !_verifiedForRepair(id) || _background ||
-        _core.state.settings.maximum || !_healthy(lane)) return;
+        _core.state.settings.maximum || !_healthy(lane)) {
+      return;
+    }
     final peer = _core.contactOf(id);
     final epoch = _epoch;
     final nonce = hex(random(16));
-    final request = (nonce, _retryClock.elapsedMilliseconds + 24000, epoch);
+    final request = (nonce, _retryClock.elapsedMilliseconds + 24000, epoch, true);
     _checking209[id] = request;
     fire(_post(id, {'t': 'smpCheck209', 'nonce': nonce, 'at': now()},
         lane: lane, needed: () => epoch == _epoch && _checking209[id] == request &&
@@ -4063,7 +4082,9 @@ class MobileFallback {
 
   void repair(String id) {
     if (!_allowed || !_known(id)) return;
-    _retryIndex(id);
+    if (_retryClock.elapsedMilliseconds >= (_nextIndexRead[id] ?? 0)) {
+      _retryIndex(id);
+    }
     _lastProbe.remove(id);
     _probeDelay.remove(id);
     _readyReply.remove(id);
@@ -4145,7 +4166,7 @@ class MobileFallback {
     await _core.db.put('kv', '$key/spares', lanes);
     if (!active()) return;
     _spares[id] = lanes;
-    _pairProofDue[id] = slot;
+    if (_missingRoute.contains(id)) _pairProofDue[id] = slot;
     _resumeReceiptChecks(id);
     _lastSync = 0;
     if (pending != null) {
@@ -4156,6 +4177,9 @@ class MobileFallback {
 
   Future<void> _pair(String id, Map msg) async {
     final recover = msg['recover'] == true && _verifiedForRepair(id);
+    // Initial nearby setup must not create presence traffic. For a first
+    // pairing rely on delivery evidence or a manual reciprocal check.
+    final restoring = recover && _recoverable.containsKey(id);
     if (!_allowed ||
         offline ||
         !_known(id) ||
@@ -4210,7 +4234,7 @@ class MobileFallback {
             return;
           }
           _slots[id] = pending.connection;
-          if (recover) _pairProofDue[id] = pending.connection;
+          if (restoring) _pairProofDue[id] = pending.connection;
         }
         if (active()) {
           await _control(id, {'t': 'smpRoute', 'v': 1, 'offer': link,
@@ -4238,7 +4262,7 @@ class MobileFallback {
           return;
         }
         _slots[id] = slot;
-        if (recover) _pairProofDue[id] = slot;
+        if (restoring) _pairProofDue[id] = slot;
       }
       _lastSync = 0;
     } finally {

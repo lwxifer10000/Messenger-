@@ -262,7 +262,7 @@ class _Monitor extends StatelessWidget {
             ),
             row(
               LucideIcons.keyRound,
-              t('pqLabel214'),
+              'PQXDH',
               !group && !evidence.single
                   ? t('pqUnconfirmed')
                   : count(flags.where((v) => v & 16 != 0).length),
