@@ -105,6 +105,27 @@ class SimplexCalls {
   }
 
   Map<String, Object>? _lastReport;
+  void _routingReport(String id, String stage) {
+    if (_session != null) return;
+    _lastReport = {
+      ..._TorMetrics().snapshot(forced: _testArmed, connected: false,
+          reserve: false, video: false, rtt: 0, gaps: 0),
+      'stage': stage, 'torReady': _core.mobile.torReady,
+      'retries': _core.calls.retries,
+      ..._routeFacts(id),
+    };
+    _core.state.touch();
+  }
+
+  Map<String, Object> _routeFacts(String id) => {
+    'network': _core.internet.path.name,
+    'validated': _core.internet.validated,
+    'route': _core.mobile.contactStatus(id),
+    'paired': _core.mobile.paired(id),
+    'subscribed': _core.mobile.hasSubscription(id),
+    'rtcEnabled': options(id) != null,
+    'syncError': _core.mobile._syncError,
+  };
   Map<String, Object>? get torReport {
     final s = _session;
     return s == null ? _lastReport : _snapshot(s);
@@ -114,7 +135,11 @@ class SimplexCalls {
     final missed = _core.state.call?.stats?['missed'];
     final stage = _core.calls.lastStage;
     return {
-      'stage': const {'routing', 'sending', 'submitted', 'received',
+      ..._routeFacts(s.peer),
+      'remoteReceived': _core.state.call?['remoteReceived'] == true,
+      'remotePresented': _core.state.call?['remotePresented'] == true,
+      'stage': const {'routing', 'noRoute', 'engine', 'turn', 'sdp', 'gather',
+        'sending', 'submitted', 'received',
         'presented', 'negotiating', 'media', 'lost', 'declined', 'busy',
         'microphone', 'sendFailed', 'alertBlocked', 'signal', 'ice', 'peer',
       }.contains(stage) ? stage : 'other',
@@ -161,7 +186,8 @@ class SimplexCalls {
 
   bool available(String id) =>
       allowed(id) &&
-      _core.mobile.torReady && _core.mobile.available(id);
+      _core.mobile.torReady && _core.mobile.available(id) &&
+      !_core.mobile.blockedFor(id);
   bool owns(String peer) => _session?.peer == peer;
   bool active(String peer) => owns(peer) && allowed(peer);
   bool get connected => _session?.connected == true;
@@ -208,7 +234,14 @@ class SimplexCalls {
       try {
         final row = await _core.db.get('kv', k);
         if (row is! Map || row['v'] != 1 || row['mode'] == 'off') continue;
-        if (_core.legacyRouteAdapters) _options[peer] = RtcOptions.fromStored(row);
+        // Restore only the exact old explicit direct format on an in-place
+        // upgrade. Never infer consent from legacy TURN or malformed records.
+        if (row['mode'] == 'direct' && row.length == 2 &&
+            _core.state.settings['relayOnly'] != true) {
+          _options.remove(peer);
+        } else if (_core.legacyRouteAdapters) {
+          _options[peer] = RtcOptions.fromStored(row);
+        }
       } catch (_) {
         // Never downgrade an unreadable relay-only setting to direct.
       }
@@ -434,7 +467,7 @@ class SimplexCalls {
   void _failed(_RtcSession s, RtcLink link, [String stage = 'engine']) {
     if (!identical(_session, s) || !identical(link, s.link)) return;
     s.connected = false;
-    if (stage != 'signal' && _rescue(s)) return;
+    if ((stage != 'signal' || !available(s.peer)) && _rescue(s)) return;
     if (!_canResume(s)) {
       if (_settingUp(s) &&
           s.revision == 0 &&
@@ -803,11 +836,13 @@ class SimplexCalls {
     final id = msg['id'] as String;
     if (msg['k'] == 'offer' && _session == null) {
       if (!available(peer)) return false;
+      _routingReport(peer, 'sending');
       if (!await _approve([peer]) ||
           _session != null ||
           !available(peer) ||
           _core.state.call?.id != id ||
           _core.state.call?.status != 'ringing') {
+        _routingReport(peer, available(peer) ? 'consent' : 'noRoute');
         return false;
       }
       final outgoing = _RtcSession(peer, id, true)

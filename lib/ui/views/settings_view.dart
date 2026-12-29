@@ -1721,6 +1721,17 @@ class _SettingsViewState extends State<SettingsView> {
           REntry(LucideIcons.torLayers, 'Tor · SimpleX · ${t('mobileTerms')}',
             onTap: () => enableSimplexRelay(context, review: api.core.mobile.enabled),
             subtitle: RHint(t(api.core.mobile.torReady ? 'torReady' : 'torPending'))),
+        if (live && api.core.mobile.unsupportedBridge) ...[
+          _hintRow(t('smpBridge208')),
+          RBtn(text: t('smpTorStandard'), onTap: () async {
+            try {
+              await api.core.changeSecurityProfile(s.settings.profile);
+              api.core.mobile.reconnect();
+            } catch (_) {
+              if (mounted) toast(t('netFailed'));
+            }
+          }),
+        ],
         _settingsLink(LucideIcons.pulse, 'diagnose', _diagnostics),
       ]),
       if (live && api.core.rtc.supported) ..._torDiagnostic(s),

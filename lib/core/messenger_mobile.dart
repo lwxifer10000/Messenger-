@@ -1076,6 +1076,7 @@ class MobileFallback {
     final gateway = _core.torGateway!;
     int? port;
     try {
+      if (unsupportedBridge) throw const SxException('unsupportedBridge');
       port = _core.state.settings.torBridges
           ? await _cycle.poll(
               gateway as TorExtensions,
@@ -1144,9 +1145,10 @@ class MobileFallback {
     int? port,
     bool Function() current,
   ) async {
+    _syncStage = 'operators';
     final rules = await engine.prepare();
     if (await needsReview(rules) || engine.name == null) {
-      throw StateError('consent');
+      throw const SxException('consent');
     }
     if (current()) await _startClient(engine, port, current);
   }
@@ -1158,8 +1160,10 @@ class MobileFallback {
   ) async {
     if (!current() || _tor != (port != null)) return;
     if (port == null || _core.torGateway == null) throw StateError('Tor required');
+    _syncStage = 'proxy';
     await engine.configureProxy(port);
     if (!current() || !_tor) return;
+    _syncStage = 'start';
     await engine.start();
     if (current()) _torPort = port;
   }
@@ -1183,8 +1187,17 @@ class MobileFallback {
   bool get supported => _open != null;
   Future<String> createInvite() => _createInvite();
 
-  // Sharing a contact is the only trigger for a new single-use invitation.
-  // Never start a disabled transport or create tickets while rendering QR.
+  bool invitationActive(String link) {
+    try {
+      final offer = parseRemoteInvite(link);
+      return enabled && offer != null && offer.id == _core.me.id &&
+          _unusedInvites.any((conn) => _invites[conn]?['ticket'] == offer.ticket);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // Opening the add-contact QR or explicitly sharing starts one invitation.
   Future<String> contactInvitation() async {
     if (!_allowed || offline || _core.state.insecureStorage) {
       return shareInviteLink(_core.myInviteLink());
@@ -1224,11 +1237,20 @@ class MobileFallback {
 
   // Allow-list only aggregate counters and predefined enums. Never include a
   // peer, host, relay URL, queue identifier, message or exception text.
+  String _syncStage = 'idle', _syncError = 'none';
+  String _lastSubmit = 'none';
+  int _lastProof = 0;
+  bool get unsupportedBridge =>
+      _core.state.settings.torBridges && _core.torGateway is! TorExtensions;
+
   String deliveryReport() {
     int age(int ts) => ts == 0 ? -1 : max(0, (now() - ts) ~/ 1000);
     return [
       'transport=${_core.internet.path.name} validated=${_core.internet.validated} background=$_background',
       'simplex=$enabled running=${_client?.running == true} radioOnly=${_core.internet.radioOnly} failed=$failed',
+      'syncStage=$_syncStage failure=$_syncError proxyVerified=$privateTorReady unsupportedBridge=$unsupportedBridge',
+      'lastSubmit=$_lastSubmit receiptAgeSeconds=${age(_lastProof)} blockedPeers=${_quotaUntil.values.where((t) => t > now()).length}',
+      'joining=${_invites.values.where((r) => r['peer'] != null).length} missingRoutes=${_missingRoute.length} pendingReplies=${_retryReply.length}',
       'torReady=$torReady bridge=${activeBridge ?? "none"} onionService=$onionAvailable',
       'onionAttempts=$_onionAttempts onionConfirmed=$_onionConfirmed onionFallbacks=$_onionFallbacks onionCooling=${_onion?.cooling ?? 0}',
       'paired=$count unpaired=$unpaired lanes=$lanes subscribed=$subscribed pendingSubscription=$suspended',
@@ -1317,9 +1339,16 @@ class MobileFallback {
       _observedAt[k] = _retryClock.elapsedMilliseconds;
       if (active) {
         _suspendedSince.remove(k);
-      } else if (clock - (_suspendedSince[k] ??= clock) >= gap) {
+      } else if (clock - (_suspendedSince[k] ??= clock) >=
+          (urgent.any((id) => _liveSlots[id]?.contains(k.$2) == true)
+              ? min(3000, gap) : gap)) {
         repair = true;
       }
+    }
+    // During handover a failed subscription is more urgent than an idle
+    // review. Keep the existing global reconnect budget and avoid ping traffic.
+    if (suspended > 0 && (_hasWork || _core.state.call != null)) {
+      _nextHealth = min(_nextHealth, clock + 3000);
     }
     if (before != (subscribed, suspended)) _core.state.touch();
     if (_suspendedSince.isEmpty && subscribed > 0) _repairs = 0;
@@ -2444,6 +2473,10 @@ class MobileFallback {
   void _network() {
     _missingRoute.clear();
     _lastProbeScan = 0;
+    _lastInbox = 0;
+    _notified = true;
+    _syncError = 'none';
+    _syncStage = offline ? 'offline' : 'handover';
     _probeDelay.clear();
     _quietPolls = _extraPages = _idleSweeps = 0;
     if ((!enabled && !_autoConsent) || _closed) return;
@@ -2599,6 +2632,7 @@ class MobileFallback {
       int? port;
       if (_tor) {
         try {
+          _syncStage = 'tor';
           port = await _checkTor();
         } catch (_) {
           if (current() && _client?.running == true) await _shutdownClient();
@@ -2607,6 +2641,7 @@ class MobileFallback {
         if (!current()) return;
         if (port == null) throw StateError('Tor required');
       }
+      _syncStage = 'open';
       final engine = await _engine();
       if (!current()) return;
       if (engine.running && _torPort != port) {
@@ -2650,6 +2685,7 @@ class MobileFallback {
         // unusable networks adds no information. Always report recovery.
         if (!offline || !_reportedOffline || !wasRunning) {
           _reportedOffline = false;
+          _syncStage = 'network';
           await _reportRoute(engine);
           if (!current()) return;
           _reportedOffline = offline;
@@ -2657,6 +2693,7 @@ class MobileFallback {
         _deferredRebind = wasRunning && !offline && !due;
         if (wasRunning && !offline && due) {
           _reported = -1;
+          _syncStage = 'reconnect';
           await engine.reconnect().timeout(
             Duration(milliseconds: _core.tm('smpSnapshot')),
           );
@@ -2669,6 +2706,7 @@ class MobileFallback {
         // Android validation alone is insufficient. Re-read the engine's
         // live contact snapshot before permitting sends on any cached lane.
         if (!offline) {
+          _syncStage = 'snapshot';
           reboundPeers = await _snapshot(engine);
           if (!current()) return;
           final active = {for (final p in reboundPeers) p.connection: p.id};
@@ -2713,6 +2751,7 @@ class MobileFallback {
         }
       }
       if (!current()) return;
+      _syncStage = 'inbox';
       _listen(engine);
       final changed =
           (_receiver == null && await _drainActivity(engine)) || _notified;
@@ -3111,7 +3150,7 @@ class MobileFallback {
                 !expired &&
                 current() &&
                 available(id) &&
-                _slots[id] == slot &&
+                (_slots[id] == slot || _spares[id]?[_repairLane] == slot) &&
                 (_retryReply[slot] ?? 0) <= now()) {
               await _sendConfirmation(engine, peer, row);
             }
@@ -3128,6 +3167,7 @@ class MobileFallback {
                   ...row,
                 'conn': slot,
                 if (row['created'] is int) 'created': row['created'],
+                if (row['ticketHash'] is String) 'ticketHash': row['ticketHash'],
                 'cursor': page.cursor,
                 'latest': peer.latest,
               });
@@ -3181,15 +3221,22 @@ class MobileFallback {
         if (!current()) return;
         if (r.fresh || sweep || retry) _core.resendFor(r.id);
       }
-      if (sweep) await _health(engine, links, current);
+      if (sweep || (suspended > 0 && (_hasWork || _core.state.call != null))) {
+        await _health(engine, links, current);
+      }
       if (!current()) return;
       _syncFailures = _retryAt = 0;
+      _syncStage = 'ready';
+      _syncError = 'none';
       if (failed != _laneRetry.isNotEmpty) {
         failed = _laneRetry.isNotEmpty;
         _core.state.touch();
       }
-    } catch (_) {
+    } catch (error) {
       if (!current()) return;
+      _syncError = error is TimeoutException ? 'timeout'
+          : error is SxException && const {'consent','unsupportedBridge','sxBlocked','sxQuota','sxUnavailable'}.contains(error.code)
+          ? error.code : _syncStage;
       final delay = _fastBootstrap && _syncFailures < 2
           ? 1000 << _syncFailures
           : max(_tor ? 3000 : 0, 500 << min(_syncFailures, 6));
@@ -3253,14 +3300,22 @@ class MobileFallback {
     return live != null && live.isNotEmpty && live.every(_laneRetry.containsKey);
   }
 
-  bool contactReady(String id) => available(id) && !contactFailed(id);
+  bool hasSubscription(String id) =>
+      recentlyChecked(id, DeliveryPath.simplex);
+  bool blockedFor(String id) => (_quotaUntil[id] ?? 0) > now();
+  bool contactReady(String id) =>
+      available(id) && !contactFailed(id) && (_quotaUntil[id] ?? 0) <= now();
 
   String contactStatus(String id) {
     if (!enabled) return 'smpDisabledHint';
     if (!selected(id)) return 'smpExcludedHint';
     if (!_known(id)) return 'smpGuide';
     if (offline || _core.internet.radioOnly) return 'rtcOffline';
+    if (unsupportedBridge) return 'smpBridge208';
+    if (_syncError == 'consent') return 'smpTerms208';
+    if (_joining(id)) return 'smpJoining208';
     if (!privateTorReady) return 'smpTorWait';
+    if ((_quotaUntil[id] ?? 0) > now()) return 'smpBlocked208';
     if (contactFailed(id)) return 'net_retry';
     if (!torReady) return 'net_switching';
     if (available(id)) return 'mobileReady';
@@ -3395,7 +3450,7 @@ class MobileFallback {
 
   Future<void> prepareCallRoute(String id, {bool tapped = false}) async {
     if (!_allowed || !_known(id) || _core._suspendTraffic) return;
-    if (available(id)) return;
+    if (available(id) && !contactFailed(id)) return;
     final time = _retryClock.elapsedMilliseconds;
     if (!tapped && time - (_lastBootstrap[id] ?? -30000) < 30000) return;
     _lastBootstrap[id] = time;
@@ -3412,7 +3467,7 @@ class MobileFallback {
         identity == contact?.ik && !_core.state.lockedCall;
     if (!valid()) return;
     await _refreshContactSnapshot(id, immediate: tapped);
-    if (valid() && !available(id)) repair(id);
+    if (valid() && (!available(id) || contactFailed(id))) repair(id);
   }
 
   void repair(String id) {
@@ -3423,7 +3478,7 @@ class MobileFallback {
     _lastSync = _lastProbeScan = 0;
     _core._wakeReads(id);
     _probeContact(id);
-    if (failed || offline || (_tor && !torReady)) {
+    if (failed || offline || (_tor && !torReady) || _suspended(id)) {
       reconnect();
     } else {
       fire(sync());
@@ -4068,6 +4123,7 @@ class MobileFallback {
     void Function(int via, int item)? submitted,
   }) async {
     if ((_quotaUntil[id] ?? 0) > now()) {
+      _lastSubmit = 'blocked';
       throw const SxException('sxRequestFailed');
     }
     if (message != null) {
@@ -4206,8 +4262,11 @@ class MobileFallback {
             : engine.send(n, frame);
         item = await sending.timeout(Duration(milliseconds: timeout));
         via = n;
+        _lastSubmit = 'queued';
         break;
       } on SxException catch (error) {
+        _lastSubmit = const {'sxQuota','sxBlocked','sxInvalidText'}.contains(error.code)
+            ? error.code : 'rejected';
         if (error.code == 'sxQuota' || error.code == 'sxBlocked') {
           if (error.code == 'sxBlocked') {
             _quotaUntil[id] = now() + const Duration(hours: 1).inMilliseconds;
@@ -4216,6 +4275,7 @@ class MobileFallback {
         }
         _down(id, n);
       } on TimeoutException {
+        _lastSubmit = 'timeout';
         // A late native enqueue is still possible. Do not duplicate it.
         rethrow;
       } on FormatException {
@@ -4398,6 +4458,7 @@ class MobileFallback {
     final via = _value(m, 'smpVia', id);
     final sentAt = _value(m, 'smpAt', id);
     if (privateRoute == null && !onion && via != null && sentAt != null) {
+      _lastProof = now();
       _quotaUntil.remove(id);
       _confirmed(id, via, sentAt);
     }

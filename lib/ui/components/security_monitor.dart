@@ -140,6 +140,7 @@ class _Monitor extends StatelessWidget {
     final online = core.dbOrNull != null && state.ready;
     final smp = online && !incomplete && core.mobile.supported;
     final viaSmp = smp ? ids.where(core.mobile.contactReady).length : 0;
+    final confirmedSmp = viaSmp > 0 && !group && core.mobile.hasSubscription(id);
     final tor = smp && prefs.torSmp;
     final queued = state.outbox.values
         .where((m) => m.chatId == id && m.waiting)
@@ -282,7 +283,7 @@ class _Monitor extends StatelessWidget {
                 LucideIcons.shieldCheck,
                 'SimpleX SMP',
                 group ? count(viaSmp) : t(viaSmp > 0
-                    ? 'connected'
+                    ? (confirmedSmp ? 'connected' : 'smpUnknown208')
                     : const {'rtcPairing', 'smpTorWait', 'net_switching'}
                         .contains(core.mobile.contactStatus(id))
                         ? 'routeWaiting' : 'routeDown'),

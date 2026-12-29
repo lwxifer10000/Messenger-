@@ -157,13 +157,16 @@ extension _RemotePairing on MobileFallback {
       if (!_eligible(id, offer.ik)) throw RipploError('invite_network');
       final existing = _core.contactOf(id);
       if (existing != null &&
-          (paired(id) ||
+          ((paired(id) && !repair) ||
               _invites.values.any(
                 (r) => r['peer'] == id && r['ticket'] == offer.ticket,
               ))) {
         return existing;
       }
       final row = await _core.db.get('kv', _key(id));
+      if (row is Map && row['ticketHash'] == offer.ticket && existing != null) {
+        return existing;
+      }
       if ((row != null && !repair) || _joining(id)) {
         throw RipploError('invite_used');
       }
@@ -364,14 +367,23 @@ extension _RemotePairing on MobileFallback {
     if (!active() || !_eligible(id, card.ik)) return;
     // An ordinary Messenger invitation can also restore a missing route.
     // The verified card proof above must match the pinned identity on file.
-    final restore = _missingRoute.contains(id) && _verifiedForRepair(id) &&
+    // A verified, freshly authenticated invitation can repair a one-sided
+    // association even when our local native contact still reports ready.
+    final restore = _verifiedForRepair(id) && !_core.state.hidesChat(id) &&
         _core.contactOf(id)?.ik == b64(card.ik);
+    final parallel = restore && paired(id) && prior is Map &&
+        prior['conn'] is int && prior['conn'] != conn;
+    if (parallel && (_slots.containsValue(conn) ||
+        _spares.values.any((lanes) => lanes.containsValue(conn)))) {
+      await _discardInvite(conn);
+      return;
+    }
     final replacing = (row['target'] == id || row['repair'] == true || restore) &&
         _known(id) && !paired(id) && prior is Map &&
         prior['conn'] is int &&
         (prior['replyPending'] != true ||
             (prior['until'] is int && prior['until'] <= now()));
-    if (!replacing && prior != null && (prior is! Map || prior['conn'] != conn)) {
+    if (!parallel && !replacing && prior != null && (prior is! Map || prior['conn'] != conn)) {
       await _discardInvite(conn);
       return;
     }
@@ -406,8 +418,15 @@ extension _RemotePairing on MobileFallback {
       await _core.learnCard(card, 'link');
     }
     if (!active() || !_known(id) || (replacing && paired(id))) return;
-    await _core.db.put('kv', key, {
+    bool authorized() => active() && _known(id) &&
+        _core.contactOf(id)?.ik == b64(card.ik) &&
+        (!parallel || (_verifiedForRepair(id) && !_core.state.hidesChat(id)));
+    if (!authorized()) return;
+    // Keep the original route and cursor intact until the new lane is
+    // durably installed. Its own journal handles lost confirmations.
+    await _core.db.put('kv', parallel ? '$key/$conn' : key, {
       'conn': conn,
+      'ticketHash': row['ticket'],
       if (reply != null) ...{
         'reply': reply,
         'until': row['expires'],
@@ -415,11 +434,24 @@ extension _RemotePairing on MobileFallback {
         'replyPending': true,
       },
     });
-    if (!active() || !_known(id)) {
+    if (!authorized()) {
       _loaded.remove(id);
       return;
     }
-    _slots[id] = conn;
+    if (parallel) {
+      final lanes = {...?_spares[id], MobileFallback._repairLane: conn};
+      await _core.db.put('kv', '$key/spares', lanes);
+      if (!authorized()) {
+        _loaded.remove(id);
+        return;
+      }
+      _spares[id] = lanes;
+      _preferred[id] = peer.id;
+      _penaltyUntil.remove(peer.id);
+    } else {
+      _slots[id] = conn;
+    }
+    _lastSync = 0;
     _loaded.add(id);
     await _discardInvite(conn);
   }

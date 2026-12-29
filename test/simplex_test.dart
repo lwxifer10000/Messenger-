@@ -1,4 +1,5 @@
 import 'package:ripplo/simplex/tor.dart';
+import 'package:ripplo/util/qr_multipart_codec.dart';
 import 'dart:async' show Completer, StreamController;
 import 'dart:convert';
 import 'dart:io';
@@ -829,6 +830,73 @@ void main() {
       expect(a.state.msgs(b.id)!.where((m) => m.text == reply.text), hasLength(1));
     }, timeout: const Timeout(Duration(seconds: 70)));
   }
+
+  for (final onOwner in [true, false]) {
+    test('208 QR repairs one-sided SMP without nearby discovery owner=$onOwner', () async {
+      final x = onOwner ? _PartiallyRestored() : Mailbox();
+      final y = onOwner ? Mailbox() : _PartiallyRestored();
+      x.other = y;
+      y.other = x;
+      final a = await phone('Ada', x, legacy: false);
+      final b = await phone('Dan', y, legacy: false);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      final before = a.state.msgs(b.id)!.map((m) => m.id).toSet();
+      final old = onOwner ? a : b;
+      final other = onOwner ? b : a;
+      final key = 'smpFallback/${old.id}/${other.id}';
+      await old.core.db.put('kv', key, {'conn': 77, 'cursor': 42});
+      for (final (u, peer) in [(a, b), (b, a)]) {
+        await u.core.setVerified(peer.id, 'manual');
+        u.mesh.offline = true;
+        path(u, 'mobile', 2);
+        await u.core.changeSecurityProfile(SecurityProfile.maximum);
+        await u.core.mobile.enable(localPolicy, only: peer.id);
+      }
+      await waitFor(() => old.core.mobile.available(other.id));
+      final invite = await a.core.mobile.contactInvitation();
+      expect(a.core.mobile.invitationActive(invite), true);
+      expect(() => pairedQr(b.link, invite), throwsA(isA<RipploError>()));
+      final code = pairedQr(a.link, invite);
+      final assembled = createAssembler();
+      String? result;
+      for (final part in splitLink(code).reversed) {
+        result = assembled.add(part)?['link'] as String?;
+      }
+      expect(result, code);
+      expect(readPairedQr(result!).local, a.link);
+      expect(readPairedQr(a.link).remote, isNull);
+      await b.core.addContactFromLink(readPairedQr(result).remote!);
+      await waitFor(() => old.core.mobile.routeCount(other.id) == 2 &&
+          other.core.mobile.available(old.id), 16000);
+      for (final (u, peer) in [(a, b), (b, a)]) {
+        final m = await u.core.sendText(peer.id, '208 mobile ${u.id}');
+        await waitFor(() => m.status == 'delivered', 12000);
+        expect(m['deliveredViaTor'], true);
+        expect(peer.state.msgs(u.id)!.where((r) => r.text == m.text), hasLength(1));
+        expect(u.core.mobile.selected('unrelated'), false);
+        expect(u.state.neighbors, isEmpty);
+      }
+      expect(a.state.msgs(b.id)!.map((m) => m.id).toSet().containsAll(before), true);
+      expect((await old.core.db.get('kv', key) as Map)['conn'], 77);
+      expect(a.core.mobile.invitationActive(invite), false);
+    }, timeout: const Timeout(Duration(seconds: 55)));
+  }
+
+  test('208 unsupported stored bridge never falls through to plain SMP', () async {
+    final x = Mailbox();
+    final a = await phone('Ana', x, legacy: false);
+    a.state.settings['torBridges'] = true;
+    await a.core.mobile.enable(localPolicy);
+    expect(a.core.mobile.unsupportedBridge, true);
+    expect(a.core.mobile.torReady, false);
+    expect(x.running, false);
+    expect(a.core.mobile.deliveryReport(), contains('unsupportedBridge=true'));
+    await a.core.changeSecurityProfile(SecurityProfile.balanced);
+    a.core.mobile.reconnect();
+    await waitFor(() => a.core.mobile.torReady);
+    expect(x.proxy, isNotNull);
+  });
 
   test('207 idle safety sweeps stay bounded and interactive work takes priority', () {
     expect(MobileFallback.idleSweep(2000, 8, busy: false), 16000);

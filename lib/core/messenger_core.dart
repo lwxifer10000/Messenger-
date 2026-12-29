@@ -2800,7 +2800,12 @@ abstract class _Base {
     if (!valid()) return false;
     calls.lastStage = 'routing';
     calls.retries = 0;
-    final limit = initial.simplex == SimplexCallStatus.unpaired ? 100 : 40;
+    final live = dbOrNull != null;
+    if (live) rtc._routingReport(id, 'routing');
+    // Keep a cancellable foreground attempt alive across Tor bootstrap
+    // and a full reconnect cycle. Never dial later after leaving the view.
+    final limit = live && mobile.enabled && !mobile.torReady ? 400
+        : initial.simplex == SimplexCallStatus.unpaired ? 150 : 100;
     var recovering = initial.recover != null;
     initial.recover?.call();
     for (var i = 0; i < limit; i++) {
@@ -2809,12 +2814,21 @@ abstract class _Base {
       final access = callAccess(id);
       if (access == null) break;
       if (access.ready) return true;
+      if (live && (!mobile.enabled || !mobile.selected(id) ||
+          mobile.unsupportedBridge || mobile._syncError == 'consent' ||
+          mobile.blockedFor(id) || access.simplex == SimplexCallStatus.disabled)) {
+        break;
+      }
+      if (live && i % 20 == 19 && !mobile.offline) fire(mobile.sync());
       if (!recovering && access.recover != null) {
         recovering = true;
         access.recover!();
       }
     }
-    if (valid()) calls.lastStage = 'noRoute';
+    if (valid()) {
+      calls.lastStage = 'noRoute';
+      if (live) rtc._routingReport(id, 'noRoute');
+    }
     return false;
   }
 

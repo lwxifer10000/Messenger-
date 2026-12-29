@@ -156,6 +156,27 @@ ParsedCard parseLink(Object? text) {
 // the encrypted, single-use SimpleX connection after the recipient opts in.
 const remoteInvitePrefix = '${messengerInvitePrefix}s1.';
 const inviteLifetime = Duration(hours: 48);
+// The signed local card is only displayed on screen. The share action
+// continues to export just the single-use remote invitation.
+String pairedQr(String local, String remote) {
+  final card = parseLink(local);
+  final offer = parseRemoteInvite(remote);
+  if (offer == null || !equal(card.ik, offer.ik)) throw RipploError('bad_link');
+  return '$local~$remote';
+}
+
+({String local, String? remote}) readPairedQr(String text) {
+  final pos = text.indexOf('~$remoteInvitePrefix');
+  if (pos < 0) return (local: text, remote: null);
+  final local = text.substring(0, pos);
+  final remote = text.substring(pos + 1);
+  if (local.contains(remoteInvitePrefix) || remote.contains('~')) {
+    throw RipploError('bad_link');
+  }
+  pairedQr(local, remote);
+  return (local: local, remote: remote);
+}
+
 typedef RemoteInvite = ({
   String name,
   String id,

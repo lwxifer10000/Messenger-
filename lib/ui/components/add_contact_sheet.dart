@@ -7,7 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
 import '../../crypto/contact_card_codec.dart'
-    show RipploError, shareInviteLink, parseRemoteInvite, parseLink, formatId;
+    show RipploError, pairedQr, readPairedQr, shareInviteLink, parseRemoteInvite, parseLink, formatId;
 import '../../services/app_updater.dart' show projectUrl;
 import '../../translations.dart';
 import '../qr_code_encoder.dart';
@@ -51,6 +51,62 @@ class _AddContactSheetState extends State<AddContactSheet>
   String _tab = 'code';
   List<String> _parts = const [];
   String _link = '';
+  String? _onlineCode;
+  bool _localOnly = false, _preparing = false, _qrFailed = false;
+  int _revision = 0;
+  bool get _live => widget.inviteLink == null && identical(_state, api.state) &&
+      _state.ready && !_state.insecureStorage && api.core.mobile.supported;
+  bool get _online => _live && !_localOnly && api.core.mobile.enabled &&
+      !api.core.mobile.offline && !api.core.internet.radioOnly;
+
+  void _display(String value) {
+    _timer?.cancel();
+    _timer = null;
+    _parts = value.length <= partSize ? [value] : splitLink(value);
+    _frame = 0;
+    _cycleIfVisible();
+  }
+
+  Future<void> _prepareQr(int rev) async {
+    bool current() => mounted && rev == _revision && _tab == 'code' &&
+        ui.add != null && identical(ui.add, _seen) && !_verify && _online;
+    try {
+      final relay = api.core.mobile;
+      for (var i = 0; i < 60 && current() && !relay.torReady; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      if (!current() || !relay.torReady) return;
+      final code = await relay.contactInvitation();
+      if (!current() || !relay.invitationActive(code)) return;
+      final combined = pairedQr(_link, code);
+      if (combined.length > 20 * partSize) throw RipploError('bad_link');
+      _onlineCode = code;
+      _display(combined);
+    } catch (_) {
+      // Preserve the local card and allow an explicit retry.
+    } finally {
+      if (mounted && rev == _revision) {
+        setState(() {
+          _preparing = false;
+          _qrFailed = _onlineCode == null;
+          if (_qrFailed) _display(_link);
+        });
+      }
+    }
+  }
+
+  Future<void> _toggleQr() async {
+    final request = _seen;
+    if (!_localOnly && (_preparing || _onlineCode != null)) {
+      _localOnly = true;
+    } else {
+      if (!api.core.mobile.enabled) await enableSimplexRelay(context);
+      if (!mounted || request != _seen || !api.core.mobile.enabled) return;
+      _localOnly = false;
+      api.core.mobile.reconnect();
+    }
+    setState(_sync);
+  }
   int _frame = 0;
   String _progress = '';
   bool _busy = false;
@@ -95,6 +151,8 @@ class _AddContactSheetState extends State<AddContactSheet>
     _seen = ui.add;
     setState(() {
       _pasted.clear();
+      _onlineCode = null;
+      _localOnly = false;
       _applyRequest();
       _sync();
     });
@@ -112,11 +170,23 @@ class _AddContactSheetState extends State<AddContactSheet>
     _confirmRevoke = false;
     _progress = '';
     _assembler = createAssembler();
+    final rev = ++_revision;
+    _preparing = _qrFailed = false;
     if (ui.add == null || _tab != 'code') return;
     _link = widget.inviteLink?.call() ?? api.myInviteLink();
-    _parts = splitLink(_link);
-    _frame = 0;
-    _cycleIfVisible();
+    if (_online && !_verify) {
+      final cached = _onlineCode;
+      if (cached != null && api.core.mobile.invitationActive(cached)) {
+        _display(pairedQr(_link, cached));
+        return;
+      }
+      _onlineCode = null;
+      _preparing = true;
+      _parts = const [];
+      scheduleMicrotask(() => _prepareQr(rev));
+    } else {
+      _display(_link);
+    }
   }
 
   bool _visible = false;
@@ -174,6 +244,11 @@ class _AddContactSheetState extends State<AddContactSheet>
     }
     _busy = true;
     try {
+      final code = readPairedQr(text);
+      if (code.remote != null) {
+        text = _verify || !_live || api.core.mobile.offline ||
+            api.core.internet.radioOnly ? code.local : code.remote!;
+      }
       if (_verify) {
         final ok = await api.verifyByQr(ui.add!.id!, text);
         if (ok) unawaited(HapticFeedback.lightImpact());
@@ -215,7 +290,7 @@ class _AddContactSheetState extends State<AddContactSheet>
   bool _confirmRevoke = false;
   int get _unused =>
       widget.pending?.count() ??
-      (widget.state == null ? api.core.mobile.pendingInvites : 0);
+      (_live ? api.core.mobile.pendingInvites : 0);
 
   Future<void> _revoke() async {
     if (_sharing || !_confirmRevoke) return;
@@ -225,6 +300,11 @@ class _AddContactSheetState extends State<AddContactSheet>
     });
     try {
       await (widget.pending?.revoke() ?? api.core.mobile.revokeInvites());
+      if (mounted && _live) {
+        _localOnly = true;
+        _onlineCode = null;
+        _sync();
+      }
     } catch (_) {
       if (mounted) toast(t('msgActionError'));
     } finally {
@@ -244,17 +324,21 @@ class _AddContactSheetState extends State<AddContactSheet>
         final local = widget.inviteLink;
         // The global disclosure includes existing contacts. Offline QR and
         // verification remain independent of relay consent.
-        if (local == null && widget.state == null && !_verify) {
+        if (local == null && _live && !_verify && !_localOnly) {
           final mobile = api.core.mobile;
           if (mobile.supported && !mobile.enabled && !mobile.offline &&
               !api.core.internet.radioOnly && !_state.insecureStorage) {
             await enableSimplexRelay(context);
-            if (!mounted || !identical(request, ui.add) || _verify) return;
+            if (!mounted || !identical(request, ui.add) || _verify || !mobile.enabled) return;
           }
         }
         final link = local != null
             ? shareInviteLink(local())
-            : await api.core.mobile.contactInvitation();
+            : _localOnly
+                ? shareInviteLink(_link)
+                : _online && _onlineCode != null && api.core.mobile.invitationActive(_onlineCode!)
+                    ? _onlineCode!
+                    : await api.core.mobile.contactInvitation();
         if (!mounted || !identical(request, ui.add) || _verify) return;
         text = '${t("inviteShareText")}\n$link';
       }
@@ -396,6 +480,9 @@ class _AddContactSheetState extends State<AddContactSheet>
     final c = context.rc;
     final profile = _state.profile;
     final unused = _verify ? 0 : _unused;
+    final active = _online && _onlineCode != null &&
+        api.core.mobile.invitationActive(_onlineCode!);
+    final stale = !_localOnly && _onlineCode != null && !active;
     if (_confirmRevoke && unused > 0) {
       return Column(
         children: [
@@ -456,7 +543,17 @@ class _AddContactSheetState extends State<AddContactSheet>
                 ],
               ),
               const SizedBox(height: 12),
-              if (_parts.isNotEmpty)
+              if (_live && !_verify) ...[
+                RHint(t(_preparing ? 'torPending' : _qrFailed ? 'smpQrFailed'
+                    : active ? 'smpQrBoth' : 'smpQrLocal')),
+                if (!api.core.mobile.offline && !api.core.internet.radioOnly)
+                  RBtn(kind: RBtnKind.ghost,
+                    text: t(!_localOnly && (_preparing || _onlineCode != null)
+                        ? 'smpQrLocal' : 'smpQrEnable'),
+                    onTap: _sharing ? null : _toggleQr),
+              ],
+              if (stale) RHint(t('smpQrFailed')),
+              if (_parts.isNotEmpty && !stale)
                 LayoutBuilder(
                   builder: (context, box) => QrView(
                     _parts[_frame],
@@ -466,7 +563,7 @@ class _AddContactSheetState extends State<AddContactSheet>
                     semanticLabel: t('myCode'),
                   ),
                 ),
-              if (_parts.length > 1) ...[
+              if (_parts.length > 1 && !stale) ...[
                 const SizedBox(height: 12),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -502,7 +599,7 @@ class _AddContactSheetState extends State<AddContactSheet>
         RBtn(
           block: true,
           icon: LucideIcons.send,
-          onTap: _sharing ? null : _share,
+          onTap: _sharing || _preparing ? null : _share,
           text: t(_sharing ? 'mobileBusy' : 'inviteFriend'),
         ),
         const SizedBox(height: 5),

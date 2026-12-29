@@ -387,6 +387,8 @@ void main() {
       'smpTorWait',
       'smpPrivateHint',
       'smpLostHint',
+      'smpBlocked208', 'smpBridge208', 'smpTerms208', 'smpQrBoth', 'smpQrLocal',
+      'smpQrEnable', 'smpQrFailed', 'smpTorStandard', 'smpJoining208', 'smpUnknown208',
       'rtcPairing',
       'rtcInvite',
       'torReadWarning',

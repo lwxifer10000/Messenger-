@@ -1000,6 +1000,22 @@ void main() {
       },
     );
 
+    test('208 upgrade preserves explicit direct permission without changing opt-outs', () async {
+      await a.core.db.put('kv', 'rtcCalls/${a.id}/${b.id}', {'v': 1, 'mode': 'direct'});
+      await a.core.close();
+      cores.remove(a.core);
+      final again = Core(mesh: a.mesh, raw: a.core.raw, notifier: (_) {},
+          legacyRouteAdapters: false, mobileFactory: () async => x,
+          torGateway: MailboxGateway(), rtcFactory: () => left);
+      cores.add(again);
+      await again.init();
+      network(a, 'mobile', 3);
+      await waitFor(() => again.mobile.available(b.id), 15000);
+      expect(again.rtc.options(b.id)?.direct, true);
+      await again.rtc.configure(b.id, null);
+      expect(again.rtc.options(b.id), isNull);
+    });
+
     for (final mode in [
       'invalid TURN',
       'opt-out',
