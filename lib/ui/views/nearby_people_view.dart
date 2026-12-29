@@ -9,7 +9,6 @@ import '../components/location_sheet.dart'
 import '../components/offline_atlas.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart' show listEquals;
-import 'package:flutter/widgets.dart' show ClampingScrollPhysics;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -450,7 +449,9 @@ class _PeopleViewState extends State<PeopleView> {
 
     Future<void> change(bool on) async {
       if (_savingVisibility || !widget.live || !_current ||
-          widget.lock?.locked == true || !identical(state, api.state)) return;
+          widget.lock?.locked == true || !identical(state, api.state)) {
+        return;
+      }
       if (settings.maximum || settings.nearbyOff) {
         toast(t(settings.maximum ? 'monitorLocked' : 'nearbyOff'));
         return;
