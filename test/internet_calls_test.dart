@@ -2,7 +2,6 @@ import 'package:ripplo/crypto/contact_card_codec.dart' show RipploError;
 import 'support/audio_proxy.dart';
 import 'support/relay_fixture.dart';
 import 'package:ripplo/routing/mqtt_relay.dart';
-import 'package:ripplo/simplex/call_quic.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:convert' as convert;
@@ -385,14 +384,6 @@ void main() {
     );
   }
 
-  test('direct 192 QUIC excludes local and reserved destinations', () {
-    for (final ip in ['127.0.0.1','169.254.1.1','100.64.1.2','10.1.2.3',
-        '192.168.3.4','[::1]','[fe80::1]','[::ffff:127.0.0.1]','[2001:db8::1]']) {
-      expect(IrohSession.publicSocket('$ip:12000'), isFalse);
-    }
-    expect(IrohSession.publicSocket('[2606:4700:4700::1111]:56000'), isTrue);
-  });
-
   for (final video in [false, true]) {
     test('198 verified mobile call cannot bypass SMP video=$video', () async {
       final broker = RelayFixture();
@@ -419,17 +410,12 @@ void main() {
         await u.core.setVerified(other.id, 'manual');
         await u.core.mobile.enable(await u.core.mobile.policy());
         u.core.rtc.approveDirectCall = (peers) async => peers.single == other.id;
-        expect(u.core.callRelayReady(other.id), false);
         expect(u.core.mobile.paired(other.id), false);
-        await expectLater(u.core.setCallRelay(true), throwsA(isA<RipploError>()));
-        expect(u.core.callRelayReady(other.id), false);
       }
       expect(a.core.relayConnected(b.id), false);
       expect(a.core.callAccess(b.id)?.ready, isNot(true));
       expect(left.started || right.started, false);
       expect(b.state.call, isNull);
-      await a.core.setCallRelay(false);
-      expect(a.core.callRelayReady(b.id), false);
     });
   }
 
@@ -540,7 +526,7 @@ void main() {
     a.core.hangUp();
   }, timeout: const Timeout(Duration(seconds: 65)));
 
-  for (final mode in ['allow', 'decline', 'tls', 'hot', 'onion']) {
+  for (final mode in ['allow', 'decline', 'tls', 'hot', 'onion', 'forced', 'forcedOffline']) {
   test(
     'direct 190 Maximum Tor signaling and isolated chat: $mode',
     () async {
@@ -614,7 +600,19 @@ void main() {
       await proxy.start();
       addTearDown(proxy.close);
       a.core.rtc.audioControl = b.core.rtc.audioControl = proxy;
-      if (mode == 'onion' || mode == 'hot') {
+      if (mode == 'forcedOffline') {
+        a.core.rtc.armTorTest(true);
+        network(a, 'none', 3);
+        await waitFor(() => !a.core.mobile.torReady);
+        await expectLater(a.core.startCall(b.id), throwsA(isA<RipploError>()));
+        expect(a.state.call, isNull);
+        expect(b.state.call, isNull);
+        expect(left.started || right.started, false);
+        expect(proxy.polls, 0);
+        return;
+      }
+      if (mode == 'forced') a.core.rtc.armTorTest(true);
+      if (mode == 'onion' || mode == 'hot' || mode == 'forced') {
         right.reject = mode == 'onion';
         await call();
         if (mode == 'hot') {
@@ -639,6 +637,25 @@ void main() {
         expect(note['deliveredViaTor'], true);
         final id = a.state.call?.id;
         network(b, 'wifi', 3);
+        if (mode == 'forced') {
+          expect(a.core.rtc.testArmed, isFalse);
+          await waitFor(() => b.core.internet.path == InternetPath.wifi);
+          await pause(500);
+          expect([left, right, replacementA, replacementB].any((l) => l.started), false);
+          for (final u in [a, b]) {
+            final report = u.core.rtc.torReport!;
+            expect(report['mode'], 'Tor only');
+            expect(report['path'], 'Tor AV');
+            for (final field in ['torAudioTx', 'torAudioRx', 'torVideoTx', 'torVideoRx']) {
+              expect(report[field], greaterThan(0));
+            }
+            expect(report.toString(), isNot(contains(u.id)));
+          }
+          a.core.hangUp();
+          await waitFor(() => proxy.removed == 2);
+          expect(a.core.rtc.torReport!['onionOpened'], true);
+          return;
+        }
         await waitFor(() => replacementA.opened && replacementB.opened, 8000);
         expect(a.state.call?.id, id);
         expect(a.state.call?['reserveRoute'], isNull);

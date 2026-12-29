@@ -74,7 +74,6 @@ part 'messenger_invites.dart';
 part 'messenger_rtc.dart';
 part 'call_reserve.dart';
 part 'reserve_video.dart';
-part 'direct_chat.dart';
 part 'messenger_handover.dart';
 part 'messenger_transfers.dart';
 part 'messenger_nostr_files.dart';
@@ -272,11 +271,6 @@ class DiscoverRound {
 
 abstract class _Base {
   final RelayDial? relayDial;
-  final _callBuses = <RelayBus>[];
-  final _callMembers = <String, (Contact, String)>{};
-  int _callEpoch = 0;
-  bool callRelayReady(String id) => _callBuses.isNotEmpty && _callMember(id) &&
-      _callBuses.any((bus) => bus.peers[id]?.connected == true);
   final _buses = <RelayBus>[];
   final _relayMembers = <String, (Contact, String)>{};
   Timer? _relayTimer;
@@ -430,10 +424,12 @@ abstract class _Base {
     CallCamera? camera,
     this.raw,
     this.mobileFactory,
-    this.legacyRouteAdapters = true,
+    bool legacyRouteAdapters = true,
     this.torGateway,
     this.rtcFactory,
-  }) : state = state ?? RipploState(),
+  }) : legacyRouteAdapters = legacyRouteAdapters && !Platform.isAndroid &&
+           !Platform.isIOS && !const bool.fromEnvironment('dart.vm.product'),
+       state = state ?? RipploState(),
        timing = {...defaultTiming, ...timing} {
     this.notifier =
         notifier ?? (n) => fire(mesh.notify(n.title, n.body, n.chatId));
@@ -445,7 +441,9 @@ abstract class _Base {
       final n = neighborOf(id, node);
       // Once both people opt in, retain video on Internet instead of dropping
       // to voice-only Bluetooth when the local Wi-Fi link disappears.
-      if (this.state.settings.relayOnly || rtc._carriesMedia(id)) return null;
+      if (this.state.settings.relayOnly || rtc._carriesMedia(id) ||
+          (this.state.call?['torTest'] == true &&
+           this.state.call?.status != 'ended' && this.state.call?.peer == id)) { return null; }
       if (canInviteRtc(id) &&
           (calls.prefersRelay(id) ||
               n?.medium == 'ble' ||
@@ -609,6 +607,9 @@ abstract class _Base {
                   this.state.call?.id == body['id'] &&
                       this.state.call?.status != 'ended');
           final offering = body['k'] == 'offer';
+          if (offering && body['torTest'] == true) {
+            return valid() && rtc.available(id) && await rtc._signal(id, body);
+          }
           if (rtc.owns(id) && (offering || body['k'] == 'received198' ||
               body['k'] == 'presented198')) {
             return valid() && await rtc._signal(id, body);
@@ -1274,7 +1275,6 @@ abstract class _Base {
   final bridges = <String>{};
   final askedAt = <String, int>{};
   final byed = <String>{};
-  late final _directChat = _DirectChat(this);
   _DeliveryQueue _delivery = _DeliveryQueue();
   final lastTyping = <String, int>{};
   final typingTimers = <String, Timer>{};
@@ -2310,9 +2310,6 @@ abstract class _Base {
     logTimer?.cancel();
     logTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (Platform.isAndroid || relayDial != null) {
-        if (_callMembers.length != (_callBuses.firstOrNull?.contacts.length ?? 0)) {
-          _stopCallBuses();
-        }
         if (_relayMembers.length !=
             (_buses.firstOrNull?.contacts.length ?? 0)) {
           _stopRelays();
@@ -2365,7 +2362,6 @@ abstract class _Base {
     }
     _acceptTimers.clear();
     _inviteJobs.clear();
-    _directChat.close();
     _delivery.close();
     xftp._close();
     documents.cancel(remote: true);
@@ -2828,7 +2824,12 @@ abstract class _Base {
   Future<void> _startCall(String id, bool video) async {
     if (!canCall(contactOf(id))) throw RipploError('call_no_contact');
     if (groupCalls.busy) throw RipploError('call_busy');
-    return calls.start(id, video: video);
+    if (state.call != null && state.call?.status != 'ended') {
+      throw RipploError('call_busy');
+    }
+    final test = rtc._consumeTest();
+    if (test && !rtc.available(id)) throw RipploError('call_no_link');
+    return calls.start(id, video: video, torTest: test);
   }
 
   Future<void> acceptCall() async {
@@ -3368,7 +3369,6 @@ abstract class _Base {
       return;
     }
     _changingProfile = true;
-    _directChat.close();
     mobile.clearPrivateRoutes();
     final wasMaximum = prefs.maximum;
 
@@ -3447,23 +3447,6 @@ abstract class _Base {
       }
       state.touch();
     }
-  }
-
-  Future<void> setCallRelay(bool allow) async {
-    if (profileBusy || _delivery.closed || allow) {
-      throw RipploError('privacyBusy');
-    }
-    final prefs = state.settings;
-    if (!allow) {
-      prefs['callRelay198'] = false;
-      _stopCallBuses();
-      state.touch();
-    }
-    await db.put('kv', 'settings', {...prefs, 'callRelay198': allow});
-    if (_delivery.closed || !identical(prefs, state.settings)) return;
-    prefs['callRelay198'] = allow;
-    state.touch();
-    _scheduleRelays();
   }
 
   Future<void> setPublicRelays(bool allow) async {

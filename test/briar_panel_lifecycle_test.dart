@@ -7,7 +7,7 @@ import 'package:ripplo/ui/design_tokens.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/messenger_core.dart';
 import 'package:ripplo/routing/private_routes.dart';
-import 'package:ripplo/ui/components/private_route_card.dart';
+import 'support/retired/private_route_card.dart';
 
 class _Window extends BriarWindow {
   _Window() : super('slot', () => true, () async => {}, (_) async {});

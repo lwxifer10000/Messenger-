@@ -26,7 +26,6 @@ extension _Internet on _Base {
     Uint8List payload,
     bool Function() active, {
     int? lane,
-    _ChatLane? chatLane,
     SxFile? xfile,
     void Function(Future<void> Function())? deferOffer,
     void Function()? onBlocked,
@@ -88,26 +87,7 @@ extension _Internet on _Base {
       }
       final decoded = jsonDecode(unutf8(r.plaintext));
       if (decoded is! Map<String, dynamic>) return;
-      if (chatLane != null) {
-        if (!enabled() ||
-            decoded['sid'] != chatLane.id ||
-            !_msgWireId(decoded['id'])) {
-          return;
-        }
-        if (decoded['t'] == 'rtcChatSaved1') {
-          final ack = chatLane.acks[decoded['id']];
-          if (ack != null && !ack.isCompleted) ack.complete(true);
-          accepted = true;
-          return;
-        }
-        if (decoded['t'] != 'msg' || decoded['att'] != null) return;
-      } else if (decoded['t'] == 'rtcChat1') {
-        if (enabled() && privateRoute == null && xfile == null && lane != null) {
-          fire(_directChat.signal(id, decoded));
-        }
-        accepted = true;
-        return;
-      }
+      if (const {'rtcChat1', 'rtcChatSaved1', 'iroh1'}.contains(decoded['t'])) return;
       if (privateRoute != null) {
         if (const {
           'group',
@@ -334,7 +314,7 @@ extension _Internet on _Base {
         return;
       }
       if (body['t'] == 'rtcCall') {
-        if (body['k'] == 'offer' && deferOffer != null) {
+        if (const {'offer','torOffer200'}.contains(body['k']) && deferOffer != null) {
           deferOffer(() async {
             if (!session.closed &&
                 identical(contactOf(id), peer) &&

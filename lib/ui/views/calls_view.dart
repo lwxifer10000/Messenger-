@@ -305,8 +305,6 @@ class _CallsViewState extends State<CallsView> {
               Text(
                 core.rtc.options(id)?.direct == true
                     ? t('directCallShort')
-                    : core.rtc.checkedRecently(id)
-                    ? (ro ? 'TURN testat recent' : 'TURN tested recently')
                     : access?.local == true
                     ? (ro ? 'Disponibil local' : 'Local connection available')
                     : core.rtc.options(id) == null

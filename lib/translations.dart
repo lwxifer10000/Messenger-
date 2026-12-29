@@ -5,16 +5,12 @@ import 'package:flutter/foundation.dart';
 import 'data/theme_language_prefs.dart';
 
 const Map<String, String> _en = {
-  'directChat': 'Direct messages and files',
-  'directChatHint': 'Opt in on both phones. This contact can see your IP when connecting. Call consent is separate.',
-  'directChatBlocked': 'Maximum Privacy suspends direct messaging and file transfers.',
   'directCallShort': 'Direct WebRTC · IP visible to participants',
   'directCallTitle': 'Direct call',
   'directCallWarning': 'Participants and STUN services (Cloudflare and STUNTMAN) can see your IP during P2P attempts, including retries. Allow this for this call?',
   'directCallTor': 'Online messages and invitations use SimpleX over Tor. Compatible calls switch to Tor if P2P fails.',
   'directCallAllow': 'Allow this call',
   'directCallExplain': 'Tor may increase delay and reduce video quality. The call ends if neither route works.',
-  'monitorDirectChat': 'Contacts with your permission for P2P. Connecting can reveal your IP. This count includes inactive connections.',
   'monitorDirectCall': 'Contacts configured for direct calls. Participants may see your IP. The count does not indicate active calls.',
   'torResumeProfile': 'Return to Maximum Privacy to send via Tor',
   'torPending': 'Waiting for Tor',
@@ -99,8 +95,6 @@ const Map<String, String> _en = {
       'Direct links currently detected. This does not confirm delivery.',
   'monitorSmp':
       'Contacts with a paired route and a running relay client. Delivery needs a separate receipt.',
-  'monitorTurn':
-      'Contacts configured for relay-only WebRTC. This does not confirm an active call or a reachable relay.',
   'monitorPrivacy': 'Privacy controls',
   'monitorOn': 'On',
   'monitorOff': 'Off',
@@ -400,28 +394,10 @@ const Map<String, String> _en = {
   'rtcPaste': 'Paste and accept invitation',
   'torReadWarning': 'Read receipts go through Tor. Your contact can still learn when you read messages. Both people must enable receipts.',
 
-  'rtcForgetHint':
-      'Calling this contact will be disabled. Saved TURN credentials for this contact will be deleted.',
-  'rtcForgetConfirm': 'Disable calls',
-  'rtcWifiHandover': 'Continue calls over the internet',
-  'rtcWifiHint':
-      'If Wi-Fi Direct, local Wi-Fi or Bluetooth drops, both phones must allow switching to the internet. Data charges may apply.',
   'callWifiHandover': 'Switching to the internet…',
   'rtcEnabled': 'WebRTC calls enabled',
   'rtcIntro': 'Calls use direct WebRTC with your approval, then Tor if needed.',
-  'rtcUser': 'TURN username',
-  'rtcPassword': 'TURN password',
-  'rtcInvalid': 'Check the TURN host, port, username and password.',
   'streamTurn': 'WebRTC transfer. A direct connection may reveal your IP. Data charges may apply.',
-  'rtcTurn': 'TURN relay',
-  'rtcRelayHint':
-      'Use turns:host:port for TLS or turn:host:port for UDP and TCP without TLS. Media stays encrypted. Enter client credentials from your provider. Traffic charges may apply.',
-  'rtcCheck': 'Test TURN relay',
-  'rtcChecking': 'Testing relay…',
-  'rtcVerified':
-      'The relay allocated an address. This test does not call your contact.',
-  'rtcUnverified':
-      'Relay unavailable. Check your connection and try again.',
   'rtcEngineFailed':
       'WebRTC could not start. Check the app version on both devices.',
   'rtcGatherFailed':
@@ -451,16 +427,7 @@ const Map<String, String> _en = {
       'Use a Messenger invitation to pair online, or connect nearby. SimpleX carries encrypted messages over Wi-Fi or mobile data.',
   'smpDisclosure':
       'Messenger is an independent client for the SimpleX network. Pair by invitation or nearby. Online messages use SimpleX over Tor exclusively. Direct connections can reveal your IP to contacts. Operators ({providers}) temporarily store encrypted messages. Data charges may apply.',
-  'nostrTransport': 'Messaging via Nostr',
-  'brambleTransport': 'Messaging via Briar',
-  'onionTransport': 'Direct Onion P2P',
   'transportOff': 'Off',
-  'nostrDisclosure':
-      'For verified contacts. Relays see metadata and your IP outside Maximum Privacy. Tor uses an exit node. The same mailbox can link sessions.',
-  'brambleDisclosure':
-      'Bramble connects verified contacts over Tor or shares your local address on compatible Wi-Fi. Maximum Privacy uses Tor only.',
-  'onionPolicy':
-      'Maximum Privacy routes SimpleX and Nostr through Tor and uses onion addresses for Briar. Turning off P2P keeps Tor active.',
   'automaticWaiting': 'Waiting for pairing',
   'mobileFallback': 'SimpleX messaging',
   'mobileHint': 'Send messages over Wi-Fi or mobile data.',
@@ -780,7 +747,6 @@ const Map<String, String> _en = {
   'mute_43200': '1 month (30 days)',
   'saveFailed': 'Could not save',
   'emptyRecent': 'No recent emoji in this session',
-  'rtcPrivacyHint': 'Your TURN provider sees your IP. If the relay is unavailable, the call will not connect.',
   'chats': 'Chats',
   'people': 'Find people',
   'settings': 'Settings',
@@ -1619,16 +1585,12 @@ const Map<String, String> _en = {
   'githubProfile': 'GitHub profile',
 };
 const Map<String, String> _ro = {
-  'directChat': 'Mesaje și fișiere directe',
-  'directChatHint': 'Ambele persoane trebuie să permită P2P. Contactul îți poate vedea IP-ul la conectare. Apelurile au acord separat.',
-  'directChatBlocked': 'Maximum Privacy suspendă mesajele și transferurile directe.',
   'directCallShort': 'WebRTC direct · IP vizibil participanților',
   'directCallTitle': 'Apel direct',
   'directCallWarning': 'Participanții și serviciile STUN (Cloudflare și STUNTMAN) îți pot vedea IP-ul la conectarea P2P și la reîncercări. Permiți acest lucru pentru apelul curent?',
   'directCallTor': 'Mesajele online și invitațiile folosesc SimpleX prin Tor. Apelurile compatibile trec pe Tor dacă P2P eșuează.',
   'directCallAllow': 'Permite acest apel',
   'directCallExplain': 'Tor poate crește întârzierea și reduce calitatea video. Apelul se încheie dacă ambele rute eșuează.',
-  'monitorDirectChat': 'Contacte pentru care ai permis P2P, inclusiv cele deconectate. La conectare îți pot vedea IP-ul.',
   'monitorDirectCall': 'Contacte cu apeluri directe configurate. Participanții îți pot vedea IP-ul. Numărul include și contacte fără apel activ.',
   'torResumeProfile': 'Revino la Maximum Privacy pentru a trimite prin Tor',
   'torPending': 'Se așteaptă conexiunea Tor',
@@ -1712,8 +1674,6 @@ const Map<String, String> _ro = {
   'monitorNearby': 'Legături directe detectate acum. Nu confirmă livrarea.',
   'monitorSmp':
       'Contacte cu rută asociată și client de releu pornit. Livrarea necesită confirmare separată.',
-  'monitorTurn':
-      'Contacte configurate pentru WebRTC exclusiv prin releu. Nu confirmă un apel activ sau accesibilitatea releului.',
   'monitorPrivacy': 'Controale de confidențialitate',
   'monitorOn': 'Activ',
   'monitorOff': 'Inactiv',
@@ -2017,27 +1977,10 @@ const Map<String, String> _ro = {
   'rtcPaste': 'Lipește și acceptă invitația',
   'torReadWarning': 'Confirmările trec prin Tor. Contactul poate afla când citești mesajele. Amândoi trebuie să activați confirmările.',
 
-  'rtcForgetHint':
-      'Apelurile cu acest contact vor fi dezactivate. Datele de acces TURN salvate pentru acest contact vor fi șterse.',
-  'rtcForgetConfirm': 'Dezactivează apelurile',
-  'rtcWifiHandover': 'Continuă apelurile prin internet',
-  'rtcWifiHint':
-      'Dacă se pierde legătura Wi-Fi, Wi-Fi Direct sau Bluetooth, ambele telefoane trebuie să permită trecerea la internet. Se pot aplica tarife de date.',
   'callWifiHandover': 'Se trece la internet…',
   'rtcEnabled': 'Apeluri WebRTC activate',
   'rtcIntro': 'Apelurile folosesc WebRTC direct cu acordul tău, apoi Tor dacă este necesar.',
-  'rtcUser': 'Utilizator TURN',
-  'rtcPassword': 'Parolă TURN',
-  'rtcInvalid': 'Verifică gazda, portul, utilizatorul și parola TURN.',
   'streamTurn': 'Transfer WebRTC. O conexiune directă îți poate dezvălui IP-ul. Datele pot fi taxate.',
-  'rtcTurn': 'Releu TURN',
-  'rtcRelayHint':
-      'Folosește turns:gazdă:port pentru TLS sau turn:gazdă:port pentru UDP și TCP fără TLS. Apelul rămâne criptat. Introdu datele de acces de la furnizor. Se pot aplica tarife.',
-  'rtcCheck': 'Testează releul TURN',
-  'rtcChecking': 'Se verifică releul…',
-  'rtcVerified': 'Releul a alocat o adresă. Testul nu apelează contactul.',
-  'rtcUnverified':
-      'Releu indisponibil. Verifică rețeaua și reîncearcă.',
   'rtcEngineFailed':
       'WebRTC nu a putut porni. Verifică versiunea aplicației pe ambele telefoane.',
   'rtcGatherFailed':
@@ -2069,16 +2012,7 @@ const Map<String, String> _ro = {
       'Asociați telefoanele prin invitație sau în apropiere. SimpleX transmite mesajele criptate prin Wi-Fi sau date mobile.',
   'smpDisclosure':
       'Messenger este un client independent pentru rețeaua SimpleX. Asociere prin invitație sau în apropiere. Mesajele online folosesc exclusiv SimpleX prin Tor. Conexiunile directe pot dezvălui contactelor adresa ta IP. Operatorii ({providers}) stochează temporar mesaje criptate. Se pot aplica tarife de date.',
-  'nostrTransport': 'Mesagerie prin Nostr',
-  'brambleTransport': 'Mesagerie prin Briar',
-  'onionTransport': 'Conexiune directă Onion P2P',
   'transportOff': 'Dezactivată',
-  'nostrDisclosure':
-      'Pentru contacte verificate. Releele văd metadatele și, în afara Maximum Privacy, IP-ul tău. Tor folosește un nod de ieșire. Aceeași adresă Nostr poate lega sesiunile.',
-  'brambleDisclosure':
-      'Bramble conectează contactele verificate prin Tor sau comunică adresa locală pe rețele Wi-Fi compatibile. Maximum Privacy folosește exclusiv Tor.',
-  'onionPolicy':
-      'În Maximum Privacy, SimpleX și Nostr folosesc Tor, iar Briar folosește adrese onion. Oprirea conexiunii P2P păstrează Tor activ.',
   'automaticWaiting': 'În așteptarea asocierii',
   'mobileFallback': 'Mesagerie prin SimpleX',
   'mobileHint': 'Trimite mesaje prin Wi-Fi sau date mobile.',
@@ -2407,7 +2341,6 @@ const Map<String, String> _ro = {
   'mute_43200': '1 lună (30 de zile)',
   'saveFailed': 'Salvarea a eșuat',
   'emptyRecent': 'Niciun emoji recent în această sesiune',
-  'rtcPrivacyHint': 'Furnizorul TURN îți vede adresa IP. Dacă releul nu este disponibil, apelul nu se conectează.',
   'chats': 'Conversații',
   'people': 'Caută persoane',
   'settings': 'Setări',

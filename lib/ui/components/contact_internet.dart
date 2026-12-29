@@ -40,17 +40,12 @@ class ContactInternet extends StatefulWidget {
     this.smpCount = 0,
     this.onRtc,
     this.rtcEnabled = false,
-    this.relayOnly = false,
-    this.chatAllowed = false,
-    this.chatRestricted = false,
-    this.onChatChanged,
   });
   final InternetPath path;
   final bool radioOnly;
   final int smpCount;
   final VoidCallback? onRtc;
-  final bool rtcEnabled, relayOnly, chatAllowed, chatRestricted;
-  final Future<void> Function(bool)? onChatChanged;
+  final bool rtcEnabled;
   final bool smpEnabled, smpPaired, smpConnecting, smpOffline, smpFailed;
   final Future<void> Function(bool)? onSmpChanged;
   final VoidCallback? onReconnect;
@@ -139,21 +134,6 @@ class _ContactInternetState extends State<ContactInternet> {
             t('mobileReconnect'),
             onTap: widget.onReconnect,
           ),
-        if (enabled && widget.smpPaired && widget.onChatChanged != null)
-          REntry(
-            LucideIcons.messageCircle,
-            t('directChat'),
-            subtitle: RHint(
-              t(widget.chatRestricted ? 'directChatBlocked' : 'directChatHint'),
-            ),
-            trailing: RSwitch(
-              value: !widget.chatRestricted && widget.chatAllowed,
-              label: t('directChat'),
-              onChanged: busy || widget.chatRestricted
-                  ? null
-                  : (v) => _toggle(v, widget.onChatChanged),
-            ),
-          ),
         if (enabled && widget.onRtc != null)
           REntry(
             LucideIcons.phone,
@@ -162,8 +142,6 @@ class _ContactInternetState extends State<ContactInternet> {
                 ? RHint(t('rtcRepair'))
                 : !widget.rtcEnabled
                 ? RHint(t('rtcOff'))
-                : widget.relayOnly
-                ? RHint(t('rtcTurn'), color: c.ok)
                 : RHint(t('directCallShort')),
             iconColor: widget.rtcEnabled ? c.ok : null,
             opens: true,

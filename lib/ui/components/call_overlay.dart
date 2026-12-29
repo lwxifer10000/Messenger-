@@ -433,10 +433,12 @@ class _CallOverlayState extends State<CallOverlay> {
         'l2cap' || 'ble' => 'Bluetooth',
         _ => null,
       };
-      final route = c['reserveRoute'] as String? ?? (c['directRtc'] == true
+      final route = c['reserveRoute'] as String? ?? (c['torTest'] == true
+          ? 'Tor · Test'
+          : c['directRtc'] == true
           ? (c['viaTurn'] == true ? 'WebRTC · TURN' : 'WebRTC')
           : c['simplexCall'] == true
-          ? 'SimpleX · WebRTC'
+          ? 'SimpleX · WebRTC P2P'
           : switch (c['internetPath']) {
               'mobile' => t('routeMobile'),
               'internet' => t('callInternet'),
@@ -456,7 +458,9 @@ class _CallOverlayState extends State<CallOverlay> {
               else if (raw['ctx'] == 'none')
                 'ctx': t('callStreamOff'),
             };
-      final rtt = c['relayRttMs'];
+      final report = c['simplexCall'] == true && identical(_state, api.state)
+          ? api.core.rtc.torReport : null;
+      final rtt = c['relayRttMs'] ?? report?['rttMs'];
       final latency = route != null && rtt is int && rtt > 0
           ? "${t('callRoundTrip', {'ms': rtt})} · "
           : '';
@@ -549,6 +553,8 @@ class _CallOverlayState extends State<CallOverlay> {
                               'out': _sentRate(c, video),
                               'in': video.receivedFps,
                             }),
+                          if (report != null && c['reserveRoute'] != null)
+                            'Tor ↑${report["torTxKbps"]} ↓${report["torRxKbps"]} kb/s',
                           if (voiceGaps.isNotEmpty) voiceGaps,
                           latency + t('callStats', {...stats}),
                         ].join('\n'),

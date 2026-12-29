@@ -141,13 +141,13 @@ void main() {
       expect(find.byType(EditableText), findsNothing);
       expect(find.byType(RSwitch), findsNothing);
       expect(find.text(t('rtcStop')), findsNothing);
-      expect(find.text(t('rtcCheck')), findsNothing);
+      expect(find.textContaining('TURN'), findsNothing);
       expect(find.text(t('directCallShort')), findsOneWidget);
       expect(find.text(t('directCallExplain')), findsOneWidget);
       expect(find.textContaining('TURN'), findsNothing);
       expect(tester.takeException(), isNull);
     });
-    testWidgets('Saved relays retain the separate relay check $theme', (
+    testWidgets('Legacy relays stay disabled and never expose credentials $theme', (
       tester,
     ) async {
       await pumpScreen(
@@ -157,8 +157,8 @@ void main() {
         ),
         theme: theme,
       );
-      expect(find.text(t('rtcCheck')), findsOneWidget);
-      expect(find.text(t('rtcEnabled')), findsOneWidget);
+      expect(find.textContaining('TURN'), findsNothing);
+      expect(find.text(t('rtcOff')), findsOneWidget);
       expect(find.text(t('directCallShort')), findsNothing);
       expect(find.textContaining('secret'), findsNothing);
       expect(tester.takeException(), isNull);

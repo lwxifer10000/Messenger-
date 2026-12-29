@@ -7,7 +7,7 @@ extension _PrivateDelivery on MobileFallback {
     PrivateRoute.session => true,
   };
   bool _eligiblePrivate(String id, {bool tor = false}) =>
-      _maintain &&
+      _core.legacyRouteAdapters && _maintain &&
       !offline &&
       privateTransportAllowed(
         maximum: _core.state.settings.maximum,

@@ -142,20 +142,3 @@ dependencies {
     testRuntimeOnly "org.json:json:20260719"
     testImplementation "org.signal:libsignal-client:0.108.5"
 }
-// libsignal v0.108.5 embeds rustls-platform-verifier-android 0.2.0.
-// Iroh requires the same Kotlin classes. Never package two copies.
-configurations.configureEach {
-    exclude group: "org.rustls", module: "rustls-platform-verifier"
-}
-gradle.projectsEvaluated {
-    def verifier = project(":iroh_flutter").configurations.implementation.dependencies.find {
-        it.group == "org.rustls" && it.name == "rustls-platform-verifier"
-    }
-    def signal = configurations.implementation.dependencies.find {
-        it.group == "org.signal" && it.name == "libsignal-android"
-    }
-    if (verifier?.version != "0.2.0" || signal?.version != "0.108.5") {
-        throw new GradleException("Review the embedded rustls verifier before upgrading Signal or Iroh")
-    }
-}
-

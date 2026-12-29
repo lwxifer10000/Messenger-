@@ -15,7 +15,7 @@ from check_no_telephony import BLOCKED, check_apk
 from release_inventory import digest
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = "org.meshchat.messenger"
+APP = "org.meshchat.messenger.stable"
 LIBS = {"libapp.so", "libflutter.so", "libsignal_jni.so",
         "liblkjingle_peerconnection_so.so"}
 

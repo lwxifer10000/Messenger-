@@ -21,6 +21,7 @@ extension _ReserveCalls on SimplexCalls {
   }
 
   void _releaseReserve(_RtcSession s) {
+    s.metrics.clock.stop();
     s.deadline?.cancel();
     s.reserve = false;
     s.retryDirect?.cancel();
@@ -68,6 +69,7 @@ extension _ReserveCalls on SimplexCalls {
     fire(_post(s.peer, {
       ...s.accept!,
       'k': 'reserve192',
+      if (s.torTest) 'torOnly200': 1,
       if (s.enhanced) 'enhanced193': 1,
       'voice': true, 'attempt': attempt,
     }, needed: () => _eligible(s) && _switchable(s) && !s.reserve && s.proposed && attempt == s.attempt));
@@ -106,6 +108,8 @@ extension _ReserveCalls on SimplexCalls {
     if (!_eligible(s) || !s.reserve || !_switchable(s)) return;
     s.connected = true;
     s.generation = _core.internet.generation;
+    s.metrics.opened = true;
+    s.metrics.clock.start();
     _routeLabel(s, label);
     if (s.enhanced) _enableExtras(s);
     if (!s.ready.isCompleted) {
@@ -155,6 +159,8 @@ extension _ReserveCalls on SimplexCalls {
         _propose(s);
       case 'reserve192':
         if (!s.caller || s.reserve) return;
+        if (s.torTest && (msg['torOnly200'] != 1 || msg['enhanced193'] != 1 ||
+            msg['hotOnion'] != 1)) { return; }
         final attempt = msg['attempt'] ?? 1;
         if (attempt is! int || attempt <= s.attempt) return;
         s.attempt = attempt;

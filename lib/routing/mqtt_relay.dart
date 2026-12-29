@@ -11,19 +11,8 @@ import 'direct_peer.dart';
 
 typedef RelayDial = Future<WebSocket> Function(String url);
 
-const relayServers = [
-  'wss://broker.emqx.io:8084/mqtt',
-  'wss://broker.hivemq.com:8884/mqtt',
-];
-
-Future<WebSocket> publicRelay(String url) async {
-  if (!relayServers.contains(url)) throw ArgumentError();
-  return WebSocket.connect(
-    url,
-    protocols: ['mqtt'],
-    compression: CompressionOptions.compressionOff,
-  );
-}
+// In-memory fixture slots. No production endpoints or network dialer.
+const relayServers = ['fixture-emqx.invalid', 'fixture-hivemq.invalid'];
 
 // MQTT 3.1.1 clean sessions, QoS 0, no retention. The encrypted outbox,
 // not a broker PUBACK, is responsible for retries and storage receipts.
@@ -239,8 +228,8 @@ class RelayPeer implements SealedLink {
   // Local source of an authenticated receipt. Never read a provider label
   // from a message or infer it from the most recent outbound attempt.
   String? get provider => switch (bus.url) {
-    'wss://broker.emqx.io:8084/mqtt' => 'EMQX',
-    'wss://broker.hivemq.com:8884/mqtt' => 'HiveMQ',
+    'fixture-emqx.invalid' => 'EMQX',
+    'fixture-hivemq.invalid' => 'HiveMQ',
     _ => null,
   };
 

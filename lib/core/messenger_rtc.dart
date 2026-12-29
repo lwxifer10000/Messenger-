@@ -14,6 +14,8 @@ class _RtcSession {
   Object? profile, identity;
   Map<String, Object?>? accept;
   Timer? deadline;
+  bool torTest = false;
+  final metrics = _TorMetrics();
   bool hot = false;
   int attempt = 0, lastRescue = 0;
   OnionAudio? onion, visual;
@@ -45,17 +47,13 @@ class SimplexCalls {
   final _Base _core;
   final RtcLink Function()? _create;
   Future<bool> Function(List<String>)? approveDirectCall;
-  final _chatKeys = <String, String>{};
   String get _chatRoot => 'directChat/${_core.me.id}';
   bool chatAllowed(String peer) => false;
   Future<void> setChatAllowed(String peer, bool enabled) async {
     if (enabled) throw StateError('Use SimpleX over Tor');
-    _chatKeys.remove(peer);
-    _core._directChat.close(peer);
     await _core.db.del('kv', '$_chatRoot/$peer');
   }
 
-  bool _canChat(String peer) => false;
   RtcOptions? _fileOptions(String peer) => null;
 
   Future<bool> _approve(List<String> peers) async {
@@ -90,6 +88,44 @@ class SimplexCalls {
   final _options = <String, RtcOptions?>{};
   final _ended = <String, int>{};
   _RtcSession? _session;
+  bool _testArmed = false;
+  bool get testArmed => _testArmed;
+  void armTorTest(bool value) {
+    if (value && (_session != null || _core.groupCalls.busy ||
+        (_core.state.call != null && _core.state.call?.status != 'ended'))) { return; }
+    _testArmed = value;
+    _core.state.touch();
+  }
+  bool _consumeTest() {
+    final armed = _testArmed;
+    _testArmed = false;
+    if (armed) _core.state.touch();
+    return armed;
+  }
+
+  Map<String, Object>? _lastReport;
+  Map<String, Object>? get torReport {
+    final s = _session;
+    return s == null ? _lastReport : _snapshot(s);
+  }
+
+  Map<String, Object> _snapshot(_RtcSession s) {
+    final missed = _core.state.call?.stats?['missed'];
+    final stage = _core.calls.lastStage;
+    return {
+      'stage': const {'routing', 'sending', 'submitted', 'received',
+        'presented', 'negotiating', 'media', 'lost', 'declined', 'busy',
+        'microphone', 'sendFailed', 'alertBlocked', 'signal', 'ice', 'peer',
+      }.contains(stage) ? stage : 'other',
+      'torReady': _core.mobile.torReady,
+      'retries': _core.calls.retries,
+      ...s.metrics.snapshot(
+      forced: s.torTest, connected: s.connected, reserve: s.reserve,
+      video: s.visualReady, rtt: s.feedback?.rttMs ?? 0,
+      gaps: missed is int ? missed : 0,
+      ),
+    };
+  }
 
   bool get requireRelay => _core.state.settings.relayOnly;
   bool get supported => _create != null && _core.mobile.supported;
@@ -149,17 +185,13 @@ class SimplexCalls {
   // keysByPrefix inserts the slash on Android and in the in-memory store.
   String get _root => 'rtcCalls/${_core.me.id}';
   Future<void> _restore(bool reset) async {
+    _testArmed = false;
+    _lastReport = null;
     // A later build may support the transport. Retire restored device
     // state even if the native engine is unavailable on this launch.
     if (!supported && !reset) return;
     for (final k in await _core.db.keysByPrefix('kv', _chatRoot)) {
-      final id = k.substring(_chatRoot.length + 1);
-      final key = await _core.db.get('kv', k);
-      if (!reset && key is String && key == _core.contactOf(id)?.ik) {
-        _chatKeys[id] = key;
-      } else {
-        await _core.db.del('kv', k);
-      }
+      await _core.db.del('kv', k);
     }
     for (final k in await _core.db.keysByPrefix('kv', _root)) {
       final peer = k.substring(_root.length + 1);
@@ -185,27 +217,8 @@ class SimplexCalls {
   Future<void> _forget(String peer) async {
     _cancel(peer);
     await _core.db.del('kv', '$_root/$peer');
-    _checks.remove(peer);
-    _chatKeys.remove(peer);
-    _core._directChat.close(peer);
     await _core.db.del('kv', '$_chatRoot/$peer');
     _options.remove(peer);
-  }
-
-  final _checks = <String, (int, Stopwatch)>{};
-  int get networkRevision => _core.internet.generation;
-  void rememberRelay(String peer, int revision) {
-    if (revision == networkRevision && options(peer) != null) {
-      _checks[peer] = (revision, Stopwatch()..start());
-    }
-  }
-
-  bool checkedRecently(String peer) {
-    final check = _checks[peer];
-    return check != null &&
-        check.$1 == networkRevision &&
-        check.$2.elapsed < const Duration(minutes: 5) &&
-        options(peer) != null;
   }
 
   RipploState get connectionState => _core.state;
@@ -256,13 +269,11 @@ class SimplexCalls {
     await _core.db.del('kv', '$_root/$id');
     if (!canEnable(id) || !identical(peer, _core.contactOf(id))) return;
     _options.remove(id);
-    _checks.remove(id);
     _core.state.touch();
     repair(id);
   }
 
   Future<void> configure(String peer, RtcOptions? value) async {
-    _checks.remove(peer);
     if (value == null) {
       _cancel(peer);
       _options[peer] = null;
@@ -285,7 +296,6 @@ class SimplexCalls {
   }
 
   void _cancel([String? peer]) {
-    _core._directChat.close(peer);
     _core.documents.cancelInternet(peer);
     final s = _session;
     if (s == null || (peer != null && peer != s.peer)) return;
@@ -297,6 +307,7 @@ class SimplexCalls {
     final s = _session;
     if (s == null || s.peer != peer || s.id != id) return;
     s.retry?.cancel();
+    _lastReport = _snapshot(s);
     _session = null;
     _releaseReserve(s);
     _remember(peer, id);
@@ -502,6 +513,7 @@ class SimplexCalls {
     // Request recovery on the first missed heartbeat window on either side.
     if (!available(peer)) return true;
     if (!s.reserve && s.hot && _rescue(s)) return true;
+    if (s.torTest) return true;
     if (s.caller) {
       // Only the original recipient generates SDP offers. This avoids
       // competing offers if both radios switch at the same time.
@@ -529,7 +541,7 @@ class SimplexCalls {
   }
 
   void _offerResume(_RtcSession s, {bool peerRetired = false}) {
-    if (s.caller || !_canResume(s) || !available(s.peer)) return;
+    if (s.torTest || s.caller || !_canResume(s) || !available(s.peer)) return;
     // Give a viable negotiation its full ICE + SMP round trip. A failed
     // link or an offer tied to a retired network need not consume 12 of
     // the 30 seconds available for media recovery. Coalesce route bursts
@@ -634,6 +646,7 @@ class SimplexCalls {
     Map<String, Object?> msg, {
     int regather = 1,
   }) async {
+    if (s.torTest) return false;
     if (_core.state.settings.maximum &&
         options(s.peer)?.direct == true &&
         !s.acceptedHere) {
@@ -805,7 +818,9 @@ class SimplexCalls {
           _core.state.call?.status != 'ringing') {
         return false;
       }
-      final outgoing = _RtcSession(peer, id, true)..video = msg['wantVideo'] == 1;
+      final outgoing = _RtcSession(peer, id, true)
+        ..torTest = msg['torTest'] == true
+        ..video = msg['wantVideo'] == 1;
       _session = outgoing;
       _consent(outgoing);
       outgoing.capable = _eligible(outgoing);
@@ -821,6 +836,7 @@ class SimplexCalls {
       }
       final sent = await _post(peer, {
         ...msg,
+        if (s.torTest) 'k': 'torOffer200',
         if (s.capable) 'reserve192': 1,
         if (s.capable) 'enhanced193': 1,
         if (s.capable) 'hotOnion': 1,
@@ -840,6 +856,11 @@ class SimplexCalls {
       if (s.capable && _eligible(s)) {
         if (s.hot) _frames(s);
         s.accept = {...msg, if (s.hot) 'hotOnion': 1};
+        if (s.torTest) {
+          if (!s.hot) return false;
+          _propose(s);
+          return s.proposed;
+        }
         s.deadline = Timer(const Duration(seconds: 7), () => _propose(s));
       }
       return _negotiate(s, null, {
@@ -855,14 +876,19 @@ class SimplexCalls {
   }
 
   // Called exclusively after Signal decryption and contact identity checks.
-  Future<void> _receive(String peer, Map<String, dynamic> msg,
-      {bool fromBus = false}) async {
+  Future<void> _receive(String peer, Map<String, dynamic> msg) async {
+    final forced = msg['k'] == 'torOffer200';
+    if (forced) {
+      if (msg['reserve192'] != 1 || msg['enhanced193'] != 1 ||
+          msg['hotOnion'] != 1) { return; }
+      msg = {...msg, 'k': 'offer'};
+    }
     final id = msg['id'], stamp = msg['ts'], kind = msg['k'];
     // Signal has already authenticated and consumed this frame. Losing the
     // socket while opening it must not discard an end/decline or strand
     // an accepted call. Keep consent and the paired identity mandatory.
     if (!allowed(peer) ||
-        fromBus || !_core.mobile.paired(peer) ||
+        !_core.mobile.paired(peer) ||
         msg['v'] != 1 ||
         id is! String ||
         id.length > 24 ||
@@ -947,6 +973,7 @@ class SimplexCalls {
         return;
       }
       _session = _RtcSession(peer, id, false)
+        ..torTest = forced
         ..capable = msg['reserve192'] == 1
         ..hot = msg['hotOnion'] == 1 && msg['enhanced193'] == 1
         ..enhanced = msg['enhanced193'] == 1
@@ -958,7 +985,7 @@ class SimplexCalls {
       if (_core.state.call?.id != id || _core.state.call?.status != 'ringing') {
         _finish(peer, id);
       } else {
-        _core.state.call = {...?_core.state.call, 'simplexCall': true};
+        _core.state.call = {...?_core.state.call, 'simplexCall': true, if (forced) 'torTest': true};
       }
       return;
     }
@@ -971,6 +998,8 @@ class SimplexCalls {
       _reserveSignal(s, msg);
       return;
     }
+    if (s.torTest && const {'accept','answer','iceFinal','resumeRequest',
+        'resumeOffer','resumeAnswer'}.contains(kind)) { return; }
     if (s.reserve && !s.connected && kind != 'end' && kind != 'decline') return;
     if (kind == 'iceFinal') {
       final extra = msg['sdp'];
@@ -1045,4 +1074,31 @@ class CallAccess {
   final SimplexCallStatus simplex;
   final bool local, privateReady;
   bool get ready => local || privateReady || simplex == SimplexCallStatus.ready;
+}
+
+// Session-scoped measurements. No endpoint, SDP, contact, wall clock or keys.
+class _TorMetrics {
+  final clock = Stopwatch();
+  int txAudio = 0, rxAudio = 0, txVideo = 0, rxVideo = 0;
+  bool opened = false;
+  int peakRtt = 0;
+
+  Map<String, Object> snapshot({
+    required bool forced, required bool connected, required bool reserve,
+    required bool video, required int rtt, required int gaps,
+  }) {
+    final ms = clock.elapsedMilliseconds;
+    final path = !connected ? 'offline' : !reserve ? 'P2P' :
+        video ? 'Tor AV' : 'Tor audio';
+    return {
+      'mode': forced ? 'Tor only' : 'auto',
+      'path': path,
+      'onionOpened': opened,
+      'torAudioTx': txAudio, 'torAudioRx': rxAudio,
+      'torVideoTx': txVideo, 'torVideoRx': rxVideo,
+      'torTxKbps': ms == 0 ? 0 : (txAudio + txVideo) * 8 ~/ ms,
+      'torRxKbps': ms == 0 ? 0 : (rxAudio + rxVideo) * 8 ~/ ms,
+      'rttMs': rtt, 'torPeakRttMs': peakRtt, 'audioGaps': gaps,
+    };
+  }
 }

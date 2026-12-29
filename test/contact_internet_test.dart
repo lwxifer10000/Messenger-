@@ -70,41 +70,18 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Direct messages require a separate opt-in and stop in Maximum Privacy',
-    (tester) async {
-      final changes = <bool>[];
-      Future<void> open(bool restricted) => pumpScreen(
-        tester,
-        SingleChildScrollView(
-          child: ContactInternet(
-            onSmpChanged: (_) async {},
-            smpEnabled: true,
-            smpPaired: true,
-            chatAllowed: restricted,
-            chatRestricted: restricted,
-            onChatChanged: (value) async => changes.add(value),
-            onRtc: () {},
-            rtcEnabled: true,
-          ),
-        ),
-        theme: Brightness.dark,
-      );
-      await open(false);
-      expect(find.text(t('directChatHint')), findsOneWidget);
-      expect(find.text(t('directCallShort')), findsOneWidget);
-      expect(changes, isEmpty);
-      await tester.tap(find.byType(RSwitch).last);
-      await tester.pumpAndSettle();
-      expect(changes, [true]);
-      await open(true);
-      expect(find.text(t('directChatBlocked')), findsOneWidget);
-      final control = tester.widget<RSwitch>(find.byType(RSwitch).last);
-      expect(control.value, isFalse);
-      expect(control.onChanged, isNull);
-      expect(changes, [true]);
-    },
-  );
+  testWidgets('paired contacts have one messaging switch and separate calls', (tester) async {
+    final changes = <bool>[];
+    await pumpScreen(tester, SingleChildScrollView(child: ContactInternet(
+      onSmpChanged: (v) async => changes.add(v),
+      smpEnabled: true, smpPaired: true, onRtc: () {}, rtcEnabled: true,
+    )), theme: Brightness.dark);
+    expect(find.text(t('directCallShort')), findsOneWidget);
+    expect(find.byType(RSwitch), findsOneWidget);
+    await tester.tap(find.byType(RSwitch));
+    await tester.pumpAndSettle();
+    expect(changes, [false]);
+  });
 
   test('P2P and XFTP receipts remain distinct from SimpleX text', () {
     expect(routeName('p2p'), 'P2P · WebRTC');

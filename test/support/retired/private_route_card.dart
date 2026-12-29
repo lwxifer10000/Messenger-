@@ -1,16 +1,16 @@
-import '../../routing/briar_chunks.dart';
+import 'package:ripplo/routing/briar_chunks.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show compute, Uint8List;
 import 'package:image_picker/image_picker.dart';
-import '../../util/briar_photo.dart';
-import 'chat_document.dart';
+import 'package:ripplo/util/briar_photo.dart';
+import 'package:ripplo/ui/components/chat_document.dart';
 import 'dart:async';
-import '../../routing/private_routes.dart' show BriarWindow;
+import 'package:ripplo/routing/private_routes.dart' show BriarWindow;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
-import '../../core/messenger_core.dart' show MobileFallback, AutomaticRoutes;
-import '../../translations.dart';
-import '../shared_widgets.dart';
+import 'package:ripplo/core/messenger_core.dart' show MobileFallback, AutomaticRoutes;
+import 'package:ripplo/translations.dart';
+import 'package:ripplo/ui/shared_widgets.dart';
 
 class PrivateRouteCard extends StatelessWidget {
   const PrivateRouteCard(this.mobile, this.id, {super.key});

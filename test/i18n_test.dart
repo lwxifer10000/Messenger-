@@ -13,16 +13,12 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
-      'directChat',
-      'directChatHint',
-      'directChatBlocked',
       'directCallShort',
       'directCallTitle',
       'directCallWarning',
       'directCallTor',
       'directCallAllow',
       'directCallExplain',
-      'monitorDirectChat',
       'monitorDirectCall',
       'torResumeProfile',
       'torPending',
@@ -63,13 +59,7 @@ void main() {
       'routeReceipt',
       'routeEligible',
       'routeUnavailable',
-      'nostrTransport',
-      'brambleTransport',
-      'onionTransport',
       'transportOff',
-      'nostrDisclosure',
-      'brambleDisclosure',
-      'onionPolicy',
       'transportPause',
       'transportNeedsSimplex',
       'onionOff',
@@ -194,7 +184,6 @@ void main() {
       'monitorRadio',
       'monitorNearby',
       'monitorSmp',
-      'monitorTurn',
       'monitorPrivacy',
       'monitorOn',
       'monitorOff',
@@ -411,8 +400,8 @@ void main() {
     // The title Moderator has the same spelling in both languages.
     expect(en['role_moderator'], 'Moderator');
     expect(ro['role_moderator'], 'Moderator');
-    expect(en.length, 985 + 1 + newKeys.length);
-    expect(ro.length, 987 + 1 + newKeys.length);
+    expect(en.length, 971 + 1 + newKeys.length);
+    expect(ro.length, 973 + 1 + newKeys.length);
     for (final k in newKeys) {
       expect(en[k], isNotEmpty, reason: k);
       expect(ro[k], isNotEmpty, reason: k);

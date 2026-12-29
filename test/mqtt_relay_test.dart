@@ -35,12 +35,10 @@ void main() {
       }
     },
   );
-  test('production dialer only accepts the authorized TLS endpoints', () async {
-    for (final address in [
-      'ws://broker.emqx.io:8084/mqtt',
-      'wss://localhost/mqtt',
-    ]) {
-      await expectLater(publicRelay(address), throwsArgumentError);
+  test('legacy MQTT has no routable endpoint', () {
+    for (final slot in relayServers) {
+      expect(Uri.parse(slot).hasScheme, isFalse);
+      expect(slot, endsWith('.invalid'));
     }
   });
 }

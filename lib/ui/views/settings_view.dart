@@ -1623,6 +1623,51 @@ class _SettingsViewState extends State<SettingsView> {
     }
   }
 
+  List<Widget> _torDiagnostic(RipploState s) {
+    final rtc = api.core.rtc;
+    final report = rtc.torReport;
+    final busy = api.core.groupCalls.busy || (s.call != null && s.call?.status != 'ended');
+    return [
+      SectionHead(_tr('Diagnostic apeluri', 'Call diagnostics')),
+      RCard(children: [
+        _toggle(
+          _tr('Forțează apelul prin Tor', 'Force call over Tor'),
+          _tr('Doar următorul apel individual inițiat de tine. Ambele telefoane necesită 0.66.200 sau mai nou. Fără conexiune directă dacă Tor eșuează.',
+              'Only your next outgoing one-to-one call. Both phones need 0.66.200 or newer. No direct connection if Tor fails.'),
+          rtc.testArmed,
+          (on) {
+            if (on && busy) {
+              toast(t('privacyBusy'));
+              return;
+            }
+            setState(() => rtc.armTorTest(on));
+          },
+          leading: const RIconFrame(LucideIcons.torLayers),
+        ),
+        if (report != null)
+          REntry(LucideIcons.pulse,
+            _tr('Copiază raportul apelului', 'Copy call report'),
+            subtitle: RHint([
+              '${report["mode"]} · ${report["path"]} · ${report["stage"]}',
+              'Tor audio ↑${report["torAudioTx"]} ↓${report["torAudioRx"]} B',
+              'Tor video ↑${report["torVideoTx"]} ↓${report["torVideoRx"]} B',
+              'Tor ↑${report["torTxKbps"]} ↓${report["torRxKbps"]} kb/s',
+              'RTT ${report["rttMs"] == 0 ? "—" : report["rttMs"]} ms · ${_tr("Goluri audio", "Audio gaps")} ${report["audioGaps"]}',
+              _tr('Ultimul apel online individual din această sesiune. Fără nume, IP sau conținut.',
+                  'Last one-to-one internet call in this session. No names, IPs or content.'),
+            ].join('\n')),
+            onTap: () async {
+              try {
+                await copySensitive(report.entries.map((e) => '${e.key}=${e.value}').join('\n'));
+                if (mounted) toast(t('diagCopied'));
+              } catch (_) {
+                if (mounted) toast(t('diagError'));
+              }
+            }),
+      ]),
+    ];
+  }
+
   List<Widget> _monitor(RipploState s) {
     final live = s.ready && identical(s, api.state) && api.core.mobile.supported;
     return [
@@ -1674,6 +1719,7 @@ class _SettingsViewState extends State<SettingsView> {
             subtitle: RHint(t(api.core.mobile.torReady ? 'mobileReady' : 'monitorPaused'))),
         _settingsLink(LucideIcons.pulse, 'diagnose', _diagnostics),
       ]),
+      if (live && api.core.rtc.supported) ..._torDiagnostic(s),
     ];
   }
 

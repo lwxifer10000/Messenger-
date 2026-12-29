@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/core/messenger_core.dart';
 import 'package:ripplo/routing/private_routes.dart';
-import 'package:ripplo/ui/components/private_route_card.dart';
+import 'support/retired/private_route_card.dart';
 import 'support/pump_screen.dart';
 
 class _Routes extends Fake implements MobileFallback {

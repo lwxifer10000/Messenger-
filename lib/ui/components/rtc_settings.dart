@@ -27,8 +27,6 @@ Future<void> showRtcSettings(
           options: rtc.options(id),
           rtc: rtc,
           peer: id,
-          networkRevision: () => rtc.networkRevision,
-          remember: (revision) => rtc.rememberRelay(id, revision),
         ),
       ),
     );
@@ -43,21 +41,16 @@ class RtcSettings extends StatefulWidget {
     required this.options,
     this.rtc,
     this.peer,
-    this.networkRevision,
-    this.remember,
   });
   final RtcOptions? options;
   final SimplexCalls? rtc;
   final String? peer;
-  final int Function()? networkRevision;
-  final ValueChanged<int>? remember;
   @override
   State<RtcSettings> createState() => _RtcSettingsState();
 }
 
 class _RtcSettingsState extends State<RtcSettings> {
   bool busy = false;
-  bool? verified;
   String? notice;
 
   Future<void> run(Future<void> Function() task, String done) async {
@@ -123,53 +116,17 @@ class _RtcSettingsState extends State<RtcSettings> {
     ];
   }
 
-  Future<void> check() async {
-    final config = widget.options;
-    if (busy || config == null) return;
-    final revision = widget.networkRevision?.call();
-    setState(() {
-      busy = true;
-      verified = null;
-    });
-    final ok = await AndroidRtcLink.checkRelay(config);
-    if (!mounted) return;
-    final same = revision == widget.networkRevision?.call();
-    if (ok && same && revision != null) widget.remember?.call(revision);
-    setState(() {
-      busy = false;
-      verified = ok && same;
-    });
-  }
-
   @override
   Widget build(BuildContext context) => RSheet(
     label: t('rtcTitle'),
     onDismiss: () => Navigator.pop(context),
     children: [
       RSheetTitle(t('rtcTitle')),
-      RSheetText(
-        t(
-          widget.options == null
-              ? 'rtcOff'
-              : widget.options!.direct
-              ? 'directCallShort'
-              : 'rtcEnabled',
-        ),
-      ),
+      RSheetText(t(widget.options?.direct == true ? 'directCallShort' : 'rtcOff')),
       if (widget.rtc != null && widget.peer != null)
         ...recovery(widget.rtc!, widget.peer!),
       if (widget.options?.direct == true)
-        RSheetText(t('directCallExplain'))
-      else if (widget.options != null)
-        RSheetText(t('rtcPrivacyHint')),
-      if (widget.options?.relayOnly == true)
-        RBtn(
-          block: true,
-          text: t(busy ? 'rtcChecking' : 'rtcCheck'),
-          onTap: busy ? null : check,
-        ),
-      if (verified != null)
-        RSheetText(t(verified! ? 'rtcVerified' : 'rtcUnverified')),
+        RSheetText(t('directCallExplain')),
       RBtn(
         text: t('close'),
         block: true,

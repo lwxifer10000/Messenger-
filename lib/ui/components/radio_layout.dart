@@ -20,9 +20,6 @@ class RadioSheet extends StatelessWidget {
       final name when name == t('channelsTitle') => LucideIcons.channelSliders,
       final name when name == t('radioChat') => LucideIcons.messageCircle,
       final name when name == t('mobileFallback') => LucideIcons.simplexChat,
-      final name when name == t('nostrTransport') => LucideIcons.nostrRelays,
-      final name when name == t('brambleTransport') => LucideIcons.bramblePeers,
-      final name when name == t('onionTransport') => LucideIcons.torLayers,
       final name when name == t('portraits') => LucideIcons.users,
       _ => LucideIcons.waves,
     };

@@ -91,7 +91,6 @@ extension _Handover on _Base {
   }
 
   void _routesChanged() {
-    _directChat.close();
     _stopRelays();
     if (Platform.isAndroid || relayDial != null) _scheduleRelays();
     if (internet.radioOnly) {
@@ -313,34 +312,6 @@ extension _Handover on _Base {
             return sent;
           }
         }
-      }
-      // Only a storage receipt on the authenticated data channel is final.
-      // No existing connection means an immediate return to normal SMP.
-      if (!_requiresTor(m) &&
-          hedge == null &&
-          !waitForReserve &&
-          valid() &&
-          !mobile.pending(m, rid)) {
-        try {
-          if (await _directChat.trySend(rid, m, body, valid)) {
-            if (!valid()) return txFail;
-            m['deliveryRoute'] = 'p2p';
-            m['viaInternet'] = true;
-            if (m.chatId != rid) {
-              final prior = m['groupRoutes'];
-              m['groupRoutes'] = {
-                if (prior is Map) ...prior,
-                rid: {'route': 'p2p'},
-              };
-            }
-            final proof = session.saved[(rid, 'm/${m.id}')];
-            if (proof != null && !proof.isCompleted) proof.complete(true);
-            return (ok: true, hops: null, error: false);
-          }
-        } on Exception {
-          // A failed attempt can still be submitted under the same message id.
-        }
-        if (!valid()) return txFail;
       }
       if (waitForReserve || (automatic && mobile._privateWaiting(rid, m))) {
         return txFail;

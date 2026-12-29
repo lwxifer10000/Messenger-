@@ -931,7 +931,7 @@ class Calls {
     });
   }
 
-  Future<void> start(String peer, {bool video = false}) async {
+  Future<void> start(String peer, {bool video = false, bool torTest = false}) async {
     if (_cur != null) throw RipploError('call_busy');
     if (!supported()) throw RipploError('call_unsupported');
     try {
@@ -950,6 +950,7 @@ class Calls {
     _cur = c;
     state.call = {
       'peer': peer,
+      if (torTest) 'torTest': true,
       if (video) 'startCamera': true,
       if (video) 'videoRequested': true,
       'dir': 'out',
@@ -971,6 +972,7 @@ class Calls {
         't': 'call',
         'k': 'offer',
         'progress198': 1,
+        if (torTest) 'torTest': true,
         if (video) 'wantVideo': 1,
         if (c.wifiHandover) 'wifiRtc': 1,
         if (camera is FrameCamera) ...{'video': 1, 'hd': 1},

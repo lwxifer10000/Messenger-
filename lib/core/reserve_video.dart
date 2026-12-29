@@ -10,7 +10,7 @@ extension _ReserveVideo on SimplexCalls {
     _core.state.call = {...?_core.state.call, 'frameTransport': true};
     s.trialGeneration = s.generation;
     s.trialClock.start();
-    if (!s.caller) {
+    if (!s.torTest && !s.caller) {
       s.retryDirect = Timer.periodic(const Duration(seconds: 45), (_) => _tryDirect(s));
     }
     if (s.onion == null) return;
@@ -49,6 +49,7 @@ extension _ReserveVideo on SimplexCalls {
     if (data.first != videoTag) {
       s.feedback?.sent(data);
       final ok = await audio.send(data);
+      if (ok) s.metrics.txAudio += data.length;
       if (!ok) {
         s.window.congested(audio: true);
         s.feedback?.refused(data);
@@ -61,6 +62,7 @@ extension _ReserveVideo on SimplexCalls {
       return false;
     }
     final ok = await channel.send(data);
+    if (ok) s.metrics.txVideo += data.length;
     if (!ok) s.window.discard(data);
     return ok;
   }
@@ -73,17 +75,20 @@ extension _ReserveVideo on SimplexCalls {
         s.window.receipt(bytes);
       } else {
         s.feedback?.receive(bytes);
+        s.metrics.peakRtt = max(s.metrics.peakRtt, s.feedback?.rttMs ?? 0);
       }
       return;
     }
     void ack() {
       if (!current()) return;
       if (video) {
+        s.metrics.rxVideo += bytes.length;
         final reply = Uint8List(17)..first = CallFeedback.receiptTag;
         reply.setRange(1, 17, bytes, bytes.length - 16);
         final visual = s.visual;
         if (visual != null) fire(visual.send(reply));
       } else {
+        s.metrics.rxAudio += bytes.length;
         final reply = s.feedback?.reply(bytes);
         if (reply != null) fire(s.onion!.send(reply));
       }
@@ -132,7 +137,7 @@ extension _ReserveVideo on SimplexCalls {
 
   // Never tear down a working reserve channel to test a new route.
   void _tryDirect(_RtcSession s, {String? id, String? offer}) {
-    if (!_usingReserve(s) || !available(s.peer) || s.trial != null ||
+    if (s.torTest || !_usingReserve(s) || !available(s.peer) || s.trial != null ||
         _core.state.call?.status != 'active' || s.caller != (offer != null) ||
         s.trialClock.elapsedMilliseconds - s.lastTrial < 15000) {
       return;

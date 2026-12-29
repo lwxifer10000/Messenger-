@@ -66,12 +66,12 @@ void main() {
       expect(find.text(t('signal')), findsOneWidget);
       for (final key in [
         'mobileFallback',
-        'nostrTransport',
-        'brambleTransport',
-        'onionTransport',
         'backgroundRelay',
       ]) {
         expect(find.text(t(key)), findsNothing);
+      }
+      for (final name in ['Nostr', 'Briar', 'MQTT', 'TURN']) {
+        expect(find.textContaining(name), findsNothing);
       }
       expect(find.text(t('connected')), findsNothing);
       expect(find.text(t('noNeighbors')), findsNothing);
@@ -125,6 +125,6 @@ void main() {
     );
     expect(find.text(t('rtcOff')), findsOneWidget);
     expect(find.text(t('rtcStop')), findsNothing);
-    expect(find.text(t('rtcCheck')), findsNothing);
+    expect(find.textContaining('TURN'), findsNothing);
   });
 }
