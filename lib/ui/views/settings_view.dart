@@ -147,6 +147,7 @@ class SettingsView extends StatefulWidget {
     this.onRestored,
     this.onPickColor,
     this.onOpenUrl,
+    this.onOpenChat,
     this.onMyCode,
     this.offlinePreview,
   });
@@ -166,6 +167,7 @@ class SettingsView extends StatefulWidget {
   final Future<void> Function(String?)? onRestored;
   final Future<String?> Function(String current)? onPickColor;
   final ValueChanged<String>? onOpenUrl;
+  final ValueChanged<String>? onOpenChat;
   final VoidCallback? onMyCode;
 
   @override
@@ -1847,6 +1849,32 @@ class _SettingsViewState extends State<SettingsView> {
     ];
   }
 
+  Future<void> _openPairing(List<String> ids) async {
+    final s = _state;
+    final title = _tr('Alege conversația', 'Choose conversation');
+    final id = ids.length == 1 ? ids.first : await showGeneralDialog<String>(
+      context: context,
+      transitionDuration: Duration.zero,
+      pageBuilder: (ctx, _, _) => RSheet(
+        label: title,
+        onDismiss: () => Navigator.pop(ctx),
+        children: [
+          SectionHead(title),
+          for (final (index, key) in ids.indexed)
+            if (!s.lockedCall && !s.hidesChat(key) && s.contact(key) != null)
+              REntry(LucideIcons.messageCircle,
+                s.contact(key)!.name.trim().isEmpty
+                    ? _tr('Contact ${index + 1}', 'Contact ${index + 1}')
+                    : s.contact(key)!.name,
+                opens: true, onTap: () => Navigator.pop(ctx, key)),
+        ],
+      ),
+    );
+    if (!mounted || id == null || !identical(s, _state) || !s.ready ||
+        s.lockedCall || s.hidesChat(id) || s.contact(id) == null) return;
+    widget.onOpenChat?.call(id);
+  }
+
   List<Widget> _monitor(RipploState s) {
     final live = s.ready && identical(s, api.state) && api.core.mobile.supported;
     final coreReady = s.ready && identical(s, api.state);
@@ -1858,6 +1886,7 @@ class _SettingsViewState extends State<SettingsView> {
     final blocked = s.devCrypto || s.insecureStorage ||
         s.integrity.status == 'mismatch' || incomplete;
     final checkRoutes = enabled && tor && !incomplete && api.core.dbOrNull != null;
+    final pairing = <String>[];
     var total = 0, ready = 0, calls = 0, missing = 0;
     if (relay != null && checkRoutes) {
       for (final id in s.contacts.keys) {
@@ -1865,7 +1894,12 @@ class _SettingsViewState extends State<SettingsView> {
         final route = relay.monitorRoute(id);
         if (route == 'monitorOff' || route == 'trust212') continue;
         total++;
-        if (route == 'pair212') missing++;
+        if (route == 'pair212') {
+          missing++;
+          if (!s.lockedCall && !s.hidesChat(id) && s.contact(id) != null) {
+            pairing.add(id);
+          }
+        }
         if (route != 'connected' || !relay.contactReady(id)) continue;
         ready++;
         if (api.core.rtc.directReady(id)) calls++;
@@ -1894,10 +1928,11 @@ class _SettingsViewState extends State<SettingsView> {
         : s.integrity.status == 'mismatch' ? t('integrityBad')
         : s.insecureStorage ? t('dbInsecure')
         : incomplete ? _tr('Selectează din nou profilul', 'Select your profile again')
-        : transport ?? (s.integrity.status != 'ok'
+        : !coreReady || s.integrity.status != 'ok'
             ? _tr('Integritatea aplicației nu e confirmată', 'App integrity unconfirmed')
-            : queued > 0 ? _tr('Mesaje în așteptare: $queued', 'Pending messages: $queued')
-            : null);
+            : null;
+    final waiting = queued > 0
+        ? _tr('Mesaje în așteptare: $queued', 'Pending messages: $queued') : null;
     final colors = context.rc;
     final tint = blocked ? colors.danger : issue != null ? colors.warn : colors.ok;
     final counts = _tr('$ready din $total contacte cu rută confirmată',
@@ -1915,20 +1950,32 @@ class _SettingsViewState extends State<SettingsView> {
           _twoLine(context, blocked ? _tr('Problemă de securitate', 'Security issue')
               : issue != null ? _tr('De verificat', 'Review needed')
               : _tr('Verificări locale în regulă', 'Local checks passed'),
-              issue ?? counts, color: tint),
+              issue ?? _mode(s.settings.profile), color: tint),
+        ]),
+        RRow(children: [
+          RIconFrame(LucideIcons.radioTower,
+              color: transport == null && waiting == null ? colors.ok : colors.warn),
+          _twoLine(context, _tr('Conexiune', 'Connection'),
+              tor && enabled ? '${t("torReady")} · SimpleX · ${transport ?? counts}'
+                  : transport ?? counts,
+              detail: waiting),
         ]),
         if (retry)
           RBtn(text: _tr('Reconectează SimpleX', 'Reconnect SimpleX'),
-              onTap: () => api.core.mobile.reconnect())
-        else if (!blocked && missing > 0)
-          _hintRow(_tr('Deschide conversația și apasă pe scut pentru a repara asocierea.',
-              'Open the chat and tap the shield to repair pairing.')),
+              onTap: () => api.core.mobile.reconnect()),
+        if (!blocked && pairing.isNotEmpty && widget.onOpenChat != null) ...[
+          RBtn(text: pairing.length == 1
+              ? _tr('Deschide conversația', 'Open conversation')
+              : _tr('Alege conversația', 'Choose conversation'),
+              onTap: () => _openPairing(pairing)),
+          _hintRow(_tr('În conversație, apasă pe scut pentru a repara asocierea.',
+              'Tap the shield in the chat to repair pairing.')),
+        ],
       ]),
       if (live) ...[
         SectionHead(_tr('Profil de securitate', 'Security profile')),
-        for (final m in SecurityProfile.values)
-          RCard(
-            children: [
+        RCard(children: [
+          for (final m in SecurityProfile.values)
               REntry(
                 switch (m) {
                   SecurityProfile.performance => LucideIcons.pulse,
@@ -1947,8 +1994,7 @@ class _SettingsViewState extends State<SettingsView> {
                     : null,
                 onTap: _changingProfile ? null : () => _chooseProfile(m),
               ),
-            ],
-          ),
+        ]),
       ],
       if (s.ready && identical(s, api.state)) ...[
         if (!live && s.settings.maximum)
