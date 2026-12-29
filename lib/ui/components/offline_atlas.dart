@@ -233,6 +233,27 @@ class LocalTrails {
 
 typedef MapPin = ({int id, String name, Offset point, bool stale});
 
+/// Orthographic map plane. Screen labels and controls stay upright.
+class AtlasViewAngle {
+  const AtlasViewAngle([this.yaw = 0, this.pitch = 0]);
+  final double yaw, pitch;
+  Offset project(Offset d) => Offset(
+    d.dx * math.cos(yaw) - d.dy * math.sin(yaw),
+    (d.dx * math.sin(yaw) + d.dy * math.cos(yaw)) * math.cos(pitch),
+  );
+  Offset ground(Offset d) {
+    final y = d.dy / math.cos(pitch);
+    return Offset(d.dx * math.cos(yaw) + y * math.sin(yaw),
+        y * math.cos(yaw) - d.dx * math.sin(yaw));
+  }
+  void transform(Canvas canvas, Offset mid) {
+    canvas.translate(mid.dx, mid.dy);
+    canvas.scale(1.0, math.cos(pitch));
+    canvas.rotate(yaw);
+    canvas.translate(-mid.dx, -mid.dy);
+  }
+}
+
 class AtlasPainter extends CustomPainter {
   AtlasPainter(
     this.atlas,
@@ -242,10 +263,12 @@ class AtlasPainter extends CustomPainter {
     this.gps,
     this.trails,
     this.c, {
+    this.angle = const AtlasViewAngle(),
     this.chatPin = false,
     this.detail,
   }) : super(repaint: _area);
   final List<AtlasTile>? detail;
+  final AtlasViewAngle angle;
   final bool chatPin;
   final OfflineAtlas atlas;
   final AtlasCamera camera;
@@ -265,7 +288,13 @@ class AtlasPainter extends CustomPainter {
         ? AtlasCamera(this.camera.center, 14.5 + (this.camera.zoom - 7.5) * 1.6)
         : this.camera;
     final scale = camera.pixels;
-    Offset screen(Offset p) => mid + camera.offset(p);
+    Offset screen(Offset p) => mid + angle.project(camera.offset(p));
+    final plane = angle.pitch == 0 && angle.yaw == 0 ? bounds : Rect.fromPoints(
+      mid + angle.ground(mid), mid - angle.ground(mid),
+    ).expandToInclude(Rect.fromPoints(
+      mid + angle.ground(Offset(mid.dx, -mid.dy)),
+      mid - angle.ground(Offset(mid.dx, -mid.dy)),
+    ));
     final water = c.light ? const Color(0xffbadbf3) : const Color(0xff102e48);
     final land = c.light ? const Color(0xffe6ecdf) : const Color(0xff202f30);
     final river = c.light ? const Color(0xff77bce8) : const Color(0xff3d7fa9);
@@ -281,16 +310,18 @@ class AtlasPainter extends CustomPainter {
     canvas.clipRect(bounds);
     canvas.drawColor(water, BlendMode.src);
     canvas.save();
+    angle.transform(canvas, mid);
+    canvas.save();
     // Limit the overview to one longitude cycle around the camera.
     canvas.clipRect(
-      Rect.fromCenter(center: mid, width: scale, height: size.height),
+      Rect.fromCenter(center: mid, width: scale, height: plane.height),
     );
 
     final pen = Paint();
     final view = Rect.fromCenter(
       center: camera.center,
-      width: size.width / scale,
-      height: size.height / scale,
+      width: plane.width / scale,
+      height: plane.height / scale,
     );
     for (final shape in atlas._shapes) {
       final k = shape.kind;
@@ -336,6 +367,7 @@ class AtlasPainter extends CustomPainter {
       ..color = c.accent.withValues(alpha: .11)
       ..strokeWidth = 1;
     canvas.restore();
+    if (angle.pitch == 0) {
     final grid = scale / math.pow(2, camera.zoom.floor() + 2);
     for (
       double x = (mid.dx - camera.center.dx * scale) % grid;
@@ -351,16 +383,20 @@ class AtlasPainter extends CustomPainter {
     ) {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), pen);
     }
+    }
     final streets = _drawArea(
       canvas,
-      bounds,
+      plane,
       camera,
       tiles,
       c,
       water,
       land,
       river,
+      angle,
+      bounds,
     );
+    canvas.restore();
     if (trails != null) {
       pen
         ..color = c.warn
@@ -461,11 +497,12 @@ class AtlasPainter extends CustomPainter {
       busy.add(Rect.fromLTWH(0, size.height - 50, size.width, 50));
       final names = <String>{};
       for (final item in streets) {
-        if (busy.length > 65) break;
+        if (busy.length > (camera.zoom >= 17 ? 95 : 65)) break;
+        if (!bounds.contains(mid + angle.project(item.at - mid))) continue;
         if (item.priority != 4 && !names.add(item.name)) continue;
         label(
           item.name,
-          item.at,
+          mid + angle.project(item.at - mid),
           item.priority == 3 ? c.actionText : c.text,
           c.surface.withValues(alpha: .88),
         );
@@ -473,7 +510,7 @@ class AtlasPainter extends CustomPainter {
     }
     for (final p in atlas._places) {
       if (p.zoom > camera.zoom + 0.4) break;
-      if ((p.point.dy - camera.center.dy).abs() * scale > mid.dy) continue;
+      if ((p.point.dy - camera.center.dy).abs() * scale > plane.height / 2) continue;
       final at = screen(p.point);
       if (!bounds.contains(at) || busy.length > pins.length + 60) continue;
       pen
@@ -534,6 +571,7 @@ class AtlasPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(AtlasPainter old) =>
+      old.angle != angle ||
       old.detail != detail ||
       old.chatPin != chatPin ||
       old.camera != camera ||
