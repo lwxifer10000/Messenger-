@@ -136,13 +136,7 @@ extension _Internet on _Base {
           }
           return;
         }
-        if (decoded['t'] == 'onionAddress1' &&
-            decoded['address'] is String &&
-            mobile.privateTorReady) {
-          await mobile._rotatePeer(id, decoded['address'] as String);
-          accepted = true;
-          return;
-        }
+        if (decoded['t'] == 'onionAddress1') return;
         if (decoded['t'] == 'rtcCall') {
           if (enabled() && rtc._privateSignal(id, privateRoute)) {
             await rtc._receive(id, decoded);

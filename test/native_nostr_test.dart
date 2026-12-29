@@ -6,6 +6,7 @@ import 'package:ripplo/util/briar_photo.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/routing/private_routes.dart';
+import 'support/retired/native_routes.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

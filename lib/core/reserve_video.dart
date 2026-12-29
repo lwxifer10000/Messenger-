@@ -14,28 +14,30 @@ extension _ReserveVideo on SimplexCalls {
       s.retryDirect = Timer.periodic(const Duration(seconds: 45), (_) => _tryDirect(s));
     }
     if (s.onion == null) return;
+    late final OnionAudio channel;
+    bool current() => identical(s.visual, channel) && _usingReserve(s);
     void ready() {
-      if (!_usingReserve(s)) return;
+      if (!current()) return;
       s.visualReady = true;
       s.videoDeadline?.cancel();
       _routeLabel(s, 'Tor · Onion Video');
     }
     void lost() {
-      if (!_usingReserve(s)) return;
+      if (!current()) return;
       s.visualReady = false;
       s.visual?.close();
       _routeLabel(s, 'Tor · Onion Audio');
       _core.calls.video?.stop(problem: 'callVideoNetwork');
     }
-    final channel = s.visual = OnionAudio(audioControl ?? NativeAudioControl(),
-        () => _usingReserve(s), ready, (data) => _onionPacket(s, data, true),
+    channel = s.visual = OnionAudio(audioControl ?? NativeAudioControl(),
+        current, ready, (data) => _onionPacket(s, data, true),
         lost, video: true, feedback: true);
     s.videoDeadline = Timer(const Duration(seconds: 45), lost);
     if (!s.caller) {
       fire(channel.host((id, key) async {
-        if (!_usingReserve(s)) return;
+        if (!current()) return;
         await _post(s.peer, {'id': s.id, 'k': 'video193', 'onion': id, 'token': key},
-            needed: () => _usingReserve(s));
+            needed: current);
       }));
     } else {
       final early = s.earlyVideo;
@@ -49,6 +51,7 @@ extension _ReserveVideo on SimplexCalls {
     if (data.first != videoTag) {
       s.feedback?.sent(data);
       final ok = await audio.send(data);
+      if (!identical(audio, s.onion)) return false;
       if (ok) s.metrics.txAudio += data.length;
       if (!ok) {
         s.window.congested(audio: true);
@@ -62,13 +65,17 @@ extension _ReserveVideo on SimplexCalls {
       return false;
     }
     final ok = await channel.send(data);
+    if (!identical(channel, s.visual)) return false;
     if (ok) s.metrics.txVideo += data.length;
     if (!ok) s.window.discard(data);
     return ok;
   }
 
   void _onionPacket(_RtcSession s, Uint8List bytes, bool video) {
-    bool current() => _usingReserve(s) && s.onion != null;
+    // A reconnect can replace both channels without replacing the call.
+    final source = video ? s.visual : s.onion;
+    bool current() => source != null && identical(source, video ? s.visual : s.onion) &&
+        _usingReserve(s) && (!video || s.visualReady);
     if (!current()) return;
     if (bytes.first == CallFeedback.receiptTag) {
       if (video) {

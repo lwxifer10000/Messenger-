@@ -139,26 +139,13 @@ class MobileFallback {
   bool _nostrConsent = false, _brambleConsent = false, _autoChanging = false;
   bool get _autoConsent => _nostrConsent || _brambleConsent;
   Set<String> _excludedSlots = {};
-  // Only public addresses are cached. Native listeners and private keys
-  // never leave Android. This namespace is excluded from phone transfers.
-  final _localOnions = <String, String>{};
   String get _onionPeers => '$_setting/pairedOnions';
-  final _autoNostr = <String>{}, _autoBriar = <String>{};
   final _private = <String, _PrivateBinding>{};
   String privateIssues(String id) => _private[id]?.issues ?? '';
   String? privateRoutes(String id) =>
       _private[id]?.link.routes.map((r) => r.name).join(' · ');
   final _briarWindows = <String, BriarWindow>{};
   void clearPrivateRoutes([String? id]) {
-    if (id == null) {
-      _autoNostr.clear();
-      _autoBriar.clear();
-      _localOnions.clear();
-    } else {
-      _autoNostr.remove(id);
-      _autoBriar.remove(id);
-      _localOnions.remove(id);
-    }
     _nextScan = 0;
     _briarScan.invalidate(id);
     for (final key in id == null ? _briarWindows.keys.toList() : [id]) {
@@ -173,7 +160,7 @@ class MobileFallback {
   bool get privateTorRequired => _tor;
   // The optional peer-to-peer listener is separate from required Tor routing.
   bool get briarTor => _tor || (_brambleConsent && _core.torGateway != null);
-  bool get _pairOnion => _tor || privateTorReady;
+
   Future<void> _releaseOptionalTor() async {
     if (_tor || _brambleConsent || !_requestedTor || _warmingBriar) return;
     _requestedTor = false;
@@ -354,9 +341,6 @@ class MobileFallback {
           continue;
         }
         try {
-          if (!_hasNative(id, PrivateRoute.briar) && !available(id)) {
-            await _restorePeer(id, slot);
-          }
           final window = await recoverBriar(id);
           if (window != null) {
             fire(window.tick());
@@ -416,143 +400,8 @@ class MobileFallback {
     }
   }
 
-  Future<String> briarProbe(
-    String id, {
-    String? own,
-    String? peer,
-    bool listen = false,
-  }) async {
-    final slot = _verifiedSlot(id, tor: true);
-    final epoch = _epoch;
-    final value = await NativeNostr.briarProbe(
-      slot,
-      own: own,
-      peer: peer,
-      listen: listen,
-    );
-    if (epoch != _epoch || _verifiedSlot(id, tor: true) != slot) {
-      throw StateError('changed');
-    }
-    return value;
-  }
-
-  Future<void> _restorePeer(String id, String slot) async {
-    final epoch = _epoch;
-    bool valid() =>
-        epoch == _epoch &&
-        !_autoChanging &&
-        _brambleConsent &&
-        privateTorReady &&
-        _briarLocal(id) &&
-        _contactSlot(id) == slot &&
-        !_hasNative(id, PrivateRoute.briar);
-    final peer = await _core.db.get('kv', '$_onionPeers/$slot');
-    if (peer is! String || !valid()) return;
-    final own = await peerKey(id);
-    if (!valid()) return;
-    await connectPeer(id, own, peer, '', valid, automatic: true);
-    // Notify a still-online peer that this listener has rotated. Neither
-    // authentication pin may change, even inside a sealed control packet.
-    if (epoch != _epoch || !privateTorReady || !_brambleConsent) return;
-    final link = _private[id]?.link;
-    if (link == null) return;
-    final packet = await _core.buildPacket(_core.contactOf(id)!, {
-      't': 'onionAddress1',
-      'address': own,
-    }, true);
-    await link.submit(
-      decodePacket(packet).payload,
-      () =>
-          epoch == _epoch &&
-          _brambleConsent &&
-          privateTorReady &&
-          identical(link, _private[id]?.link) &&
-          _configuredPrivate(id),
-    );
-  }
-
-  Future<void> _rotatePeer(String id, String peer) async {
-    final link = _private[id]?.link;
-    if (link is! NativeRouteSet ||
-        !_autoBriar.contains(id) ||
-        !_brambleConsent ||
-        !privateTorReady ||
-        !_configuredPrivate(id)) {
-      return;
-    }
-    final slot = _contactSlot(id);
-    await link.moveBriarOnion(peer);
-    if (identical(link, _private[id]?.link) &&
-        _brambleConsent &&
-        _autoBriar.contains(id)) {
-      await _core.db.put('kv', '$_onionPeers/$slot', peer);
-    }
-  }
-
-  Future<String> peerKey(String id) async {
-    final tor = _pairOnion;
-    final slot = _verifiedSlot(id, tor: tor);
-    final active = _localOnions[id];
-    if (tor && active != null && _autoBriar.contains(id)) return active;
-    final key = await NativeNostr.identity(slot, PrivateRoute.briar, tor: tor);
-    if (_verifiedSlot(id, tor: tor) != slot) throw StateError('changed');
-    return key;
-  }
-
-  Future<void> connectPeer(
-    String id,
-    String own,
-    String peer,
-    String ip,
-    bool Function() visible, {
-    bool automatic = false,
-  }) async {
-    final tor = _pairOnion;
-    final slot = _verifiedSlot(id, tor: tor);
-    final epoch = _epoch;
-    final link = await NativeNostr.pair(
-      slot,
-      PrivateRoute.briar,
-      own,
-      peer,
-      ip,
-      tor: tor,
-      automatic: automatic,
-    );
-    try {
-      if (!visible() ||
-          epoch != _epoch ||
-          _verifiedSlot(id, tor: tor) != slot) {
-        throw StateError('changed');
-      }
-      setPrivateRoutes(
-        id,
-        link,
-        upgradeLan: automatic && tor && _upgradeLan(id),
-      );
-      if (automatic) {
-        _autoBriar.add(id);
-        if (tor) {
-          _localOnions[id] = own;
-          try {
-            await _core.db.put('kv', '$_onionPeers/$slot', peer);
-          } catch (error) {
-            diagLog('Onion address cache unavailable: ${error.runtimeType}');
-          }
-        }
-      }
-    } catch (_) {
-      link.close();
-      rethrow;
-    }
-  }
-
-  Future<String> nostrPublicKey(String id) async {
-    final slot = _verifiedSlot(id, tor: _tor);
-    final key = await NativeNostr.publicKey(slot);
-    if (_verifiedSlot(id, tor: _tor) != slot) throw StateError('changed');
-    return key;
-  }
+  Future<String> briarProbe(String id, {String? own, String? peer, bool listen = false}) async => throw StateError('disabled');
+  Future<String> nostrPublicKey(String id) async => throw StateError('disabled');
 
   // Device-local consent. The slot includes both identities and the peer IK.
   // Never persist the private key or the native handle in Messenger storage.
@@ -587,31 +436,12 @@ class MobileFallback {
       });
     }
     if (route == PrivateRoute.nostr) await _forgetReserve(id);
-    _removeNative(id, route);
-  }
-
-  void _removeNative(String id, PrivateRoute route) {
-    if (route == PrivateRoute.briar) _localOnions.remove(id);
-    (route == PrivateRoute.nostr ? _autoNostr : _autoBriar).remove(id);
-    final link = _private[id]?.link;
-    if (link is! NativeRouteSet) return;
-    link.remove(route);
-    _private[id]?.failures.remove(route);
-    _private[id]?.checked.remove(route);
-    if (link.routes.isEmpty) {
-      setPrivateRoutes(id, null);
-    } else {
-      _private[id]!.next.clear();
-      _core.state.touch();
-      _core.resendFor(id);
-    }
+    if (_private[id]?.link.routes.contains(route) == true) setPrivateRoutes(id,null);
   }
 
   void _validateRoute(String id, PrivateRoutes link) {
     if (link.routes.any((r) => !_permitted(r)) ||
-        link is NativeRouteSet ||
-        (link is NativeNostr && !enabledMessengerRoutes(link.routes)) ||
-        !_eligiblePrivate(id, tor: link is NativeNostr && link.viaTor)) {
+        !_eligiblePrivate(id, tor:false)) {
       throw StateError('unavailable');
     }
     if (_private.entries.any(
@@ -684,37 +514,14 @@ class MobileFallback {
     PrivateRoutes? link, {
     bool groups = false,
     bool media = false,
-    bool upgradeLan = false,
   }) {
     if (link != null) _validateRoute(id, link);
-    // A LAN/TLS connection and the signed BSP chat have separate lifetimes.
-    final active = _private[id]?.link;
-    if (active is NativeRouteSet &&
-        link is NativeNostr &&
-        _configuredPrivate(id)) {
-      active.add(
-        link,
-        optionalOnion: !_tor && _brambleConsent && privateTorReady,
-        upgradeLan: upgradeLan && _upgradeLan(id),
-      );
-      _private[id]!.failures.remove(link.kind);
-      _private[id]!.checked.remove(link.kind);
-      if (link.routes.contains(PrivateRoute.nostr)) {
-        _private[id]!.groups = groups;
-        _private[id]!.media = media;
-      }
-      _private[id]!.next.clear();
-      _readPrivate();
-      _core.resendFor(id);
-      _core.state.touch();
-      return;
-    }
     final previous = _private.remove(id);
     if (!identical(previous?.link, link)) previous?.link.close();
     if (link != null) {
       _private[id] = _PrivateBinding(
         _core.contactOf(id)!.ik!,
-        link is NativeNostr ? NativeRouteSet(link) : link,
+        link,
         groups,
         media,
       );
@@ -1202,11 +1009,6 @@ class MobileFallback {
       for (final window in _briarWindows.values.toList()) {
         window.networkChanged();
       }
-      for (final id in _localOnions.keys.toList()) {
-        _briarScan.invalidate(id);
-        _private[id]?.checked.remove(PrivateRoute.briar);
-        _removeNative(id, PrivateRoute.briar);
-      }
       _nextScan = 0;
     }
     if (_allowed && _core.state.settings.torOnion && gateway is TorExtensions) {
@@ -1311,15 +1113,12 @@ class MobileFallback {
 
   // Allow-list only aggregate counters and predefined enums. Never include a
   // peer, host, relay URL, queue identifier, message or exception text.
-  int _nostrAccepted = 0, _nostrConfirmed = 0, _nostrReadErrors = 0;
   String deliveryReport() {
     int age(int ts) => ts == 0 ? -1 : max(0, (now() - ts) ~/ 1000);
     return [
       'transport=${_core.internet.path.name} validated=${_core.internet.validated} background=$_background',
       'simplex=$enabled running=${_client?.running == true} radioOnly=${_core.internet.radioOnly} failed=$failed',
       'torReady=$torReady bridge=${activeBridge ?? "none"} onionService=$onionAvailable',
-      'automaticRoutes=$_autoConsent autoNostr=${_autoNostr.length} autoBramble=${_autoBriar.length}',
-      'nostrAccepted=$_nostrAccepted nostrConfirmed=$_nostrConfirmed nostrReadErrors=$_nostrReadErrors',
       'onionAttempts=$_onionAttempts onionConfirmed=$_onionConfirmed onionFallbacks=$_onionFallbacks onionCooling=${_onion?.cooling ?? 0}',
       'paired=$count unpaired=$unpaired lanes=$lanes subscribed=$subscribed pendingSubscription=$suspended',
       'bleLinks=${_core.state.neighbors.where((n) => const {"ble", "l2cap"}.contains(n.medium)).length} savedWaiters=${_core._delivery.saved.length} localChecks=${_core._delivery.localChecks} savedReceipts=${_core._delivery.savedReceipts}',
@@ -1574,7 +1373,7 @@ class MobileFallback {
     _enabled = true;
     await _loadInbox();
     if (!valid() || !enabled) return;
-    _invalidateRoute(keepPeers: true);
+    _invalidateRoute();
     _watch();
     await sync();
   }
@@ -2201,7 +2000,7 @@ class MobileFallback {
 
   Completer<void>? _pendingHint;
 
-  void _invalidateRoute({bool keepPeers = false}) {
+  void _invalidateRoute() {
     _epoch++;
     _bootstrap.invalidatePending();
     _cycle.invalidatePending();
@@ -2212,11 +2011,6 @@ class MobileFallback {
     }
     _attempts.clear();
     _privateCheckAfter = 0;
-    if (!keepPeers) {
-      for (final id in _autoBriar.toList()) {
-        _removeNative(id, PrivateRoute.briar);
-      }
-    }
     final old = _pendingHint;
     _pendingHint = null;
     old?.complete();
@@ -2310,7 +2104,7 @@ class MobileFallback {
     if (!_autoConsent) clearPrivateRoutes();
     _core.rtc._cancel();
     _enabled = false;
-    _invalidateRoute(keepPeers: true);
+    _invalidateRoute();
     _inboxTimer?.cancel();
     _inboxTimer = null;
     _timer?.cancel();
@@ -2511,14 +2305,7 @@ class MobileFallback {
     for (final binding in _private.values) {
       binding.link.wakeNostr(recovery: true);
     }
-    // A Tor service is bound to loopback, not the previous Wi-Fi prefix.
-    // Keep its authenticated handle across handovers, gated on a fresh circuit.
-    for (final id in _autoBriar.toList()) {
-      if (!_usesTor(id, DeliveryPath.briar)) {
-        _removeNative(id, PrivateRoute.briar);
-      }
-    }
-    _invalidateRoute(keepPeers: briarTor);
+    _invalidateRoute();
     _syncFailures = _retryAt = 0;
     for (final m in _core.state.outbox.values) {
       for (final id in (m.undelivered ?? const []).whereType<String>()) {
@@ -4311,7 +4098,6 @@ class MobileFallback {
           ? 'internet'
           : privateRoute?.name ?? (onion ? 'onion' : 'smp'),
     );
-    if (privateRoute == PrivateRoute.nostr) _nostrConfirmed++;
     _localChecks.remove((id, mid));
     _askedReceipt.remove((id, mid));
     _private[id]?.next.remove(mid);

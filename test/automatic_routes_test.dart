@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/messenger_core.dart';
 import 'package:ripplo/routing/private_routes.dart';
+import 'support/retired/native_routes.dart';
 import 'simplex_test.dart' show LocalEngine, Mailbox, phone;
 import 'internet_routes_test.dart' show StableMesh;
 import 'core_msgs_test.dart' hide main;
@@ -254,7 +255,7 @@ void main() {
       await expectLater(mobile.setTransports(nostr: true), throwsStateError);
       await expectLater(mobile.setTransports(bramble: true), throwsStateError);
       expect(mobile.nostrEnabled || mobile.brambleEnabled, false);
-      expect(mobile.automaticContactCount, 0);
+      expect(mobile.privateRouteCount, 0);
       expect(client.proxy, 9150);
     });
   }

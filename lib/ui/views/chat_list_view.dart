@@ -419,34 +419,40 @@ class _ChatsViewState extends State<ChatsView> {
         'voice': tr('Mesaje vocale', 'Voice messages'),
         'links': tr('Linkuri', 'Links'),
       };
-      final list = [
-        for (final pinned in [true, false])
-          for (final c in s.chats)
-            if (!c.vaultHidden &&
-                (c['pinned'] == true) == pinned &&
-                (c['archived'] == true) == _archive &&
-                const {
-                  'all',
-                  'groups',
-                  'unread',
-                  'favorites',
-                }.contains(filter) &&
-                matches(c) &&
-                c.name.toLowerCase().contains(q))
-              c,
-      ];
+      final hidden = <String>{};
+      final pinned = <Chat>[];
+      final regular = <Chat>[];
+      final showChats = const {
+        'all',
+        'groups',
+        'unread',
+        'favorites',
+      }.contains(filter);
+      for (final c in s.chats) {
+        if (c.vaultHidden) {
+          hidden.add(c.id);
+          continue;
+        }
+        if (!showChats ||
+            (c['archived'] == true) != _archive ||
+            !matches(c) ||
+            (q.isNotEmpty && !c.name.toLowerCase().contains(q))) {
+          continue;
+        }
+        (c['pinned'] == true ? pinned : regular).add(c);
+      }
       final requests = [
-        for (final id in s.contacts.keys)
-          if (s.contact(id) case final c?
-              when !s.hidesChat(id) &&
-                  c.request == 'in' &&
-                  filter == 'all' &&
-                  c.name.toLowerCase().contains(q))
-            c,
+        if (filter == 'all')
+          for (final id in s.contacts.keys)
+            if (s.contact(id) case final c?
+                when !hidden.contains(id) &&
+                    c.request == 'in' &&
+                    (q.isEmpty || c.name.toLowerCase().contains(q)))
+              c,
       ];
       final profile = s.profile;
       final queued = s.outbox.values
-          .where((m) => m.waiting && !s.hidesChat(m.chatId))
+          .where((m) => m.waiting && !hidden.contains(m.chatId))
           .length;
       final mq = MediaQuery.of(context);
       final centerH =
@@ -454,7 +460,7 @@ class _ChatsViewState extends State<ChatsView> {
           (mq.padding.top + kPageTop) -
           (mq.padding.bottom + kPageBottomReserve);
       final showNew = !_archive && _selection.isEmpty && !_searching;
-      final split = list.any((c) => c['pinned'] == true);
+      final split = pinned.isNotEmpty;
       return PopScope(
         canPop: _selection.isEmpty && !_archive && !_searching,
         onPopInvokedWithResult: (popped, _) {
@@ -475,6 +481,7 @@ class _ChatsViewState extends State<ChatsView> {
             RPage(
               // Mount session listeners only for rows in or near the viewport.
               lazy: true,
+              keepClearOfBars: mq.size.height < 450,
               children: [
                 if (_selection.isNotEmpty)
                   _selectionBar()
@@ -696,17 +703,16 @@ class _ChatsViewState extends State<ChatsView> {
                     ),
                   ),
                 if (split) RSection(t('chatsPinned')),
-                ..._rows(context, s, list.where((c) => c['pinned'] == true)),
-                if (split && list.any((c) => c['pinned'] != true))
-                  RSection(t('chats')),
-                ..._rows(context, s, list.where((c) => c['pinned'] != true)),
+                ..._rows(context, s, pinned),
+                if (split && regular.isNotEmpty) RSection(t('chats')),
+                ..._rows(context, s, regular),
                 if (showNew) const SizedBox(height: 72),
               ],
             ),
             if (showNew)
               Positioned(
                 right: kPagePadX,
-                bottom: mq.padding.bottom + RTabBar.clearance(context) + 8,
+                bottom: RTabBar.actionBottom(context),
                 child: RIconBtn(
                   label: t('newChat'),
                   onTap: widget.onNewChat ?? () => ui.newChat = 'chat',

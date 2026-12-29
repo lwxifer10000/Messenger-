@@ -4,12 +4,10 @@ extension AutomaticRoutes on MobileFallback {
   String get _autoKey => '$_setting/autoRoutesV1';
   bool get nostrEnabled => _nostrConsent;
   bool get brambleEnabled => _brambleConsent;
-  int get nostrCount => _autoNostr.length;
-  int get brambleCount => _autoBriar.length;
+
   int get onionCount => _onion?.peerCount ?? 0;
   bool get automaticRoutes => _autoConsent;
-  // A contact can have both a Nostr reserve and a Bramble route.
-  int get automaticContactCount => {..._autoNostr, ..._autoBriar}.length;
+  int get privateRouteCount => _private.length;
   bool autoExcluded(String id) =>
       _excludedSlots.isNotEmpty &&
       _core.contactOf(id)?.ik != null &&
@@ -68,14 +66,8 @@ extension AutomaticRoutes on MobileFallback {
         for (final key in await _core.db.keysByPrefix('kv', _onionPeers)) {
           await _core.db.del('kv', key);
         }
-        for (final id in _autoBriar.toList()) {
-          _removeNative(id, PrivateRoute.briar);
-        }
       }
       if (nostr == false) {
-        for (final id in _autoNostr.toList()) {
-          _removeNative(id, PrivateRoute.nostr);
-        }
         for (final key in await _core.db.keysByPrefix(
           'kv',
           MobileFallback._reservePrefix,
@@ -106,18 +98,7 @@ extension AutomaticRoutes on MobileFallback {
     );
   }
 
-  // A local Bramble link can carry the authenticated Onion negotiation.
-  // Don't skip that negotiation just because LAN pairing finished first.
-  bool _upgradeLan(String id) =>
-      !_tor &&
-      privateTorReady &&
-      _brambleConsent &&
-      _autoBriar.contains(id) &&
-      _hasNative(id, PrivateRoute.briar) &&
-      !_usesTor(id, DeliveryPath.briar);
 
-  bool _hasNative(String id, PrivateRoute route) =>
-      _private[id]?.link.routes.contains(route) == true;
 }
 
 bool autoLanPeer(String ip, String? local) {

@@ -114,7 +114,7 @@ extension ProfileRoutes on MobileFallback {
       if (!active) return;
       _intent++;
       // A toggle must not destroy the other two authenticated pairings.
-      _invalidateRoute(keepPeers: true);
+      _invalidateRoute();
       if (!_brambleConsent) {
         for (final w in _briarWindows.values.toList()) {
           fire(w.close());
@@ -125,12 +125,8 @@ extension ProfileRoutes on MobileFallback {
         final link = _private[id]!.link;
         for (final r in link.routes.toList()) {
           if (_permitted(r)) continue;
-          if (link is NativeRouteSet) {
-            _removeNative(id, r);
-          } else {
-            setPrivateRoutes(id, null);
-            break;
-          }
+          setPrivateRoutes(id, null);
+          break;
         }
       }
       await _releaseOptionalTor();
@@ -162,13 +158,9 @@ extension AdaptiveRoutes on MobileFallback {
           if (protocolOn(_profile, path)) path,
       });
 
-  bool _usesTor(String id, DeliveryPath path) {
+  bool _usesTor(DeliveryPath path) {
     if (path == DeliveryPath.simplex) return _torPort != null;
-    final link = _private[id]?.link;
-    return link is NativeRouteSet &&
-        link.usesTor(
-          path == DeliveryPath.nostr ? PrivateRoute.nostr : PrivateRoute.briar,
-        );
+    return false;
   }
 
   bool eligible(String id, DeliveryPath path, {Msg? message}) {
@@ -187,7 +179,7 @@ extension AdaptiveRoutes on MobileFallback {
         !group &&
         message?.att == null &&
         _nativeBriar(id) != null;
-    final viaTor = window || _usesTor(id, path);
+    final viaTor = window || _usesTor(path);
     final authorized = switch (path) {
       DeliveryPath.simplex => available(id),
       DeliveryPath.nostr =>
@@ -265,7 +257,7 @@ extension AdaptiveRoutes on MobileFallback {
         ? _value(m, 'smpAt', id) != null
         : m['privateSubmission'] == path.name;
     final tor =
-        _usesTor(id, path) ||
+        _usesTor(path) ||
         path == DeliveryPath.briar &&
             m.chatId == id &&
             m.att == null &&

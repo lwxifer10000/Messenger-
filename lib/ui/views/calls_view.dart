@@ -41,9 +41,6 @@ class _CallsViewState extends State<CallsView> {
     'callsAudio',
     'galleryVideo',
   ];
-  bool visible(Contact c) =>
-      !widget.state.hidesChat(c.id) &&
-      c.name.toLowerCase().contains(query.trim().toLowerCase());
   void reset() => setState(() {
     selected.clear();
     picking = searching = false;
@@ -70,6 +67,9 @@ class _CallsViewState extends State<CallsView> {
   Future<List<HistoryRow>>? load() {
     final request = ++generation;
     final limit = historyLimit;
+    final hidden = {
+      if (limit > 200) for (final c in widget.state.chats) if (c.vaultHidden) c.id,
+    };
     bool valid() => mounted && request == generation;
     return db
         ?.recentCalls(
@@ -80,7 +80,7 @@ class _CallsViewState extends State<CallsView> {
               : {
                   ...widget.state.contacts.keys,
                   for (final g in widget.state.chats) g.id,
-                }.where((id) => !widget.state.hidesChat(id)).toList(),
+                }.where((id) => !hidden.contains(id)).toList(),
         )
         .then((rows) {
           if (valid()) {
@@ -94,7 +94,12 @@ class _CallsViewState extends State<CallsView> {
 
   void bind() {
     final next = widget.core?.dbOrNull;
-    if (db != null && !identical(db, next)) selected.clear();
+    if (db != null && !identical(db, next)) {
+      selected.clear();
+      picking = searching = false;
+      query = '';
+      filter = filters.first;
+    }
     if (identical(db, next)) return;
     db?.callRevision.removeListener(refresh);
     historyLimit = 200;
@@ -201,8 +206,12 @@ class _CallsViewState extends State<CallsView> {
               return;
             }
             setState(() => preparing = true);
-            bool current() => valid() && preparing && !widget.state.lockedCall &&
-                WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+            bool current() =>
+                valid() &&
+                preparing &&
+                !widget.state.lockedCall &&
+                WidgetsBinding.instance.lifecycleState ==
+                    AppLifecycleState.resumed;
             final ready = await core.awaitCallRoute(peer, access, current);
             if (!current()) return;
             if (!ready) {
@@ -590,6 +599,7 @@ class _CallsViewState extends State<CallsView> {
                 : filter == filters.first
                 ? t('callsTab')
                 : t(filter),
+            fit: true,
           ),
           Tooltip(
             message: t('search'),
@@ -669,17 +679,24 @@ class _CallsViewState extends State<CallsView> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.state,
     builder: (context, _) => FutureBuilder<List<HistoryRow>>(
+      key: ObjectKey(db),
       future: records,
       builder: (context, snapshot) {
+        final chats = {for (final c in widget.state.chats) c.id: c};
+        final hidden = {
+          for (final c in widget.state.chats)
+            if (c.vaultHidden) c.id,
+        };
+        final search = query.trim().toLowerCase();
+        bool includes(String name) =>
+            search.isEmpty || name.toLowerCase().contains(search);
         final items = <Widget>[];
         if (picking) {
           for (final group in widget.state.chats) {
             if (group.type != 'group' ||
                 group.excluded ||
-                widget.state.hidesChat(group.id) ||
-                !group.name.toLowerCase().contains(
-                  query.trim().toLowerCase(),
-                )) {
+                hidden.contains(group.id) ||
+                !includes(group.name)) {
               continue;
             }
             items.add(
@@ -699,7 +716,9 @@ class _CallsViewState extends State<CallsView> {
           final peers = [
             for (final id in widget.state.contacts.keys)
               if (widget.state.contact(id) case final peer?
-                  when visible(peer) && widget.core?.canCall(peer) == true)
+                  when !hidden.contains(peer.id) &&
+                      includes(peer.name) &&
+                      widget.core?.canCall(peer) == true)
                 peer,
           ]..sort((a, b) => a.name.compareTo(b.name));
           for (final peer in peers) {
@@ -730,12 +749,12 @@ class _CallsViewState extends State<CallsView> {
             final record = rows[i++];
             final id = record['chatId'] as String;
             final peer = widget.state.contact(id);
-            final group = widget.core?.chatOf(id);
+            final group = widget.core == null ? null : chats[id];
             final name = peer?.name ?? group?.name ?? '';
             final call = record['callRecord'] as Map;
-            if (widget.state.hidesChat(id) ||
+            if (hidden.contains(id) ||
                 (peer == null && group?.type != 'group') ||
-                !name.toLowerCase().contains(query.trim().toLowerCase()) ||
+                !includes(name) ||
                 !matches(call)) {
               continue;
             }
@@ -811,10 +830,7 @@ class _CallsViewState extends State<CallsView> {
               if (!picking && selected.isEmpty && widget.core != null)
                 Positioned(
                   right: kPagePadX,
-                  bottom:
-                      MediaQuery.paddingOf(context).bottom +
-                      RTabBar.clearance(context) +
-                      8,
+                  bottom: RTabBar.actionBottom(context),
                   child: RIconBtn(
                     label: t('newCall'),
                     onTap: () => setState(() {
@@ -854,17 +870,30 @@ class _CallsViewState extends State<CallsView> {
               if (preparing && widget.state.call == null)
                 ColoredBox(
                   color: const Color(0xff17191f),
-                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Text(t('callConnecting'), style: const TextStyle(
-                        color: Color(0xffffffff), fontSize: 20)),
-                    const SizedBox(height: 32),
-                    DecoratedBox(
-                      decoration: const BoxDecoration(
-                          shape: BoxShape.circle, color: Color(0xffc93642)),
-                      child: RIconBtn(icon: LucideIcons.x, label: t('cancel'),
-                          onTap: () => setState(() => preparing = false)),
-                    ),
-                  ]),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        t('callConnecting'),
+                        style: const TextStyle(
+                          color: Color(0xffffffff),
+                          fontSize: 20,
+                        ),
+                      ),
+                      const SizedBox(height: 32),
+                      DecoratedBox(
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Color(0xffc93642),
+                        ),
+                        child: RIconBtn(
+                          icon: LucideIcons.x,
+                          label: t('cancel'),
+                          onTap: () => setState(() => preparing = false),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
             ],
           ),

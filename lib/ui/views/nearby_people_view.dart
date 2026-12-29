@@ -597,15 +597,18 @@ class _PeopleViewState extends State<PeopleView> {
 
   List<Widget> _directory(List<Contact> all, int pending) {
     final q = _fold(_query.trim());
-    final list =
-        all
-            .where(
-              (p) =>
-                  p.request == null &&
-                  (_fold(p.name).contains(q) || p.id.toLowerCase().contains(q)),
-            )
-            .toList()
-          ..sort((a, b) => _fold(a.name).compareTo(_fold(b.name)));
+    final names = {
+      for (final p in all)
+        if (p.request == null) p.id: _fold(p.name),
+    };
+    final list = [
+      for (final p in all)
+        if (p.request == null &&
+            (q.isEmpty ||
+                names[p.id]!.contains(q) ||
+                p.id.toLowerCase().contains(q)))
+          p,
+    ]..sort((a, b) => names[a.id]!.compareTo(names[b.id]!));
     final favorites = list.where((p) => p['favorite'] == true).toList();
     if (list.isEmpty) {
       return [
@@ -746,15 +749,22 @@ class _PeopleViewState extends State<PeopleView> {
           if (chat.vaultHidden) chat.id,
       };
       final all = [
-        for (final id in s.contacts.keys)
-          if (!hidden.contains(id) && id != s.profile?.ripploId) ?s.contact(id),
+        if (_mode == 0 || _mode == 3)
+          for (final id in s.contacts.keys)
+            if (!hidden.contains(id) && id != s.profile?.ripploId)
+              ?s.contact(id),
       ];
       final pending = all.where((p) => p.request != null).toList();
-      final neighbors = s.neighbors.where((n) {
-        final card = n['card'];
-        return card is! Map || !hidden.contains(card['id']);
-      }).toList();
-      final people = s.people.where((p) => !hidden.contains(p.id)).toList();
+      final neighbors = [
+        if (_mode == 1)
+          for (final n in s.neighbors)
+            if (n['card'] case final card when card is! Map || !hidden.contains(card['id'])) n,
+      ];
+      final people = [
+        if (_mode == 1)
+          for (final p in s.people)
+            if (!hidden.contains(p.id)) p,
+      ];
       final page = RPage(
         key: ValueKey(_mode),
         keepClearOfBars: true,

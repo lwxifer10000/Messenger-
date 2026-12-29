@@ -402,7 +402,8 @@ class RHdr extends StatelessWidget {
 }
 
 class RHdrTitle extends StatelessWidget {
-  const RHdrTitle(this.text, {super.key, this.sub});
+  const RHdrTitle(this.text, {super.key, this.sub, this.fit = false});
+  final bool fit;
 
   final String text;
   final String? sub;
@@ -419,7 +420,13 @@ class RHdrTitle extends StatelessWidget {
     );
     return Expanded(
       child: sub == null
-          ? h1
+          ? fit
+                ? FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: h1,
+                  )
+                : h1
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -1623,6 +1630,18 @@ class RTabBar extends StatelessWidget {
   final ValueChanged<String> onSelect;
   final String? navLabel;
   final String? alertLabel;
+
+  static double actionBottom(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    // Use the free space beside the tabs on short, wide screens.
+    if (size.height < 450 &&
+        size.width >= 600 &&
+        MediaQuery.textScalerOf(context).scale(14) <= 21) {
+      return bottom + kTabBarBottom + kTabBarPad;
+    }
+    return bottom + clearance(context) + 8;
+  }
 
   static double clearance(BuildContext context) {
     const label = RipploText.tab;

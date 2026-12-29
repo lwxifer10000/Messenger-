@@ -80,7 +80,7 @@ extension _PrivateDelivery on MobileFallback {
         _permitted(route) &&
         _eligiblePrivate(
           id,
-          tor: link is NativeRouteSet && link.usesTor(route),
+          tor: false,
         );
   }
 
@@ -276,7 +276,6 @@ extension _PrivateDelivery on MobileFallback {
     );
     if (route == null || !current()) return false;
     if (route == PrivateRoute.nostr) {
-      _nostrAccepted++;
       if (only != null) binding.link.wakeNostr(recovery: true);
     }
     if (binding.next.length >= 256) {
@@ -392,7 +391,6 @@ extension _PrivateDelivery on MobileFallback {
           online = true;
         } on Exception catch (error) {
           if (!current()) return;
-          if (route == PrivateRoute.nostr) _nostrReadErrors++;
           inbox.readFailed(route);
           binding.checked.remove(route);
           final reason = route == PrivateRoute.nostr

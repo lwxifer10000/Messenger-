@@ -131,13 +131,15 @@ extension _ReserveCalls on SimplexCalls {
   }
 
   void _packet(_RtcSession s, Uint8List data) {
-    bool current() => s.reserve && s.connected && _eligible(s);
+    final audio = s.onion;
+    bool current() => audio != null && identical(audio, s.onion) && s.reserve && s.connected && _eligible(s);
     if (!current() || data.isEmpty || data.length > 60030) return;
     fire(_core.calls.onMedia(data, null, relayPeer: s.peer, active: current));
   }
 
   Future<void> _announce(_RtcSession s, Map<String, Object?> data) async {
-    bool valid() => s.reserve && _eligible(s) && !s.connected && _switchable(s);
+    final audio = s.onion;
+    bool valid() => audio != null && identical(audio, s.onion) && s.reserve && _eligible(s) && !s.connected && _switchable(s);
     if (valid()) {
       await _post(s.peer, {...data, 'id': s.id, 'k': 'path192', 'attempt': s.attempt}, needed: valid);
     }
@@ -147,11 +149,12 @@ extension _ReserveCalls on SimplexCalls {
     if (!_eligible(s) || !s.reserve || !_switchable(s) || s.onion != null) return;
     s.window.reset();
     s.metrics.setup..reset()..start();
-    final channel = s.onion = OnionAudio(audioControl ?? NativeAudioControl(),
-        () => _eligible(s) && s.reserve,
+    late final OnionAudio channel;
+    channel = s.onion = OnionAudio(audioControl ?? NativeAudioControl(),
+        () => identical(s.onion, channel) && _eligible(s) && s.reserve,
         () => _openedReserve(s, 'Tor · Onion Audio'),
         (data) => s.enhanced ? _onionPacket(s, data, false) : _packet(s, data),
-        () => _lostReserve(s), feedback: s.enhanced);
+        () { if (identical(s.onion, channel)) _lostReserve(s); }, feedback: s.enhanced);
     if (!s.caller) {
       fire(channel.host((id, key) => _announce(s, {'onion': id, 'token': key})));
     }

@@ -100,6 +100,18 @@ void main() {
       tester.platformDispatcher.textScaleFactorTestValue = 1.5;
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      final title = find.descendant(
+        of: find.byType(RHdrTitle),
+        matching: find.text(t('callsTab')),
+      );
+      expect(tester.getSize(title).height, lessThan(70));
+      tester.view.physicalSize = const Size(1280, 640);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final redial = find.bySemanticsLabel("${t('callsRedial')} Elena");
+      expect(redial.hitTestable(), findsOneWidget);
+      expect(find.bySemanticsLabel(t('newCall')).hitTestable(), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       await u.core.close();
     });
