@@ -29,6 +29,7 @@ class MobileFallback {
   final _accepting = <int>{};
   final _busy = <String>{};
   final _lastProbe = <String, int>{};
+  final _upgradePeers = <String, String>{};
   final _probeDelay = <String, int>{};
   final _missingRoute = <String>{};
   static const _repairLane = '@repair';
@@ -69,7 +70,17 @@ class MobileFallback {
 
   int _nextBackground(int time) {
     final tick = _core.tm('smpBackground');
+    if (_core.state.call != null || _core.groupCalls.busy ||
+        _retryReply.isNotEmpty || _busy.isNotEmpty) {
+      return tick;
+    }
     var wait = idleSweep(tick, _idleSweeps, busy: _pendingTraffic);
+    // Keep an idle sweep inside the existing proxy freshness window.
+    // The timer is relative to the last check, not the last SMP notification.
+    if (_tor && _verifiedTorEpoch == _epoch && _nextTorCheck > 0) {
+      final remaining = _nextTorCheck - _retryClock.elapsedMilliseconds;
+      wait = min(wait, max(tick, remaining + 2000));
+    }
     for (final entry in _receipts.entries) {
       final receipt = entry.value;
       if (receipt.working) return tick;
@@ -568,6 +579,7 @@ class MobileFallback {
     _lastSync = _lastProbeScan = 0;
     _core.state.touch();
     if (!use) {
+      _upgradePeers.remove(id);
       _volatileInbox.removeWhere((k, _) => k.$1 == id);
       clearPrivateRoutes(id);
       await _forgetReserve(id);
@@ -1877,6 +1889,9 @@ class MobileFallback {
     // Keep the background policy and any transport retry deadlines. Mark an
     // inbox pass even if a native query is still in flight.
     _notified = true;
+    _lastInbox = _lastSync = _lastProbeScan = 0;
+    _idleSweeps = 0;
+    _resumeInbox();
     fire(sync());
   }
 
@@ -1901,7 +1916,15 @@ class MobileFallback {
       return;
     }
     _watch();
-    if (background) return;
+    if (background) {
+      // Flush the last foreground inbox/outbox race before idle backoff.
+      if (_core.state.settings.backgroundRelay && !offline && _pendingTraffic) {
+        _notified = true;
+        _lastSync = 0;
+        fire(sync());
+      }
+      return;
+    }
     // Even a short absence can swallow the native activity event. Queue an
     // inbox pass, including if sync is currently awaiting a native command.
     _notified = true;
@@ -1966,7 +1989,15 @@ class MobileFallback {
       _receiverRetryAt =
           _retryClock.elapsedMilliseconds + delay + _jitter.nextInt(delay ~/ 4);
       _lastSync = 0;
-      if (_allowed) _watch();
+      if (_allowed) {
+        _watch();
+        // Drain once when the event stream dies. A missed final event must
+        // not wait for a long background maintenance interval.
+        if (!offline && !_closed) {
+          _notified = true;
+          if (!_polling) fire(sync());
+        }
+      }
     }
 
     _receiver = activity.listen(
@@ -2146,6 +2177,7 @@ class MobileFallback {
       _resetHealth();
       _ready.clear();
       _lastProbe.clear();
+      _upgradePeers.clear();
       _probeDelay.clear();
       _readyReply.clear();
       _lastSync = _lastProbeScan = 0;
@@ -2272,6 +2304,7 @@ class MobileFallback {
     }
     _localChecks.removeWhere((k, _) => k.$1 == id);
     _liveSlots.remove(id);
+    _upgradePeers.remove(id);
     _retryReply.remove(_slots[id]);
     _missingRoute.remove(id);
     _lastBootstrap.remove(id);
@@ -2305,6 +2338,8 @@ class MobileFallback {
   // an intermediate offline callback. A stored contact is not a live socket.
   void _network() {
     _missingRoute.clear();
+    _lastProbeScan = 0;
+    _probeDelay.clear();
     _quietPolls = _extraPages = _idleSweeps = 0;
     if ((!enabled && !_autoConsent) || _closed) return;
     _onion?.networkChanged();
@@ -2745,6 +2780,12 @@ class MobileFallback {
         if (fresh) _flushReceipts();
         if ((fresh || changed || sweep) && available(id)) {
           _core._wakeReads(id);
+          final peer = _core.contactOf(id);
+          if (peer != null && peer.ik != null && _upgradePeers[id] == peer.ik &&
+              _core._canUpgrade(peer)) {
+            _upgradePeers.remove(id);
+            fire(_core._upgrade(peer, 'hint', Uint8List(0)));
+          }
         }
         if ((fresh || sweep) &&
             _core.unsends.any((u) => (u['to'] as List).contains(id))) {
@@ -3135,7 +3176,8 @@ class MobileFallback {
   bool _readingContacts = false;
 
   bool _needsSnapshot(String id) =>
-      !_background && !_core.state.lockedCall &&
+      (!_background || _core.state.settings.backgroundRelay) &&
+      !_core.state.lockedCall &&
       (!_core.state.settings.hidden ||
           _core.helloCards.values.any((card) => card['id'] == id)) &&
       canRefreshNearby(id) && !paired(id) && !_joining(id) &&
@@ -3157,7 +3199,7 @@ class MobileFallback {
       return;
     }
     _readingContacts = true;
-    _nextContactSnapshot = time + 30000;
+    _nextContactSnapshot = time + (_background ? 90000 : 30000);
     final epoch = _epoch;
     final contact = _core.contactOf(id);
     final identity = contact?.ik;
@@ -3165,9 +3207,17 @@ class MobileFallback {
       final links = await _core.mesh.getNeighbors().timeout(
         const Duration(milliseconds: 900),
       );
+      final knownNodes = <String, String>{};
+      if (_background) {
+        for (final peer in _core.state.contacts.keys) {
+          if (!_needsSnapshot(peer)) continue;
+          final node = _core.nodeOf(peer);
+          if (node != null) knownNodes[node] = peer;
+        }
+      }
       for (final n in links) {
         if (epoch != _epoch || !identical(contact, _core.contactOf(id)) ||
-            identity != contact?.ik || !_needsSnapshot(id)) {
+            identity != contact?.ik || (!_background && !_needsSnapshot(id))) {
           return;
         }
         final node = n['node'];
@@ -3176,7 +3226,10 @@ class MobileFallback {
             _core.bridges.contains(node) || _core.byed.contains(node)) {
           continue;
         }
-        if (_core.state.settings.hidden && _core.helloCards[node]?['id'] != id) {
+        final cached = _core.helloCards[node]?['id'];
+        final target = _background ? (cached ?? knownNodes[node]) : id;
+        if (target is! String || !_needsSnapshot(target)) continue;
+        if (_core.state.settings.hidden && cached != target) {
           continue;
         }
         final known = _core.state.neighbors.where((item) => item.node == node).firstOrNull;
@@ -3322,6 +3375,10 @@ class MobileFallback {
         (!_tor || torReady) &&
         identical(peer, _core.contactOf(id)) && _known(id);
     try {
+      if (msg['pq1'] == true && peer?.ik != null && active() &&
+          _core.mesh is SignalSessionUpgrade) {
+        _upgradePeers[id] = peer!.ik!;
+      }
       if (_client?.running != true) await sync();
       final engine = _client;
       if (engine == null || !engine.running || !active()) return;

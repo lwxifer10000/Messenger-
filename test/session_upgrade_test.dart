@@ -8,7 +8,7 @@ import 'package:ripplo/util/byte_encoding.dart';
 
 import 'core_msgs_test.dart' hide main;
 import 'internet_routes_test.dart' show StableMesh;
-import 'simplex_test.dart' show Mailbox, phone;
+import 'simplex_test.dart' show Mailbox, phone, localPolicy;
 
 // The bridge is a spy for the Dart guards only. Native tests exercise the
 // actual libsignal handshake, key consumption, restart and delayed packets.
@@ -31,6 +31,26 @@ class _UpgradeSpy extends StableMesh implements SignalSessionUpgrade {
 
 void main() {
   setUp(nodes.clear);
+  test('206 automatic pairing negotiates the pinned peer capability without a new text', () async {
+    final x = Mailbox(), y = Mailbox();
+    x.other = y;
+    y.other = x;
+    final left = _UpgradeSpy(), right = _UpgradeSpy();
+    final a = await phone('Ada', x, device: left, legacy: false);
+    final b = await phone('Dan', y, device: right, legacy: false);
+    await a.core.addContactFromLink(b.link);
+    await unlock(a, b);
+    await a.core.setVerified(b.id, 'manual');
+    await b.core.setVerified(a.id, 'manual');
+    await Future.wait([a.core.mobile.enable(localPolicy), b.core.mobile.enable(localPolicy)]);
+    connect(left, right);
+    await waitFor(() => a.core.mobile.available(b.id) &&
+        b.core.mobile.available(a.id), 18000);
+    await waitFor(() => left.calls.contains('hint') && right.calls.contains('hint'));
+    expect(await a.core.singleUsed(b.id), false);
+    expect(await b.core.singleUsed(a.id), false);
+  });
+
   test('only an eligible pinned peer may send a session control', () async {
     final device = _UpgradeSpy();
     final a = await phone('Ada', Mailbox(), device: device);

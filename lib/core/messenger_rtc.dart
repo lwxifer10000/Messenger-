@@ -17,7 +17,8 @@ class _RtcSession {
   bool torTest = false;
   final metrics = _TorMetrics();
   bool hot = false;
-  int attempt = 0, lastRescue = 0;
+  int attempt = 0;
+  final rescueClock = Stopwatch();
   OnionAudio? onion, visual;
   bool enhanced = false, visualReady = false;
   Map<String, dynamic>? earlyVideo;
@@ -850,7 +851,11 @@ class SimplexCalls {
           _propose(s);
           return s.proposed;
         }
-        s.deadline = Timer(const Duration(seconds: 7), () => _propose(s));
+        s.deadline?.cancel();
+        s.deadline = Timer(
+          Duration(seconds: _core.internet.path == InternetPath.mobile ? 5 : 7),
+          () => _propose(s),
+        );
       }
       return _negotiate(s, null, {
         ...msg,

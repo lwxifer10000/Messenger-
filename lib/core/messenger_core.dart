@@ -2700,7 +2700,8 @@ abstract class _Base {
       }
     }
     // A small encrypted capability only. Never delay sending for a key exchange.
-    if ((extra['t'] == 'msg' || extra['t'] == 'smpReceipt') && _canUpgrade(c)) {
+    if (const {'msg', 'smpReceipt', 'smpRoute'}.contains(extra['t']) &&
+        _canUpgrade(c)) {
       obj = {...obj, 'pq1': true};
     }
     // Refresh a rotated recovery card inside an authenticated message.

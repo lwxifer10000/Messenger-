@@ -54,15 +54,26 @@ extension _ReserveCalls on SimplexCalls {
       !s.ready.isCompleted || (s.hot && _canResume(s));
 
   void _propose(_RtcSession s) {
-    if (s.caller || !_eligible(s) || !s.capable || !_switchable(s) ||
-        s.reserve || s.proposed || s.accept == null) {
+    if (s.caller || !identical(s, _session) || !s.capable || !_switchable(s) ||
+        s.reserve || s.proposed || s.connected || s.accept == null ||
+        _core.state.call?.id != s.id || _core.state.call?.status == 'ended' ||
+        s.profile != _core.state.settings.profile ||
+        s.identity != _core.contactOf(s.peer)?.ik || !active(s.peer)) {
       return;
     }
+    // A validated network can disappear while ICE is gathering. Do not
+    // consume an attempt until the authenticated signaling path is back.
+    if (!available(s.peer)) {
+      s.deadline?.cancel();
+      s.deadline = Timer(const Duration(seconds: 1), () => _propose(s));
+      return;
+    }
+    if (!_eligible(s)) return;
     s.proposed = true;
     final attempt = ++s.attempt;
     s.deadline?.cancel();
-    s.deadline = Timer(const Duration(seconds: 9), () {
-      if (!_eligible(s) || s.reserve || attempt != s.attempt) return;
+    s.deadline = Timer(Duration(seconds: attempt == 1 ? 4 : 9), () {
+      if (!identical(s, _session) || s.reserve || attempt != s.attempt) return;
       s.proposed = false;
       if (!s.connected) _propose(s);
     });
@@ -77,8 +88,10 @@ extension _ReserveCalls on SimplexCalls {
 
   bool _rescue(_RtcSession s) {
     if (!s.capable || !_eligible(s) || !_switchable(s) || s.reserve) return false;
-    if (now() - s.lastRescue < 3500) return true;
-    s.lastRescue = now();
+    if (s.rescueClock.isRunning && s.rescueClock.elapsedMilliseconds < 3500) {
+      return true;
+    }
+    s.rescueClock..reset()..start();
     if (s.caller) {
       fire(_post(s.peer, {'id': s.id, 'k': 'retry192'}));
     } else {
@@ -160,17 +173,33 @@ extension _ReserveCalls on SimplexCalls {
     }
   }
 
+  void _ackReserve(_RtcSession s, int attempt) {
+    fire(_post(s.peer, {'id': s.id, 'k': 'ack192', 'voice': true, 'attempt': attempt},
+        needed: () => s.reserve && s.attempt == attempt && _eligible(s)));
+  }
+
   void _reserveSignal(_RtcSession s, Map<String, dynamic> msg) {
     if (!s.capable || !_eligible(s) || !_switchable(s)) return;
     switch (msg['k']) {
       case 'retry192':
         _propose(s);
       case 'reserve192':
-        if (!s.caller || s.reserve) return;
+        if (!s.caller || (s.reserve && s.connected)) return;
         if (s.torTest && (msg['torOnly200'] != 1 || msg['enhanced193'] != 1 ||
             msg['hotOnion'] != 1)) { return; }
         final attempt = msg['attempt'] ?? 1;
         if (attempt is! int || attempt <= s.attempt) return;
+        if (s.reserve) {
+          // The previous ACK may have been lost. A newer authenticated
+          // proposal can only refresh the ACK, never restart media or ICE.
+          if ((msg['enhanced193'] == 1) != s.enhanced ||
+              (msg['hotOnion'] == 1) != s.hot) {
+            return;
+          }
+          s.attempt = attempt;
+          _ackReserve(s, attempt);
+          return;
+        }
         s.attempt = attempt;
         _detachIce(s);
         s.enhanced = msg['enhanced193'] == 1;
@@ -178,8 +207,7 @@ extension _ReserveCalls on SimplexCalls {
         if (_core.state.call?.status == 'ringing') {
           fire(_core.calls.onSignal(s.peer, {...msg, 'k': 'accept'}, viaRelay: true));
         }
-        fire(_post(s.peer, {'id': s.id, 'k': 'ack192', 'voice': true, 'attempt': attempt},
-            needed: () => s.reserve && _eligible(s)));
+        _ackReserve(s, attempt);
         _voice(s);
       case 'ack192':
         if (s.caller || s.reserve || !s.proposed ||

@@ -830,6 +830,62 @@ void main() {
     }, timeout: const Timeout(Duration(seconds: 70)));
   }
 
+  test('206 background restores a known nearby contact after missed discovery', () async {
+    final x = Mailbox(), y = Mailbox();
+    x.other = y;
+    y.other = x;
+    final left = _SnapshotMesh(), right = _SnapshotMesh();
+    final a = await phone('Ada', x, device: left, legacy: false);
+    final b = await phone('Ana', y, device: right, legacy: false);
+    await a.core.addContactFromLink(b.link);
+    await unlock(a, b);
+    for (final (u, peer) in [(a, b), (b, a)]) {
+      await u.core.setVerified(peer.id, 'manual');
+      u.mesh.emit('relayVisibility', {'background': true});
+      u.mesh.neighbors.addAll([peer.mesh.node, 'unknown']);
+      u.core.helloCards[peer.mesh.node] = {'id': peer.id};
+    }
+    await pause(50);
+    await Future.wait([a.core.mobile.enable(localPolicy), b.core.mobile.enable(localPolicy)]);
+    await waitFor(() => a.core.mobile.available(b.id) &&
+        b.core.mobile.available(a.id), 18000);
+    for (final u in [a, b]) {
+      expect(u.state.neighbors.any((n) => n.node == 'unknown'), false);
+      expect(u.core.mobile.pendingInvites, 0);
+    }
+    expect(left.snapshots + right.snapshots, greaterThan(0));
+  });
+
+  for (final disconnect in [true, false]) {
+    test('206 background catches a missing wake without a foreground transition, disconnect=$disconnect', () async {
+      final x = Mailbox(), y = Mailbox();
+      final events = StreamController<void>.broadcast();
+      x.other = y;
+      y.other = x;
+      y.activity = events.stream;
+      final (a, b) = await pair(x, y, legacy: false);
+      for (final (u, peer) in [(a, b), (b, a)]) {
+        u.mesh.offline = true;
+        u.mesh.emit('neighbor', {'node': peer.mesh.node, 'up': false});
+      }
+      await waitFor(() => a.state.neighbors.isEmpty && b.state.neighbors.isEmpty);
+      b.core.timing['smpBackground'] = 30000;
+      b.mesh.emit('relayVisibility', {'background': true});
+      await pause(100);
+      final before = y.frames.length;
+      final m = await a.core.sendText(b.id, 'screen off');
+      await waitFor(() => y.frames.length > before);
+      if (disconnect) {
+        await events.close();
+      } else {
+        b.mesh.emit('relayIdleExit', {});
+      }
+      await waitFor(() => m.status == 'delivered', 4000);
+      expect(b.state.msgs(a.id)!.where((row) => row.text == m.text), hasLength(1));
+      if (!events.isClosed) await events.close();
+    });
+  }
+
   test('203 missed discovery events repair existing contacts without opening a chat', () async {
     final x = Mailbox(), y = Mailbox();
     x.other = y;

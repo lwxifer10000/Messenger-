@@ -601,7 +601,7 @@ void main() {
     a.core.hangUp();
   }, timeout: const Timeout(Duration(seconds: 65)));
 
-  for (final mode in ['allow', 'decline', 'tls', 'hot', 'onion', 'forced', 'forcedOffline']) {
+  for (final mode in ['allow', 'decline', 'tls', 'hot', 'onion', 'onionAckLoss', 'forced', 'forcedOffline']) {
   test(
     'direct 190 Maximum Tor signaling and isolated chat: $mode',
     () async {
@@ -617,7 +617,7 @@ void main() {
         voiceA,
         cameraA,
         client: x.client,
-        rtc: () => mode == 'onion' || left.started ? replacementA : left,
+        rtc: () => mode.startsWith('onion') || left.started ? replacementA : left,
         gateway: x.gateway,
       );
       b = await make(
@@ -687,9 +687,29 @@ void main() {
         return;
       }
       if (mode == 'forced') a.core.rtc.armTorTest(true);
-      if (mode == 'onion' || mode == 'hot' || mode == 'forced') {
-        right.reject = mode == 'onion';
-        await call();
+      if (mode == 'onion' || mode == 'hot' || mode == 'forced' ||
+          mode == 'onionAckLoss') {
+        right.reject = mode == 'onion' || mode == 'onionAckLoss';
+        if (mode == 'onionAckLoss') {
+          var dropped = false;
+          a.mesh.sealHook = (tag, bytes) async {
+            final msg = convert.jsonDecode(convert.utf8.decode(bytes)) as Map;
+            if (msg['k'] == 'ack192' && !dropped) {
+              dropped = true;
+              throw StateError('lost first reserve confirmation');
+            }
+            return a.mesh.sig.signalSeal(tag, bytes);
+          };
+          await a.core.startCall(b.id);
+          await waitFor(() => b.state.call?.status == 'ringing', 5000);
+          await b.core.acceptCall();
+          await waitFor(() => a.state.call?.status == 'active' &&
+              b.state.call?.status == 'active', 12000);
+          expect(dropped, true);
+          a.mesh.sealHook = null;
+        } else {
+          await call();
+        }
         if (mode == 'hot') {
           expect(left.opened && right.opened, true);
           left.connection(false);
