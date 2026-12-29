@@ -88,7 +88,10 @@ class MobileFallback {
     // The timer is relative to the last check, not the last SMP notification.
     if (_tor && _verifiedTorEpoch == _epoch && _nextTorCheck > 0) {
       final remaining = _nextTorCheck - _retryClock.elapsedMilliseconds;
-      wait = min(wait, max(tick, remaining + (_idleSweeps >= 8 && !_interactive ? 4000 : 2000)));
+      // Avoid a second idle snapshot just after the first 8 s sweep.
+      // Keep at least 1.5 s of margin before proxy freshness expires.
+      final slack = _interactive ? 2000 : 4500;
+      wait = min(wait, max(tick, remaining + slack));
     }
     for (final entry in _receipts.entries) {
       final receipt = entry.value;
@@ -2539,8 +2542,11 @@ class MobileFallback {
     }
     // A real handover can shorten a long backoff. Several consecutive
     // Android network callbacks must not immediately resend the same proof.
+    // The peer retries a failed confirmation after 5 s. Preserve the
+    // initial 10 s wait and accelerate only subsequent long backoffs.
     final resumeBy = now() + 3000;
-    _retryJoin.updateAll((_, next) => next > resumeBy ? resumeBy : next);
+    _retryJoin.updateAll((conn, next) =>
+        (_joinDelay[conn] ?? 0) > 30000 ? min(next, resumeBy) : next);
     // Give the first usable handover an immediate chance, then retain
     // per-receipt backoff while Android reports a burst of new routes.
     final clock = _retryClock.elapsedMilliseconds;
