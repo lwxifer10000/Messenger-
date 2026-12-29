@@ -675,6 +675,21 @@ class _SettingsViewState extends State<SettingsView> {
     }
   }
 
+  Widget _accentGrid(List<Widget> swatches) {
+    const columns = 8;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 3),
+      child: Column(children: [
+        for (var start = 0; start < swatches.length; start += columns)
+          Row(children: [
+            for (var i = start; i < start + columns; i++)
+              Expanded(child: Center(child: i < swatches.length
+                  ? swatches[i] : const SizedBox.shrink())),
+          ]),
+      ]),
+    );
+  }
+
   Future<void> _customColor() async {
     final pick = widget.onPickColor ?? (cur) => _pickHex(context, cur);
     final hex = await pick(widget.theme.accent);
@@ -988,8 +1003,7 @@ class _SettingsViewState extends State<SettingsView> {
         ]),
         const SizedBox(height: 12),
         section('accent', LucideIcons.pencil, [
-          RSwatches(
-            children: [
+          _accentGrid([
               for (final a in kAccents)
                 RSwatch(
                   color: hexColor(a),
@@ -1003,8 +1017,7 @@ class _SettingsViewState extends State<SettingsView> {
                 selected: custom,
                 onTap: _customColor,
               ),
-            ],
-          ),
+          ]),
         ]),
         const SizedBox(height: 12),
         section('background', LucideIcons.picture, [
