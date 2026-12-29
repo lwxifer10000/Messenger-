@@ -2059,7 +2059,7 @@ class _SettingsViewState extends State<SettingsView> {
           onTap: () => _open(sourceUrl),
           children: [
             RIconFrame(LucideIcons.externalLink),
-            Expanded(child: _lbl('GitHub')),
+            Expanded(child: _lbl(_tr('Cod sursă', 'Source code'))),
             Lucide(LucideIcons.chevronRight, size: 18, color: context.rc.text2),
           ],
         ),
