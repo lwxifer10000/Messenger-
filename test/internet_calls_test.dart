@@ -1630,6 +1630,42 @@ void main() {
         expect(left.started || right.started, isFalse);
       });
     }
+    test('216 simultaneous taps prompt once and establish one call', () async {
+      final consent = Completer<bool>();
+      var prompts = 0;
+      b.core.rtc.approveDirectCall = (_) {
+        prompts++;
+        return consent.future;
+      };
+      await a.core.startCall(b.id);
+      await waitFor(() => b.state.call?.status == 'ringing');
+      final first = b.core.acceptCall();
+      final second = b.core.acceptCall();
+      consent.complete(true);
+      await Future.wait([first, second]);
+      await waitFor(() => a.state.call?.status == 'active' &&
+          b.state.call?.status == 'active', 6000);
+      expect(prompts, 1);
+      expect((b.mesh as _AlertMesh).alerts.where((e) => e.$3 == 'ringing'),
+          hasLength(1));
+      a.core.hangUp();
+    });
+
+    test('216 locked hidden chat cannot launch media from the notification', () async {
+      b.core.chatOf(a.id)!['vaultHidden'] = true;
+      await a.core.startCall(b.id);
+      await waitFor(() => b.state.call?.status == 'ringing');
+      b.state.lockedCall = true;
+      try {
+        await b.core.acceptCall();
+        expect(right.started, isFalse);
+        expect(b.state.call?.status, isNot('active'));
+      } finally {
+        b.state.lockedCall = false;
+        a.core.hangUp();
+      }
+    });
+
     test('encrypted audio and video in both directions on SimpleX', () async {
       network(b, 'wifi', 3);
       await waitFor(
