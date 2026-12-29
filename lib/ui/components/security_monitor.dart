@@ -352,7 +352,7 @@ class _Monitor extends StatelessWidget {
             ].join(' ')),
           const SizedBox(height: 10),
         ],
-        if (smp && !group && known == 1 && !critical) ...[
+        if (smp && !group && !critical && !state.hidesChat(id)) ...[
           _ConnectionCheck(core, id, key: ValueKey(id)),
           const SizedBox(height: 10),
         ],

@@ -575,6 +575,8 @@ class MobileFallback {
       return;
     }
     await _saveSelection(_all, next);
+    _proof209.remove(id);
+    _checking209.remove(id);
     _resetHealth();
     _ready.remove(id);
     _lastProbe.remove(id);
@@ -2919,6 +2921,8 @@ class MobileFallback {
             if (links[slot] != null) links[slot]!,
         ];
         if (open.isEmpty || !_known(id)) {
+          _proof209.remove(id);
+          _checking209.remove(id);
           _liveSlots.remove(id);
           if (_ready.remove(id) != null) _core.state.touch();
           _lanes.remove(id);
@@ -3333,9 +3337,10 @@ class MobileFallback {
 
   void _confirm209(String id) {
     if (!_safe209(id) || !available(id)) return;
+    final fresh = confirmedRecently(id);
     _proof209[id] = (_core.contactOf(id)!.ik!, _retryClock.elapsedMilliseconds);
-    _checking209.remove(id);
-    _core.state.touch();
+    final waiting = _checking209.remove(id);
+    if (!fresh || waiting != null) _core.state.touch();
   }
 
   int queuedFor(String id) => _core.state.outbox.values.where((m) =>
@@ -3387,6 +3392,12 @@ class MobileFallback {
     bool live() => valid() && epoch == _epoch;
     try {
       await sync().timeout(const Duration(seconds: 8));
+      // reconnect() can already own the single native poll. Wait for the
+      // validated route without starting competing polls or bypassing backoff.
+      while (live() && (_polling || !torReady) &&
+          _retryClock.elapsedMilliseconds - clock < 10000) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
       if (!live()) return 'd209Changed';
       if (!available(id) || !torReady) {
         _probeContact(id);
@@ -3434,14 +3445,18 @@ class MobileFallback {
 
   void _diagnosticFrame(String id, Map body, int lane) {
     if (!_safe209(id) || !_verifiedForRepair(id) || !available(id) ||
-        _lanes[id]?.contains(lane) != true) return;
+        _lanes[id]?.contains(lane) != true) {
+      return;
+    }
     final nonce = body['nonce'];
     if (nonce is! String || !RegExp(r'^[0-9a-f]{32}$').hasMatch(nonce)) return;
     final clock = _retryClock.elapsedMilliseconds;
     if (body['t'] == 'smpProof209') {
       final check = _checking209[id];
       if (check == null || check.$1 != nonce || check.$3 != _epoch ||
-          clock >= check.$2) return;
+          clock >= check.$2) {
+        return;
+      }
       _preferred[id] = lane;
       _penaltyUntil.remove(lane);
       _confirm209(id);
@@ -3449,7 +3464,9 @@ class MobileFallback {
     }
     final at = body['at'];
     if (at is! int || (now() - at).abs() > 90000 ||
-        clock < (_answerAfter209[id] ?? 0)) return;
+        clock < (_answerAfter209[id] ?? 0)) {
+      return;
+    }
     _answerAfter209[id] = clock + 4000;
     final epoch = _epoch;
     final peer = _core.contactOf(id);
@@ -3463,7 +3480,9 @@ class MobileFallback {
   void _stalled209(String id) {
     final clock = _retryClock.elapsedMilliseconds;
     if (!_safe209(id) || !torReady || !paired(id) || _joining(id) ||
-        _busy.contains(id) || clock < (_repairAfter209[id] ?? 0)) return;
+        _busy.contains(id) || clock < (_repairAfter209[id] ?? 0)) {
+      return;
+    }
     _repairAfter209[id] = clock + 120000;
     _recentChecks[id] = clock + 45000;
     _nextHealth = _lastSync = 0;

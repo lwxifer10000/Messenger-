@@ -320,11 +320,11 @@ extension _Internet on _Base {
                 identical(contactOf(id), peer) &&
                 mobile._known(id) &&
                 equal(r.ik, unb64(contactOf(id)!.ik!))) {
-              await rtc._receive(id, body);
+              await rtc._receive(id, body, lane: lane);
             }
           });
         } else {
-          await rtc._receive(id, body);
+          await rtc._receive(id, body, lane: lane);
         }
         accepted = true;
         return;

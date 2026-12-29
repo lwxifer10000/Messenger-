@@ -2701,6 +2701,11 @@ void main() {
 
         final remote = await remoteContact();
         expect(await two.subscription(remote.id, remote.connection), isTrue);
+        await a.core.setVerified(b.id, 'manual');
+        await b.core.setVerified(a.id, 'manual');
+        expect(await a.core.mobile.diagnoseAndRepair(b.id), 'd209Confirmed');
+        expect(a.core.mobile.confirmedRecently(b.id), isTrue);
+        debugPrint('209 native SMP reciprocal check confirmed');
         final delays = <int>[];
         for (var i = 0; i < 20; i++) {
           final start = Stopwatch()..start();

@@ -28,7 +28,7 @@ import 'support/fixtures.dart' show fixturePng;
 
 import 'package:ripplo/simplex/rtc.dart';
 import 'package:ripplo/simplex/chat.dart';
-import 'simplex_test.dart' show MailboxGateway, Mailbox, LocalEngine;
+import 'simplex_test.dart' show MailboxGateway, Mailbox, DualMailbox, LocalEngine;
 import 'support/retired/native_simplex.dart';
 import 'package:ripplo/util/byte_encoding.dart' show random, hex;
 
@@ -811,6 +811,50 @@ void main() {
   );
 
   }
+
+  test('209 video and audio use standby when both primary queues go silent', () async {
+    final x = DualMailbox(), y = DualMailbox();
+    x.other = y;
+    y.other = x;
+    final left = _LoopRtc(), right = _LoopRtc();
+    left.other = right;
+    right.other = left;
+    a = await make('Ada', voiceA, cameraA, client: x, rtc: () => left);
+    b = await make('Ana', voiceB, cameraB, client: y, rtc: () => right);
+    network(a, 'mobile', 1);
+    network(b, 'mobile', 1);
+    await a.core.addContactFromLink(b.link);
+    await unlock(a, b);
+    x.linked = y.linked = true;
+    for (final (u, peer) in [(a, b), (b, a)]) {
+      u.mesh.offline = true;
+      u.mesh.emit('neighbor', {'node': peer.mesh.node, 'up': false});
+      final key = 'smpFallback/${u.id}/${peer.id}';
+      await u.core.db.put('kv', key, {'conn': 1});
+      await u.core.db.put('kv', '$key/spares', {'other.local': 2});
+      await u.core.db.put('kv', '$key/2', {'conn': 2});
+      await u.core.mobile.enable(await u.core.mobile.policy());
+      u.core.rtc.approveDirectCall = (peers) async => peers.single == peer.id;
+      await waitFor(() => u.core.mobile.routeCount(peer.id) == 2 &&
+          u.core.rtc.available(peer.id) && u.state.neighbors.isEmpty);
+    }
+    x.hold = y.hold = true;
+    await a.core.startVideoCall(b.id);
+    await waitFor(() => b.state.call?.status == 'ringing', 7000);
+    expect(a.core.calls.retries, greaterThan(0));
+    await b.core.acceptCall();
+    await waitFor(() => a.state.call?.status == 'active' &&
+        b.state.call?.status == 'active', 6000);
+    expect(a.state.call!.id, b.state.call!.id);
+    expect((b.mesh as _AlertMesh).alerts.where((e) => e.$3 == 'ringing'), hasLength(1));
+    expect(x.spare, isNotEmpty);
+    expect(y.spare, isNotEmpty);
+    voiceA.say(71);
+    voiceB.say(72);
+    await waitFor(() => voiceA.played.contains(72) && voiceB.played.contains(71), 5000);
+    await waitFor(() => b.core.calls.video!.remote.value != null, 6000);
+    a.core.hangUp();
+  });
 
   group('SimpleX WebRTC', () {
     late _LoopRtc left, right;

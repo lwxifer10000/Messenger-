@@ -9,6 +9,7 @@ class _RtcSession {
   bool connected = false, answered = false;
   bool resumable = false, moving = false, retrySetup = false;
   int? offerLane;
+  (int, int)? replyPath;
   bool posted = false, acceptedHere = false;
   bool incremental = false;
   bool capable = false, proposed = false, reserve = false, video = false;
@@ -397,7 +398,13 @@ class SimplexCalls {
       final call = _session;
       final offer = call != null && call.peer == peer && call.id == msg['id'] &&
           const {'offer', 'torOffer200'}.contains(msg['k']);
+      final reply = call?.replyPath;
       int? alternate;
+      if (reply != null && call?.peer == peer && call?.id == msg['id'] &&
+          reply.$1 == _core.mobile._epoch && _core.mobile._healthy(reply.$2) &&
+          _core.mobile._lanes[peer]?.contains(reply.$2) == true) {
+        alternate = reply.$2;
+      }
       if (offer && _core.calls.retries > 0) {
         // Keep the call ID and the existing retry budget. A native enqueue
         // does not imply the remote side saw the first offer.
@@ -939,7 +946,10 @@ class SimplexCalls {
   }
 
   // Called exclusively after Signal decryption and contact identity checks.
-  Future<void> _receive(String peer, Map<String, dynamic> msg) async {
+  Future<void> _receive(String peer, Map<String, dynamic> msg, {int? lane}) async {
+    // Reply through the working SMP conversation for this call only. The
+    // normal lane list remains authoritative after a network transition.
+    final reply = lane == null ? null : (_core.mobile._epoch, lane);
     final forced = msg['k'] == 'torOffer200';
     if (forced) {
       if (msg['reserve192'] != 1 || msg['enhanced193'] != 1 ||
@@ -1027,6 +1037,7 @@ class SimplexCalls {
       if (s != null ||
           (_core.state.call != null && _core.state.call?.status != 'ended')) {
         if (s != null && !s.caller && s.peer == peer && s.id == id) {
+          if (reply != null) s.replyPath = reply;
           _core.calls.repeatProgress(peer, id);
           return;
         }
@@ -1036,6 +1047,7 @@ class SimplexCalls {
         return;
       }
       _session = _RtcSession(peer, id, false)
+        ..replyPath = reply
         ..torTest = forced
         ..capable = msg['reserve192'] == 1
         ..hot = msg['hotOnion'] == 1 && msg['enhanced193'] == 1
@@ -1053,6 +1065,10 @@ class SimplexCalls {
       return;
     }
     if (s == null || s.peer != peer || s.id != id) return;
+    if (reply != null && const {'received198', 'presented198', 'accept',
+        'answer', 'resumeOffer', 'resumeAnswer', 'reserve192', 'ack192'}.contains(kind)) {
+      s.replyPath = reply;
+    }
     if (s.caller &&
         const {'received198', 'presented198', 'accept'}.contains(kind)) {
       _core.mobile._confirm209(peer);
