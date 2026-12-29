@@ -1180,12 +1180,14 @@ class MeshBridge
   @override
   bool get supportsRelayAlerts => Platform.isAndroid;
 
+  Future<void> lockedFrameReady(String id) => _ignore('lockedFrameReady', {'id': id});
+
   Future<String> presentInternetCall(
-    String peer, String id, String? title, int remaining,
+    String peer, String id, String? title, int remaining, {bool allowLocked = false}
   ) async {
     try {
       final result = await _call('relayCallAlert', {
-        'peer': peer, 'id': id, 'phase': 'ringing',
+        'peer': peer, 'id': id, 'phase': 'ringing', 'allowLocked': allowLocked,
         'remaining': '$remaining', 'title': ?title,
       });
       return _map(result)['presentation'] as String;
