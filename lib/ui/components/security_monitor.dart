@@ -352,6 +352,10 @@ class _Monitor extends StatelessWidget {
             ].join(' ')),
           const SizedBox(height: 10),
         ],
+        if (smp && !group && known == 1 && !critical) ...[
+          _ConnectionCheck(core, id, key: ValueKey(id)),
+          const SizedBox(height: 10),
+        ],
         _PrivacySection(
           children: [
             for (final (icon, key, on) in [
@@ -375,6 +379,102 @@ class _Monitor extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+class _ConnectionCheck extends StatefulWidget {
+  const _ConnectionCheck(this.core, this.id, {super.key});
+  final Core core;
+  final String id;
+
+  @override
+  State<_ConnectionCheck> createState() => _ConnectionCheckState();
+}
+
+class _ConnectionCheckState extends State<_ConnectionCheck> {
+  bool expanded = false, running = false;
+  Map<String, bool>? health;
+  String? result;
+
+  Future<void> _readHealth() async {
+    final snapshot = await widget.core.mobile.androidHealth();
+    if (mounted) setState(() => health = snapshot);
+  }
+
+  Future<void> _repair() async {
+    if (running) return;
+    setState(() {
+      running = true;
+      result = null;
+    });
+    try {
+      final status = await widget.core.mobile.diagnoseAndRepair(widget.id);
+      if (!mounted) return;
+      result = status;
+      await _readHealth();
+    } finally {
+      if (mounted) setState(() => running = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final core = widget.core, id = widget.id;
+    final relay = core.mobile;
+    final rtc = core.rtc;
+    final os = health;
+    final path = switch (core.internet.path.name) {
+      'mobile' => t('d209Mobile'),
+      'wifi' => 'Wi-Fi',
+      'vpn' => 'VPN',
+      _ => 'Internet',
+    };
+    final evidence = relay.proofStatus(id);
+    return RCard(children: [
+      REntry(LucideIcons.radioTower, t('diagnose'),
+        subtitle: RHint(t(evidence)),
+        trailing: AnimatedRotation(
+          turns: expanded ? 0.25 : 0,
+          duration: motion(context, kMotion),
+          child: Lucide(LucideIcons.chevronRight, size: 18, color: context.rc.text2),
+        ),
+        onTap: () {
+          setState(() => expanded = !expanded);
+          if (expanded) js.fire(_readHealth());
+        },
+      ),
+      if (expanded)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            RHint([
+              '$path · ${t(relay.offline ? "routeDown" : "connected")}',
+              t(relay.torReady ? 'torReady' : 'torPending'),
+              'SimpleX · ${t(relay.contactStatus(id))}',
+              'SMP · ${t(relay.subscriptionStatus(id))}',
+              t('d209Queue', {'n': relay.queuedFor(id), 'r': relay.routeCount(id)}),
+              t(rtc.directReady(id) ? 'd209P2P' : 'rtcOff'),
+              t(rtc.reserveReady(id) ? 'd209Reserve' : 'd209NoReserve'),
+              '${t("backgroundRelay")} · ${t(core.state.settings.backgroundRelay ? "monitorOn" : "monitorOff")}',
+              if (os != null && os.isEmpty) t('diagUnavailable'),
+              if (os?['alerts'] == false) t('diagAlertsOff'),
+              if (os?['restricted'] == true) t('d209Restricted'),
+              if (os?['dataSaver'] == true) t('d209Saver'),
+              if (os?['idle'] == true) t('d209Idle'),
+            ].join('\n')),
+            const SizedBox(height: 8),
+            RHint(t('d209Help')),
+            const SizedBox(height: 8),
+            RBtn(sm: true, block: true, kind: RBtnKind.ghost,
+              text: t(running ? 'd209Running' : 'd209Repair'),
+              onTap: running || !relay.canDiagnose(id) ? null : _repair,
+            ),
+            if (!running && result != null &&
+                !const {'d209Waiting', 'd209Silent', 'd209Confirmed'}.contains(result))
+              RHint(t(result!)),
+          ]),
+        ),
+    ]);
   }
 }
 

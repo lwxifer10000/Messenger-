@@ -2016,6 +2016,58 @@ void main() {
     return (a, b);
   }
 
+  test('209 reciprocal manual check uses Tor without adding chat entries', () async {
+    final x = Mailbox(), y = Mailbox();
+    final (a, b) = await cellular(x, y);
+    await a.core.setVerified(b.id, 'manual');
+    await b.core.setVerified(a.id, 'manual');
+    final mobile = a.core.mobile;
+    final count = a.state.msgs(b.id)!.length;
+    expect(mobile.confirmedRecently(b.id), false);
+    expect(await mobile.diagnoseAndRepair(b.id), 'd209Confirmed');
+    expect(mobile.confirmedRecently(b.id), true);
+    expect(await mobile.diagnoseAndRepair(b.id), 'd209Cooldown');
+    expect(mobile.deliveryReport(), isNot(contains(b.id)));
+    expect(x.proxy, 9150);
+    expect(a.state.msgs(b.id), hasLength(count));
+    expect(a.state.call, isNull);
+    path(a, 'wifi', 3);
+    await waitFor(() => a.core.internet.generation == 3);
+    expect(mobile.confirmedRecently(b.id), false);
+  });
+
+  test('209 stale reply cannot confirm another network or an offline peer', () async {
+    final x = Mailbox(), y = Mailbox();
+    final (a, b) = await cellular(x, y);
+    await a.core.setVerified(b.id, 'manual');
+    await b.core.setVerified(a.id, 'manual');
+    final relay = a.core.mobile;
+    y.hold = true;
+    final before = y.submissions.length;
+    final check = relay.diagnoseAndRepair(b.id);
+    await waitFor(() => y.submissions.length > before, 6000);
+    expect(await relay.diagnoseAndRepair(b.id), 'd209Waiting');
+    path(a, 'none', 3);
+    await waitFor(() => relay.offline);
+    expect(await check, 'd209Changed');
+    expect(await relay.diagnoseAndRepair(b.id), 'd209Blocked');
+    expect(relay.confirmedRecently(b.id), false);
+    expect(relay.proofStatus(b.id), 'd209Unknown');
+  });
+
+  test('209 a delivery receipt confirms a peer and disabled SMP stays off', () async {
+    final (a, b) = await cellular(Mailbox(), Mailbox());
+    final relay = a.core.mobile;
+    final m = await a.core.sendText(b.id, 'receipt 209');
+    await waitFor(() => m.status == 'delivered');
+    expect(relay.confirmedRecently(b.id), true);
+    expect(relay.queuedFor(b.id), 0);
+    await relay.disable();
+    expect(await relay.diagnoseAndRepair(b.id), 'd209Blocked');
+    expect(relay.enabled, false);
+    expect(relay.confirmedRecently(b.id), false);
+  });
+
   test('a stalled SimpleX status cannot starve the next upload', () async {
     final x = _SlowReview(), y = Mailbox();
     final (a, b) = await cellular(x, y);
@@ -2354,6 +2406,33 @@ void main() {
       );
     });
   }
+
+  test('209 silent primary repairs missing text via authenticated standby', () async {
+      final x = DualMailbox(), y = DualMailbox();
+      x.other = y;
+      y.other = x;
+      final a = await phone('Ana', x), b = await phone('Ion', y);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      a.mesh.offline = b.mesh.offline = true;
+      x.linked = y.linked = true;
+      for (final (u, peer) in [(a, b), (b, a)]) {
+        final key = 'smpFallback/${u.id}/${peer.id}';
+        await u.core.db.put('kv', key, {'conn': 1});
+        await u.core.db.put('kv', '$key/spares', {'other.local': 2});
+        await u.core.db.put('kv', '$key/2', {'conn': 2});
+        await u.core.mobile.enable(await u.core.mobile.policy());
+        await waitFor(() => u.core.mobile.routeCount(peer.id) == 2);
+      }
+      x.hold = true;
+      a.core.timing['smpReceiptCheck'] = 250;
+      final m = await a.core.sendText(b.id, 'standby 209');
+      await waitFor(() => m.status == 'delivered', 9000);
+      expect(y.frames, isEmpty);
+      expect(y.spare.length, greaterThanOrEqualTo(2));
+      expect(b.state.msgs(a.id)!.where((row) => row.text == m.text), hasLength(1));
+      expect(a.core.mobile.confirmedRecently(b.id), true);
+  });
 
   test(
     'an alternate SMP route returns only the confirmation for a saved reaction',

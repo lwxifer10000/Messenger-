@@ -306,6 +306,13 @@ extension _Internet on _Base {
         accepted = true;
         return;
       }
+      if (body['t'] == 'smpCheck209' || body['t'] == 'smpProof209') {
+        if (lane != null && privateRoute == null && enabled()) {
+          mobile._diagnosticFrame(id, body, lane);
+        }
+        accepted = true;
+        return;
+      }
       if (body['t'] == 'rtcCall') {
         if (const {'offer','torOffer200'}.contains(body['k']) && deferOffer != null) {
           deferOffer(() async {

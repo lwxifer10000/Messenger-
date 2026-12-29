@@ -8,6 +8,7 @@ class _RtcSession {
   CallFeedback? feedback;
   bool connected = false, answered = false;
   bool resumable = false, moving = false, retrySetup = false;
+  int? offerLane;
   bool posted = false, acceptedHere = false;
   bool incremental = false;
   bool capable = false, proposed = false, reserve = false, video = false;
@@ -188,6 +189,13 @@ class SimplexCalls {
       allowed(id) &&
       _core.mobile.torReady && _core.mobile.available(id) &&
       !_core.mobile.blockedFor(id);
+  // Local eligibility only. No ICE, microphone or consent prompt in diagnostics.
+  bool directReady(String id) =>
+      available(id) && options(id)?.direct == true && approveDirectCall != null;
+  bool reserveReady(String id) => directReady(id) &&
+      (_core.torGateway is AndroidTor || audioControl != null) &&
+      _core.mobile.torReady;
+
   bool owns(String peer) => _session?.peer == peer;
   bool active(String peer) => owns(peer) && allowed(peer);
   bool get connected => _session?.connected == true;
@@ -386,11 +394,27 @@ class SimplexCalls {
     final frame = {...msg, 't': 'rtcCall', 'v': 1, 'ts': msg['ts'] ?? now()};
     try {
       var submitted = false;
+      final call = _session;
+      final offer = call != null && call.peer == peer && call.id == msg['id'] &&
+          const {'offer', 'torOffer200'}.contains(msg['k']);
+      int? alternate;
+      if (offer && _core.calls.retries > 0) {
+        // Keep the call ID and the existing retry budget. A native enqueue
+        // does not imply the remote side saw the first offer.
+        final relay = _core.mobile;
+        alternate = relay._routes(peer).where((n) =>
+            n != call.offerLane && relay._healthy(n)).firstOrNull;
+        if (_core.calls.retries == 2) relay._stalled209(peer);
+      }
       await _core.mobile._post(
         peer,
         frame,
         needed: needed,
-        submitted: (_, _) => submitted = true,
+        lane: alternate,
+        submitted: (lane, _) {
+          submitted = true;
+          if (offer) call.offerLane = lane;
+        },
       );
       // A revoked route or a cancelled session can short-circuit _post
       // while Signal is sealing. Only count an actual native enqueue.
@@ -1029,6 +1053,10 @@ class SimplexCalls {
       return;
     }
     if (s == null || s.peer != peer || s.id != id) return;
+    if (s.caller &&
+        const {'received198', 'presented198', 'accept'}.contains(kind)) {
+      _core.mobile._confirm209(peer);
+    }
     if (kind == 'video193' || kind == 'direct193' || kind == 'reply193') {
       _enhancedSignal(s, msg);
       return;

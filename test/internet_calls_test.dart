@@ -866,6 +866,23 @@ void main() {
       );
     });
 
+    test('209 diagnostic distinguishes RTC permission from a live call', () async {
+      final rtc = a.core.rtc;
+      expect(rtc.directReady(b.id), true);
+      expect(rtc.connected, false);
+      expect(left.started || right.started, false);
+      await call();
+      expect(a.core.mobile.confirmedRecently(b.id), true);
+      expect(a.core.mobile.canDiagnose(b.id), false);
+      expect(await a.core.mobile.diagnoseAndRepair(b.id), 'd209Blocked');
+      voiceA.say(71);
+      await waitFor(() => voiceB.played.contains(71), 5000);
+      a.core.hangUp();
+      await waitFor(() => !rtc.owns(b.id));
+      await rtc.configure(b.id, null);
+      expect(rtc.directReady(b.id) || rtc.reserveReady(b.id), false);
+    });
+
     test('194 re-enable calls without overriding relay lock or starting ICE', () async {
       final rtc = a.core.rtc;
       await rtc.configure(b.id, null);

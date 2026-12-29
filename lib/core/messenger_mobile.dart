@@ -1250,6 +1250,7 @@ class MobileFallback {
       'simplex=$enabled running=${_client?.running == true} radioOnly=${_core.internet.radioOnly} failed=$failed',
       'syncStage=$_syncStage failure=$_syncError proxyVerified=$privateTorReady unsupportedBridge=$unsupportedBridge',
       'lastSubmit=$_lastSubmit receiptAgeSeconds=${age(_lastProof)} blockedPeers=${_quotaUntil.values.where((t) => t > now()).length}',
+      'recentPeerProofs=${_proof209.keys.where(confirmedRecently).length} localRepairs=$_localRepairs209',
       'joining=${_invites.values.where((r) => r['peer'] != null).length} missingRoutes=${_missingRoute.length} pendingReplies=${_retryReply.length}',
       'torReady=$torReady bridge=${activeBridge ?? "none"} onionService=$onionAvailable',
       'onionAttempts=$_onionAttempts onionConfirmed=$_onionConfirmed onionFallbacks=$_onionFallbacks onionCooling=${_onion?.cooling ?? 0}',
@@ -2166,6 +2167,8 @@ class MobileFallback {
   void _invalidateRoute() {
     _nextContactSnapshot = 0;
     _epoch++;
+    _proof209.clear();
+    _checking209.clear();
     _bootstrap.invalidatePending();
     _cycle.invalidatePending();
     _warmAfter = 0;
@@ -2436,6 +2439,10 @@ class MobileFallback {
     }
     _localChecks.removeWhere((k, _) => k.$1 == id);
     _liveSlots.remove(id);
+    _proof209.remove(id);
+    _checking209.remove(id);
+    _answerAfter209.remove(id);
+    _repairAfter209.remove(id);
     _upgradePeers.remove(id);
     _retryReply.remove(_slots[id]);
     _missingRoute.remove(id);
@@ -3300,6 +3307,173 @@ class MobileFallback {
     return live != null && live.isNotEmpty && live.every(_laneRetry.containsKey);
   }
 
+  // Only transient, per-contact evidence. Never persist nonces or export IDs.
+  final _proof209 = <String, (String, int)>{};
+  final _checking209 = <String, (String, int, int)>{};
+  final _answerAfter209 = <String, int>{};
+  final _repairAfter209 = <String, int>{};
+  int _nextManual209 = 0;
+  int _localRepairs209 = 0;
+
+  bool _safe209(String id) =>
+      !_closed && _allowed && !offline && _known(id) &&
+      !_core.state.hidesChat(id) && !_core.state.insecureStorage &&
+      !_core._suspendTraffic && !_core.state.lockedCall &&
+      !unsupportedBridge && !blockedFor(id) && _syncError != 'consent';
+
+  bool canDiagnose(String id) => _safe209(id) &&
+      _core.state.call == null && !_core.groupCalls.busy;
+
+  bool confirmedRecently(String id) {
+    final proof = _proof209[id];
+    return proof != null && _safe209(id) && available(id) &&
+        proof.$1 == _core.contactOf(id)?.ik &&
+        _retryClock.elapsedMilliseconds - proof.$2 < 120000;
+  }
+
+  void _confirm209(String id) {
+    if (!_safe209(id) || !available(id)) return;
+    _proof209[id] = (_core.contactOf(id)!.ik!, _retryClock.elapsedMilliseconds);
+    _checking209.remove(id);
+    _core.state.touch();
+  }
+
+  int queuedFor(String id) => _core.state.outbox.values.where((m) =>
+      !m.unsent && m.undelivered?.contains(id) == true).length;
+
+  String proofStatus(String id) {
+    if (confirmedRecently(id)) return 'd209Confirmed';
+    final check = _checking209[id];
+    if (check == null) return 'd209Unknown';
+    return _retryClock.elapsedMilliseconds < check.$2
+        ? 'd209Waiting' : 'd209Silent';
+  }
+
+  String subscriptionStatus(String id) => _suspended(id)
+      ? 'd209Suspended' : hasSubscription(id) ? 'connected' : 'smpUnknown208';
+
+  Future<Map<String, bool>> androidHealth() async {
+    final platform = _core.mesh;
+    if (platform is MeshBridge) {
+      try {
+        return await platform.deliveryHealth().timeout(const Duration(seconds: 2));
+      } catch (_) {
+        // Absence of an OS report is not evidence that background work is allowed.
+      }
+    }
+    return const {};
+  }
+
+  // This is invoked only by the explicit button. Opening the monitor never
+  // sends presence traffic. Reuse normal Tor, queue and consent checks.
+  Future<String> diagnoseAndRepair(String id) async {
+    if (!canDiagnose(id)) return 'd209Blocked';
+    final clock = _retryClock.elapsedMilliseconds;
+    final check = _checking209[id];
+    if (check != null && clock < check.$2) return 'd209Waiting';
+    if (clock < _nextManual209) return 'd209Cooldown';
+    _nextManual209 = clock + 10000;
+    final peer = _core.contactOf(id);
+    final identity = peer?.ik;
+    final profile = _core.state.settings.profile;
+    bool valid() => canDiagnose(id) && identical(peer, _core.contactOf(id)) &&
+        identity == peer?.ik && profile == _core.state.settings.profile;
+    _nextHealth = _lastSync = _lastInbox = 0;
+    _recentChecks[id] = clock + 45000;
+    if (!torReady || contactFailed(id)) {
+      if (clock >= (_rebindAfter ?? 0)) reconnect();
+    }
+    final epoch = _epoch;
+    bool live() => valid() && epoch == _epoch;
+    try {
+      await sync().timeout(const Duration(seconds: 8));
+      if (!live()) return 'd209Changed';
+      if (!available(id) || !torReady) {
+        _probeContact(id);
+        _recoverNearby(id);
+        return contactStatus(id);
+      }
+      _core._wakeReads(id);
+      if (!_verifiedForRepair(id)) return 'd209Verify';
+      final nonce = hex(random(16));
+      final start = _retryClock.elapsedMilliseconds;
+      final request = (nonce, start + 24000, epoch);
+      _checking209[id] = request;
+      _proof209.remove(id);
+      _core.state.touch();
+      final paths = _routes(id).where(_healthy).take(2).toList();
+      if (paths.isEmpty) paths.add(_ready[id]!);
+      bool needed() => live() && _checking209[id] == request &&
+          _retryClock.elapsedMilliseconds < request.$2 && _verifiedForRepair(id);
+      for (final lane in paths) {
+        if (!needed()) break;
+        try {
+          await _post(id, {'t': 'smpCheck209', 'nonce': nonce, 'at': now()},
+              lane: lane, needed: needed).timeout(const Duration(seconds: 5));
+        } catch (_) {
+          if (!needed()) break;
+          continue;
+        }
+        final until = paths.length == 1 || lane == paths.last
+            ? request.$2 : start + 5000;
+        while (needed() && _retryClock.elapsedMilliseconds < until) {
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+        }
+      }
+      if (!live()) return 'd209Changed';
+      if (confirmedRecently(id)) return 'd209Confirmed';
+      if (_checking209[id] == request) {
+        _checking209[id] = (nonce, _retryClock.elapsedMilliseconds, epoch);
+        _stalled209(id);
+      }
+      return 'd209Silent';
+    } catch (_) {
+      return 'diagUnavailable';
+    }
+  }
+
+  void _diagnosticFrame(String id, Map body, int lane) {
+    if (!_safe209(id) || !_verifiedForRepair(id) || !available(id) ||
+        _lanes[id]?.contains(lane) != true) return;
+    final nonce = body['nonce'];
+    if (nonce is! String || !RegExp(r'^[0-9a-f]{32}$').hasMatch(nonce)) return;
+    final clock = _retryClock.elapsedMilliseconds;
+    if (body['t'] == 'smpProof209') {
+      final check = _checking209[id];
+      if (check == null || check.$1 != nonce || check.$3 != _epoch ||
+          clock >= check.$2) return;
+      _preferred[id] = lane;
+      _penaltyUntil.remove(lane);
+      _confirm209(id);
+      return;
+    }
+    final at = body['at'];
+    if (at is! int || (now() - at).abs() > 90000 ||
+        clock < (_answerAfter209[id] ?? 0)) return;
+    _answerAfter209[id] = clock + 4000;
+    final epoch = _epoch;
+    final peer = _core.contactOf(id);
+    fire(_post(id, {'t': 'smpProof209', 'nonce': nonce}, lane: lane,
+        needed: () => epoch == _epoch && identical(peer, _core.contactOf(id)) &&
+            _safe209(id) && _verifiedForRepair(id)));
+  }
+
+  // Silence may mean the other phone is asleep. Check subscriptions and
+  // negotiate a parallel lane only with an authenticated, reachable neighbor.
+  void _stalled209(String id) {
+    final clock = _retryClock.elapsedMilliseconds;
+    if (!_safe209(id) || !torReady || !paired(id) || _joining(id) ||
+        _busy.contains(id) || clock < (_repairAfter209[id] ?? 0)) return;
+    _repairAfter209[id] = clock + 120000;
+    _recentChecks[id] = clock + 45000;
+    _nextHealth = _lastSync = 0;
+    if (!confirmedRecently(id) && canRefreshNearby(id) && _canSignal(id)) {
+      _localRepairs209++;
+      fire(_control(id, _routeRequest(id)));
+    }
+    fire(sync());
+  }
+
   bool hasSubscription(String id) =>
       recentlyChecked(id, DeliveryPath.simplex);
   bool blockedFor(String id) => (_quotaUntil[id] ?? 0) > now();
@@ -3962,6 +4136,7 @@ class MobileFallback {
     }
 
     if (!valid()) return;
+    _confirm209(id);
     _askedReceipt[key] = (tries: check.tries, next: check.next, proof: null);
     // Keep the existing outbox entry and retry budget. A fresh Signal
     // envelope with the same wire ID is deduplicated at the destination.
@@ -4010,6 +4185,7 @@ class MobileFallback {
       _ => 600000,
     };
     _retryChecks++;
+    if (tries == 2) _stalled209(id);
     // Only a matching authenticated negative response to one of these two
     // probes can authorize a repair. Silence alone is not a request.
     final proof = tries == 1 || tries == 3 ? hex(random(16)) : null;
@@ -4021,7 +4197,9 @@ class MobileFallback {
     final repaired = _spares[id]?[_repairLane];
     final useRepair = repaired != null && _liveSlots[id]?.contains(repaired) == true &&
         _ready[id] == alternate;
-    final via = (tries.isEven || useRepair) && alternate != null
+    // Send the first challenge on a different healthy lane too. Otherwise
+    // both requests capable of authorizing repair follow the silent lane.
+    final via = (tries.isEven || tries == 1 || useRepair) && alternate != null
         ? alternate
         : original != null && _healthy(original)
         ? original
@@ -4470,6 +4648,7 @@ class MobileFallback {
     final sentAt = _value(m, 'smpAt', id);
     if (privateRoute == null && !onion && via != null && sentAt != null) {
       _lastProof = now();
+      _confirm209(id);
       _quotaUntil.remove(id);
       _confirmed(id, via, sentAt);
     }

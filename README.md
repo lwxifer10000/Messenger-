@@ -1,6 +1,6 @@
-# Messenger 0.66.208 · candidat Android ARM64
+# Messenger 0.66.209 · candidat Android ARM64
 
-Pachetul Stable este `org.meshchat.messenger.stable` (6808). Compilarea din Actions produce un APK nesemnat. Pentru actualizarea de la 0.66.207 este necesară semnarea cu aceeași cheie. Păstrează datele aplicației.
+Pachetul Stable este `org.meshchat.messenger.stable` (6809). Compilarea din Actions produce un APK nesemnat. Pentru actualizarea de la 0.66.208 este necesară semnarea cu aceeași cheie. Păstrează datele aplicației.
 
 Mesajele online folosesc SimpleX prin Tor. Dacă Tor nu este disponibil, verifică starea conexiunii și coada de livrare. Wi-Fi local, Wi-Fi Direct, Bluetooth și LoRa rămân opțiuni locale. [Condiții SimpleX](assets/simplex-conditions.md) · [Licență AGPLv3](LICENSE)
 
@@ -14,7 +14,15 @@ Activarea din Adaugă un contact include contactele existente și viitoare. O ac
 
 În monitor, Tor arată starea proxy-ului local. SimpleX SMP arată disponibilitatea legăturii cu interlocutorul. Permisiunea pentru apeluri directe nu confirmă conectarea. Bifele albastre apar doar după confirmarea citirii, cu opțiunea activată pe ambele dispozitive. PQXDH rămâne neconfirmat până când sesiunea atestă folosirea unei chei de unică folosință.
 
-## Verificări pentru 0.66.208
+## Diagnosticarea conexiunii în 0.66.209
+
+Într-o conversație individuală, deschideți capsula de securitate și apoi **Diagnosticare conexiuni**. Monitorul separă starea locală Tor și SMP de confirmarea recentă primită de la contact. Afișează mesajele în așteptare și restricțiile Android raportate. Disponibilitatea locală a apelurilor nu garantează traversarea NAT sau calitatea audio și video.
+
+**Repară automat** verifică starea locală și poate trimite o cerere criptată, fără a porni un apel. Pentru răspunsul de diagnostic, actualizați ambele telefoane și verificați reciproc identitatea. Un telefon offline poate răspunde mai târziu la mesajele obișnuite. Lipsa confirmării nu șterge contactul și nu dovedește pierderea mesajului.
+
+Dacă o rută acceptă mesaje fără să le livreze, verificarea automată poate cere confirmarea pe o rută alternativă. Doar un răspuns autentificat privind lipsa mesajului permite retrimiterea lui prin acest mecanism. Când există o legătură locală autorizată cu un contact verificat, aplicația poate negocia o rută paralelă. Restricțiile profilului rămân active.
+
+## Verificări pentru 0.66.209
 
 Cu ambele telefoane actualizate, verificați în ambele sensuri livrarea după schimbarea rețelei și după deblocarea telefonului la repornire. Pentru o probă în fundal, stingeți ecranul destinatarului, trimiteți un mesaj și apoi apelați. Verificați ora notificării și soneria înainte de redeschiderea conversației. Repetați după o perioadă de repaus. Android poate restricționa serviciul în fundal.
 
