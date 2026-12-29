@@ -1,6 +1,6 @@
-# Messenger 0.66.204 · candidat Android ARM64
+# Messenger 0.66.205 · candidat Android ARM64
 
-Pachetul Stable este `org.meshchat.messenger.stable` (6804). Compilarea din Actions produce un APK nesemnat. Pentru actualizarea de la 0.66.203 este necesară semnarea cu aceeași cheie. Păstrează datele aplicației.
+Pachetul Stable este `org.meshchat.messenger.stable` (6805). Compilarea din Actions produce un APK nesemnat. Pentru actualizarea de la 0.66.204 este necesară semnarea cu aceeași cheie. Păstrează datele aplicației.
 
 Mesajele online folosesc SimpleX prin Tor. Dacă Tor nu este disponibil, verifică starea conexiunii și coada de livrare. Wi-Fi local, Wi-Fi Direct, Bluetooth și LoRa rămân opțiuni locale. [Condiții SimpleX](assets/simplex-conditions.md) · [Licență AGPLv3](LICENSE)
 
@@ -14,7 +14,7 @@ Activarea din Adaugă un contact include contactele existente și viitoare. O ac
 
 ## Verificarea unui apel individual
 
-Folosește două telefoane cu 0.66.204, contacte asociate prin SimpleX, Tor conectat și permisiuni de microfon și cameră. Pentru proba pe date mobile dezactivează Wi-Fi și Bluetooth pe ambele.
+Folosește două telefoane cu 0.66.205, contacte asociate prin SimpleX, Tor conectat și permisiuni de microfon și cameră. Pentru proba pe date mobile dezactivează Wi-Fi și Bluetooth pe ambele.
 
 1. În Setări → Profil, criptare și diagnostic → Diagnostic apeluri, activează „Forțează apelul prin Tor”. Se aplică următorului apel individual inițiat de tine. Dacă Tor eșuează, testul nu încearcă o rută directă.
 2. Vorbiți pe rând și porniți camerele. Verificați sunetul și imaginea în ambele sensuri. Folosiți „Copiază raportul apelului” pe fiecare telefon. Raportul stă în memorie, iar copierea îl trimite în clipboard.
@@ -22,7 +22,7 @@ Folosește două telefoane cu 0.66.204, contacte asociate prin SimpleX, Tor cone
 4. Repetați fără comutator cu o conexiune directă indisponibilă. Căutați `mode=auto` și trafic media Tor. Acest pas verifică trecerea automată. CGNAT singur nu garantează eșecul P2P. Dacă ruta directă funcționează, interlocutorul poate vedea IP-ul. Testați și schimbarea Wi-Fi → date în timpul apelului.
 5. Repetați cu ecranul blocat și aplicația în fundal. Verificați soneria pe telefonul destinatar și reluarea după pierderea rețelei.
 
-Raportul 0.66.204 păstrează `automaticFallback=true` după o trecere automată reușită prin Tor, chiar dacă ulterior apare `path=P2P`. `p2pReturns` numără revenirile directe reușite. `torSetupMs` măsoară ultima configurare reușită a canalului audio Onion, iar `torActiveMs` însumează timpul conectat prin Tor. Contoarele media arată traficul efectiv.
+Raportul 0.66.205 păstrează `automaticFallback=true` după o trecere automată reușită prin Tor, chiar dacă ulterior apare `path=P2P`. `p2pReturns` numără revenirile directe reușite. `torSetupMs` măsoară ultima configurare reușită a canalului audio Onion, iar `torActiveMs` însumează timpul conectat prin Tor. Contoarele media arată traficul efectiv.
 
 ## Arhivă
 

@@ -872,6 +872,70 @@ void main() {
     expect(a.state.neighbors, isEmpty);
   });
 
+  test('205 Maximum Privacy recovers an expired confirmation after a handover', () async {
+    final x = Mailbox(), y = Mailbox();
+    x.other = y;
+    y.other = x;
+    final left = _SnapshotMesh(), right = _SnapshotMesh();
+    final a = await phone('Ada', x, device: left, legacy: false);
+    final b = await phone('Ana', y, device: right, legacy: false);
+    await a.core.addContactFromLink(b.link);
+    await unlock(a, b);
+    for (final (u, peer) in [(a, b), (b, a)]) {
+      u.mesh.offline = true;
+      await u.core.setVerified(peer.id, 'manual');
+      await u.core.changeSecurityProfile(SecurityProfile.maximum);
+      await u.core.db.put('kv', 'smpFallback/${u.id}/${peer.id}', {
+        'conn': 77, 'cursor': 42, 'latest': 0,
+        'replyPending': true, 'until': clock.now() - 60000,
+      });
+      await u.core.mobile.enable(localPolicy, only: peer.id);
+      await waitFor(() => u.core.mobile.contactStatus(peer.id) == 'smpPrivateHint');
+      expect(u.core.mobile.contactReady(peer.id), false);
+    }
+    final scans = left.snapshots + right.snapshots;
+    final link = await a.core.mobile.contactInvitation();
+    await b.core.addContactFromLink(link);
+    path(a, 'mobile', 2);
+    await waitFor(() => a.core.mobile.contactReady(b.id) &&
+        b.core.mobile.contactReady(a.id), 18000);
+    final sent = await a.core.sendText(b.id, 'confirmed recovery');
+    await waitFor(() => sent.status == 'delivered', 12000);
+    expect(sent['deliveredViaTor'], true);
+    expect(left.snapshots + right.snapshots, scans);
+    expect(a.state.contact(b.id)!.identityVerified, true);
+    expect(a.core.mobile.selected('unrelated'), false);
+  }, timeout: const Timeout(Duration(seconds: 45)));
+
+  test('205 previously authorized reserve resumes in Maximum Privacy without a new invitation', () async {
+    final x = Mailbox(), y = Mailbox();
+    x.other = y;
+    y.other = x;
+    final a = await phone('Ada', x, legacy: false);
+    final b = await phone('Ana', y, legacy: false);
+    await a.core.addContactFromLink(b.link);
+    await unlock(a, b);
+    for (final (u, peer) in [(a, b), (b, a)]) {
+      u.mesh.offline = true;
+      await u.core.setVerified(peer.id, 'manual');
+      await u.core.changeSecurityProfile(SecurityProfile.maximum);
+      final key = 'smpFallback/${u.id}/${peer.id}';
+      await u.core.db.put('kv', key, {'conn': 77, 'cursor': 42});
+      await u.core.db.put('kv', '$key/spares', {'reserve': 1});
+      await u.core.db.put('kv', '$key/1', {'conn': 1, 'cursor': 0});
+      await u.core.mobile.enable(localPolicy, only: peer.id);
+      await waitFor(() => u.core.mobile.contactStatus(peer.id) == 'smpPrivateHint');
+    }
+    final queued = await a.core.sendText(b.id, 'restore automatically');
+    x.linked = y.linked = true;
+    path(b, 'mobile', 2);
+    await waitFor(() => queued.status == 'delivered', 18000);
+    expect(queued['deliveredViaTor'], true);
+    expect(a.core.mobile.contactStatus(b.id), 'mobileReady');
+    expect(x.joins + y.joins, isEmpty);
+    expect(b.state.msgs(a.id)!.where((m) => m.text == queued.text), hasLength(1));
+  }, timeout: const Timeout(Duration(seconds: 45)));
+
   test('203 ordinary contact invitation recovers two stale routes without duplicating contacts', () async {
     final x = Mailbox(), y = Mailbox();
     x.other = y;
@@ -1553,6 +1617,7 @@ void main() {
     await relay.enable(await relay.policy(), only: b.id);
     await waitFor(() => relay.available(b.id));
     expect(relay.selected(third.id), false);
+    expect(relay.contactStatus(third.id), 'smpExcludedHint');
     await relay.select(third.id, true);
     await relay.select(b.id, false);
     expect(relay.available(b.id), false);

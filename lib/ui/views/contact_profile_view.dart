@@ -517,7 +517,7 @@ class _ContactViewState extends State<ContactView> {
               smpPaired: api.core.mobile.paired(c.id),
               smpOffline: api.core.mobile.offline,
               smpConnecting: api.core.mobile.reconnecting,
-              smpFailed: api.core.mobile.failed,
+              smpFailed: api.core.mobile.contactFailed(c.id),
               onSmpChanged: _selectSimplex,
               onReconnect: api.core.mobile.reconnect,
               path: api.core.internet.path,

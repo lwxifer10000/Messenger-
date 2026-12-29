@@ -113,10 +113,10 @@ class MobileFallback {
   // Absence of evidence is not evidence of suspension. Require a recent
   // negative observation for every configured connection, including spares.
   bool _suspended(String id) {
-    final primary = _slots[id];
-    if (primary == null) return false;
+    final live = _liveSlots[id];
+    if (live == null || live.isEmpty) return false;
     final clock = _retryClock.elapsedMilliseconds;
-    return {primary, ...?_spares[id]?.values}.every(
+    return live.every(
       (slot) => _subscriptions.keys.any(
         (k) =>
             k.$2 == slot &&
@@ -580,6 +580,7 @@ class MobileFallback {
       await _dropReceipts(id);
     }
     if (use) {
+      _loaded.remove(id);
       _resumeInbox();
       await sync();
     }
@@ -588,6 +589,7 @@ class MobileFallback {
   // Independent authenticated SMP connections, with a separate cursor for
   // each inbox. A second queue must exist before the first host goes down.
   final _lanes = <String, List<int>>{};
+  final _liveSlots = <String, Set<int>>{};
   final _spares = <String, Map<String, int>>{};
   final _nextSpare = <String, int>{};
   final _provisioning = <String>{};
@@ -1138,6 +1140,7 @@ class MobileFallback {
       <int, ({int failures, int next, int? blockedAt, int review})>{};
   void _resetHealth({bool keepOffers = false}) {
     _laneRetry.clear();
+    _liveSlots.clear();
     if (!keepOffers) _waitingOffers.clear();
     _subscriptions.clear();
     _observedAt.clear();
@@ -2268,6 +2271,7 @@ class MobileFallback {
       if (entry.value['peer'] == id) await _discardInvite(entry.key);
     }
     _localChecks.removeWhere((k, _) => k.$1 == id);
+    _liveSlots.remove(id);
     _retryReply.remove(_slots[id]);
     _missingRoute.remove(id);
     _lastBootstrap.remove(id);
@@ -2684,21 +2688,33 @@ class MobileFallback {
       final links = {for (final p in peers) p.connection: p};
       _waitingOffers.removeWhere((k, _) => !links.containsKey(k));
       _laneRetry.removeWhere((k, _) => !links.containsKey(k));
+      // Reconcile before processing a pending invitation. A handover clears
+      // missing-route evidence. Waiting for the next sweep can consume the
+      // only authenticated reply while the dead primary still looks valid.
+      for (final id in {..._slots.keys, ..._spares.keys}) {
+        if (!_known(id)) continue;
+        final live = _connections(id).any(links.containsKey);
+        if (live) {
+          _missingRoute.remove(id);
+        } else {
+          _missingRoute.add(id);
+          _lanes.remove(id);
+          if (_ready.remove(id) != null) _core.state.touch();
+        }
+      }
       await _processInvites(engine, links, current);
       if (!current()) return;
       final reviews = <({String id, int contact, bool fresh})>[];
       // A restored phone may retain a working reserve without the main row.
       for (final id in {..._slots.keys, ..._spares.keys}) {
         final primary = _slots[id];
-        final queued = <int>{
-          ?primary,
-          ...?_spares[id]?.values,
-        };
+        final queued = _connections(id);
         final open = [
           for (final slot in queued)
             if (links[slot] != null) links[slot]!,
         ];
         if (open.isEmpty || !_known(id)) {
+          _liveSlots.remove(id);
           if (_ready.remove(id) != null) _core.state.touch();
           _lanes.remove(id);
           if (_known(id) && current()) {
@@ -2710,6 +2726,7 @@ class MobileFallback {
         }
         _missingRoute.remove(id);
         _probeDelay.remove(id);
+        _liveSlots[id] = {for (final p in open) p.connection};
         final recovered = _spares[id]?[_repairLane];
         if (recovered != null && links.containsKey(recovered)) {
           final lane = links[recovered]!;
@@ -3029,14 +3046,38 @@ class MobileFallback {
       !_core.state.settings.maximum && !_core.state.settings.nearbyOff &&
       _core._localLink(id) != null && _core._direct(id);
 
-  // The device proxy and the contact's authenticated queue are different.
+  Set<int> _connections(String id) => {
+    ?_slots[id],
+    ...?_spares[id]?.values,
+  };
+
+  // Keep the delivery engine running so it can recover even when every
+  // current lane for one contact reports an error.
+  bool contactFailed(String id) {
+    if (!_known(id) || offline) return false;
+    if (_syncFailures > 0) return true;
+    if (!paired(id)) return false;
+    if (_suspended(id)) return true;
+    final live = _liveSlots[id];
+    return live != null && live.isNotEmpty && live.every(_laneRetry.containsKey);
+  }
+
+  bool contactReady(String id) => available(id) && !contactFailed(id);
+
   String contactStatus(String id) {
+    if (!enabled) return 'smpDisabledHint';
+    if (!selected(id)) return 'smpExcludedHint';
     if (!_known(id)) return 'smpGuide';
     if (offline || _core.internet.radioOnly) return 'rtcOffline';
-    if (failed) return 'net_retry';
+    if (!privateTorReady) return 'smpTorWait';
+    if (contactFailed(id)) return 'net_retry';
     if (!torReady) return 'net_switching';
     if (available(id)) return 'mobileReady';
-    if (paired(id) || canBootstrap(id) || _busy.contains(id)) return 'rtcPairing';
+    if (!_loaded.contains(id) || paired(id) || canBootstrap(id) || _busy.contains(id)) {
+      return 'rtcPairing';
+    }
+    if (_core.state.settings.maximum) return 'smpPrivateHint';
+    if (_missingRoute.contains(id)) return 'smpLostHint';
     return 'rtcInvite';
   }
 

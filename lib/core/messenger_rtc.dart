@@ -230,7 +230,7 @@ class SimplexCalls {
 
   String connectionHint(String id) {
     final mobile = _core.mobile;
-    if (!mobile._known(id)) return 'smpGuide';
+    if (!mobile._known(id)) return mobile.contactStatus(id);
     if (mobile.offline || _core.internet.radioOnly) return 'rtcOffline';
     if (_core.state.settings['relayOnly'] == true && options(id) == null) {
       return 'rtcLocked';

@@ -139,8 +139,7 @@ class _Monitor extends StatelessWidget {
     final known = flags.where((v) => v & 32 != 0).length;
     final online = core.dbOrNull != null && state.ready;
     final smp = online && !incomplete && core.mobile.supported;
-    final selected = smp ? ids.where(core.mobile.selected).length : 0;
-    final viaSmp = smp ? ids.where(core.mobile.available).length : 0;
+    final viaSmp = smp ? ids.where(core.mobile.contactReady).length : 0;
     final tor = smp && prefs.torSmp;
     final queued = state.outbox.values
         .where((m) => m.chatId == id && m.waiting)
@@ -338,7 +337,7 @@ class _Monitor extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         if (online) ...[
-          if (smp && !group && selected > 0 && viaSmp == 0) ...[
+          if (smp && !group && viaSmp == 0) ...[
             RHint(t(core.mobile.contactStatus(id))),
           ],
           if (smp && !group && known == 1 && (!evidence.both || !evidence.single))

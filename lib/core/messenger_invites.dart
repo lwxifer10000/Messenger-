@@ -368,7 +368,9 @@ extension _RemotePairing on MobileFallback {
         _core.contactOf(id)?.ik == b64(card.ik);
     final replacing = (row['target'] == id || row['repair'] == true || restore) &&
         _known(id) && !paired(id) && prior is Map &&
-        prior['conn'] is int && prior['replyPending'] != true;
+        prior['conn'] is int &&
+        (prior['replyPending'] != true ||
+            (prior['until'] is int && prior['until'] <= now()));
     if (!replacing && prior != null && (prior is! Map || prior['conn'] != conn)) {
       await _discardInvite(conn);
       return;
