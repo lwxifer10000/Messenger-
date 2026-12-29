@@ -3551,6 +3551,7 @@ class MobileFallback {
     await _core.db.put('kv', '$key/spares', lanes);
     if (!active()) return;
     _spares[id] = lanes;
+    _resumeReceiptChecks(id);
     _lastSync = 0;
     if (pending != null) {
       await _control(id, {'t': 'smpRoute', 'v': 1,
@@ -3974,6 +3975,13 @@ class MobileFallback {
     );
   }
 
+  // Only a new authenticated binding restarts exhausted receipt probes.
+  // Never resend an accepted message solely because its route changed.
+  void _resumeReceiptChecks(String id) {
+    _askedReceipt.removeWhere((key, value) =>
+        key.$1 == id && value.tries >= 5 && !_checking.contains(key));
+  }
+
   void _checkReceipt(String id, Msg m, int time) {
     final key = (id, m.id);
     final old = _askedReceipt[key];
@@ -4010,7 +4018,10 @@ class MobileFallback {
     final alternate = _routes(
       id,
     ).where((lane) => lane != original && _healthy(lane)).firstOrNull;
-    final via = tries.isEven && alternate != null
+    final repaired = _spares[id]?[_repairLane];
+    final useRepair = repaired != null && _liveSlots[id]?.contains(repaired) == true &&
+        _ready[id] == alternate;
+    final via = (tries.isEven || useRepair) && alternate != null
         ? alternate
         : original != null && _healthy(original)
         ? original

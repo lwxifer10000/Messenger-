@@ -804,10 +804,18 @@ class SimplexCalls {
       );
       if (current() && stale() && regather > 0) return await refresh();
       if (current() && _validSdp(s.peer, sdp)) {
-        final posted = await _post(s.peer, {
-          ...msg,
-          'sdp': sdp,
-        }, needed: () => current() && !stale());
+        final description = {...msg, 'sdp': sdp};
+        bool needed() => current() && !stale() && s.revision == revision &&
+            !s.reserve && _core.state.call?.id == s.id;
+        var posted = await _post(s.peer, description, needed: needed);
+        // Retry one failed enqueue on the same link. A different network
+        // requires fresh candidates, never a delayed copy of stale SDP.
+        if (!posted && needed() && !s.proposed && !s.connected) {
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+          if (needed() && !s.proposed && !s.connected) {
+            posted = await _post(s.peer, description, needed: needed);
+          }
+        }
         if (posted) {
           if (current()) {
             s.posted = true;

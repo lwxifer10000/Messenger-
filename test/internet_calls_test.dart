@@ -2188,6 +2188,22 @@ void main() {
       },
     );
 
+    test('208 failed first accept enqueue recovers without ringing twice', () async {
+      var accepts = 0;
+      b.mesh.sealHook = (tag, bytes) async {
+        final msg = convert.jsonDecode(convert.utf8.decode(bytes)) as Map;
+        if (msg['k'] == 'accept' && ++accepts == 1) {
+          throw StateError('failed before submit');
+        }
+        return b.mesh.sig.signalSeal(tag, bytes);
+      };
+      await call();
+      expect(accepts, 2);
+      expect(alerts(), 1);
+      expect(a.state.call!.id, b.state.call!.id);
+      a.core.hangUp();
+    });
+
     test('a legacy peer retains the original link failure behavior', () async {
       b.mesh.sealHook = (tag, bytes) {
         final msg = convert.jsonDecode(convert.utf8.decode(bytes)) as Map;

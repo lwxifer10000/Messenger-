@@ -67,19 +67,31 @@ class _AddContactSheetState extends State<AddContactSheet>
     _cycleIfVisible();
   }
 
+  Future<bool> _waitForTor(bool Function() current) async {
+    final relay = api.core.mobile;
+    for (var i = 0; i < 120 && current(); i++) {
+      if (!relay.enabled || relay.offline || relay.unsupportedBridge ||
+          api.core.internet.radioOnly) return false;
+      if (relay.torReady) return true;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    return current() && relay.torReady;
+  }
+
   Future<void> _prepareQr(int rev) async {
     bool current() => mounted && rev == _revision && _tab == 'code' &&
         ui.add != null && identical(ui.add, _seen) && !_verify && _online;
     try {
       final relay = api.core.mobile;
-      for (var i = 0; i < 60 && current() && !relay.torReady; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 500));
-      }
-      if (!current() || !relay.torReady) return;
+      if (!await _waitForTor(current) || !current()) return;
       final code = await relay.contactInvitation();
-      if (!current() || !relay.invitationActive(code)) return;
-      final combined = pairedQr(_link, code);
-      if (combined.length > 20 * partSize) throw RipploError('bad_link');
+      if (!relay.invitationActive(code)) return;
+      final combined = current() ? pairedQr(_link, code) : null;
+      if (combined == null || combined.length > 20 * partSize) {
+        final ticket = parseRemoteInvite(code)?.ticket;
+        if (ticket != null) await relay.revokeInvites(ticket: ticket);
+        return;
+      }
       _onlineCode = code;
       _display(combined);
     } catch (_) {
@@ -266,6 +278,10 @@ class _AddContactSheetState extends State<AddContactSheet>
           _setTab('paste');
           return;
         }
+        final revision = _revision;
+        final input = _pasted.text;
+        bool current() => mounted && revision == _revision &&
+            identical(ui.add, _seen) && _pasted.text == input;
         if (remote != null && !api.core.mobile.enabled) {
           final request = _seen;
           await enableSimplexRelay(context);
@@ -274,9 +290,20 @@ class _AddContactSheetState extends State<AddContactSheet>
             return;
           }
         }
+        if (remote != null && _live) {
+          if (!api.core.mobile.torReady) toast(t('torPending'));
+          final ready = await _waitForTor(current);
+          if (!current() || !ready) {
+            if (current()) toast(t('err_invite_network'));
+            if (mounted && revision == _revision) _busy = false;
+            return;
+          }
+        }
         final c = await api.addContactFromLink(text, via);
+        if (!mounted || revision != _revision) return;
         unawaited(HapticFeedback.lightImpact());
-        toast(t('added'));
+        toast(t(remote != null && _live && api.core.mobile.joining(remote.id)
+            ? 'smpJoining208' : 'added'));
         _close();
         if (c != null) widget.onOpenContact?.call(c.id);
       }
@@ -321,16 +348,23 @@ class _AddContactSheetState extends State<AddContactSheet>
         text = 'Messenger · Android 12+ ARM64\n$projectUrl/releases';
       } else {
         final request = _seen;
+        final rev = _revision;
+        bool current() => mounted && rev == _revision && _live &&
+            identical(request, ui.add) && !_verify && !_localOnly;
         final local = widget.inviteLink;
         // The global disclosure includes existing contacts. Offline QR and
         // verification remain independent of relay consent.
-        if (local == null && _live && !_verify && !_localOnly) {
+        if (local == null && _live && !_verify && !_localOnly &&
+            !api.core.mobile.offline && !api.core.internet.radioOnly) {
           final mobile = api.core.mobile;
           if (mobile.supported && !mobile.enabled && !mobile.offline &&
               !api.core.internet.radioOnly && !_state.insecureStorage) {
             await enableSimplexRelay(context);
             if (!mounted || !identical(request, ui.add) || _verify || !mobile.enabled) return;
           }
+          final ready = await _waitForTor(current);
+          if (!current()) return;
+          if (!ready) throw RipploError('invite_network');
         }
         final link = local != null
             ? shareInviteLink(local())
@@ -483,6 +517,18 @@ class _AddContactSheetState extends State<AddContactSheet>
     final active = _online && _onlineCode != null &&
         api.core.mobile.invitationActive(_onlineCode!);
     final stale = !_localOnly && _onlineCode != null && !active;
+    if (stale) {
+      final rev = _revision;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || rev != _revision || _onlineCode == null) return;
+        setState(() {
+          _onlineCode = null;
+          _localOnly = true;
+          _qrFailed = true;
+          _display(_link);
+        });
+      });
+    }
     if (_confirmRevoke && unused > 0) {
       return Column(
         children: [

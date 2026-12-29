@@ -2804,8 +2804,11 @@ abstract class _Base {
     if (live) rtc._routingReport(id, 'routing');
     // Keep a cancellable foreground attempt alive across Tor bootstrap
     // and a full reconnect cycle. Never dial later after leaving the view.
-    final limit = live && mobile.enabled && !mobile.torReady ? 400
-        : initial.simplex == SimplexCallStatus.unpaired ? 150 : 100;
+    // Never extend a pending dial for an unpaired contact. Only an
+    // already associated peer can wait for a cold Tor circuit.
+    final limit = live && mobile.enabled && mobile.paired(id) &&
+        initial.simplex != SimplexCallStatus.unpaired && !mobile.torReady
+        ? 400 : 100;
     var recovering = initial.recover != null;
     initial.recover?.call();
     for (var i = 0; i < limit; i++) {

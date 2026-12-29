@@ -167,6 +167,11 @@ extension _RemotePairing on MobileFallback {
       if (row is Map && row['ticketHash'] == offer.ticket && existing != null) {
         return existing;
       }
+      final repaired = _spares[id]?[MobileFallback._repairLane];
+      if (existing != null && repaired != null) {
+        final saved = await _core.db.get('kv', '${_key(id)}/$repaired');
+        if (saved is Map && saved['ticketHash'] == offer.ticket) return existing;
+      }
       if ((row != null && !repair) || _joining(id)) {
         throw RipploError('invite_used');
       }
@@ -369,6 +374,11 @@ extension _RemotePairing on MobileFallback {
     // The verified card proof above must match the pinned identity on file.
     // A verified, freshly authenticated invitation can repair a one-sided
     // association even when our local native contact still reports ready.
+    // On the first successful scan after a sync failure, torReady is
+    // published only at the end of the scan. Keep this proof for replay.
+    if (prior != null && _tor && !torReady) {
+      throw StateError('pairing route recovering');
+    }
     final restore = _verifiedForRepair(id) && !_core.state.hidesChat(id) &&
         _core.contactOf(id)?.ik == b64(card.ik);
     final parallel = restore && paired(id) && prior is Map &&
@@ -446,6 +456,7 @@ extension _RemotePairing on MobileFallback {
         return;
       }
       _spares[id] = lanes;
+      _resumeReceiptChecks(id);
       _preferred[id] = peer.id;
       _penaltyUntil.remove(peer.id);
     } else {

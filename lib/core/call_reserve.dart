@@ -93,11 +93,23 @@ extension _ReserveCalls on SimplexCalls {
     }
     s.rescueClock..reset()..start();
     if (s.caller) {
-      fire(_post(s.peer, {'id': s.id, 'k': 'retry192'}));
+      fire(_requestReserve(s));
     } else {
       _propose(s);
     }
     return true;
+  }
+
+  Future<void> _requestReserve(_RtcSession s) async {
+    final revision = s.revision;
+    final silentLink = s.connected;
+    bool needed() => _eligible(s) && _switchable(s) && !s.reserve &&
+        (silentLink || !s.connected) && s.revision == revision;
+    for (var i = 0; i < 7 && needed(); i++) {
+      if (available(s.peer) && await _post(s.peer,
+          {'id': s.id, 'k': 'retry192'}, needed: needed)) return;
+      if (i < 6) await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
   }
 
   void _detachIce(_RtcSession s) {

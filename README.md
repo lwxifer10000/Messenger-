@@ -1,6 +1,6 @@
-# Messenger 0.66.207 · candidat Android ARM64
+# Messenger 0.66.208 · candidat Android ARM64
 
-Pachetul Stable este `org.meshchat.messenger.stable` (6807). Compilarea din Actions produce un APK nesemnat. Pentru actualizarea de la 0.66.206 este necesară semnarea cu aceeași cheie. Păstrează datele aplicației.
+Pachetul Stable este `org.meshchat.messenger.stable` (6808). Compilarea din Actions produce un APK nesemnat. Pentru actualizarea de la 0.66.207 este necesară semnarea cu aceeași cheie. Păstrează datele aplicației.
 
 Mesajele online folosesc SimpleX prin Tor. Dacă Tor nu este disponibil, verifică starea conexiunii și coada de livrare. Wi-Fi local, Wi-Fi Direct, Bluetooth și LoRa rămân opțiuni locale. [Condiții SimpleX](assets/simplex-conditions.md) · [Licență AGPLv3](LICENSE)
 
@@ -10,9 +10,11 @@ O singură invitație Messenger prin internet este suficientă pentru mesaje și
 
 Activarea din Adaugă un contact include contactele existente și viitoare. O activare limitată anterior la anumite contacte nu se extinde automat. Pentru contactele deja autorizate, Messenger verifică rutele salvate și încearcă automat să le refacă printr-o conexiune locală autentificată, dacă setările permit. După prima sincronizare pe 0.66.207, aplicația poate recupera la distanță indexul pierdut al unei conexiuni verificate, dacă baza locală SimpleX păstrează aceeași conexiune și același contact. Datele de recuperare rămân pe dispozitiv și sunt excluse din backup. Dacă această recuperare nu este posibilă, deschideți aplicația pe ambele telefoane în apropiere. Dacă nu mai există nicio rută comună și telefoanele sunt la distanță, folosiți invitația obișnuită din Adaugă un contact. Păstrați contactul și istoricul existent.
 
+În 0.66.208, codul QR poate include atât datele locale, cât și invitația SimpleX. Așteptați pregătirea codului online și confirmați adăugarea pe telefonul care îl scanează. Pentru un contact verificat cu o asociere incompletă, o invitație nouă cu aceeași identitate poate adăuga o rută de recuperare chiar dacă vechea conexiune încă apare activă. Nu ștergeți conversația. Un cod marcat ca local nu include invitația online.
+
 În monitor, Tor arată starea proxy-ului local. SimpleX SMP arată disponibilitatea legăturii cu interlocutorul. Permisiunea pentru apeluri directe nu confirmă conectarea. Bifele albastre apar doar după confirmarea citirii, cu opțiunea activată pe ambele dispozitive. PQXDH rămâne neconfirmat până când sesiunea atestă folosirea unei chei de unică folosință.
 
-## Verificări pentru 0.66.207
+## Verificări pentru 0.66.208
 
 Cu ambele telefoane actualizate, verificați în ambele sensuri livrarea după schimbarea rețelei și după deblocarea telefonului la repornire. Pentru o probă în fundal, stingeți ecranul destinatarului, trimiteți un mesaj și apoi apelați. Verificați ora notificării și soneria înainte de redeschiderea conversației. Repetați după o perioadă de repaus. Android poate restricționa serviciul în fundal.
 
