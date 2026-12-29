@@ -1,6 +1,6 @@
-# Messenger 0.66.214 · candidat Android ARM64
+# Messenger 0.66.215 · candidat Android ARM64
 
-Pachetul Stable este `org.meshchat.messenger.stable` (6814). Compilarea din Actions produce un APK nesemnat. Pentru actualizarea de la 0.66.213 este necesară semnarea cu aceeași cheie. Păstrează datele aplicației.
+Pachetul Stable este `org.meshchat.messenger.stable` (6815). Compilarea din Actions produce un APK nesemnat. Pentru actualizarea de la 0.66.214 este necesară semnarea cu aceeași cheie. Păstrează datele aplicației.
 
 [Diagnostic și recuperare SimpleX 0.66.214](RECOVERY-0.66.214.md)
 
