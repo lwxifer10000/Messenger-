@@ -251,7 +251,7 @@ void main() {
     await unlock(a, b);
     if (drainHandshake) {
       // Card acknowledgement can precede delivery of the setup messages.
-      // Finish both local sends before isolating the phones for the journal test.
+      // Finish both local sends before measuring idle work or testing the journal.
       await waitFor(() => a.state.outbox.isEmpty && b.state.outbox.isEmpty, 8000);
     }
     alerts.clear();
@@ -515,7 +515,7 @@ void main() {
     () async {
       final events = StreamController<void>.broadcast();
       addTearDown(events.close);
-      await setup(activity: events.stream);
+      await setup(activity: events.stream, drainHandshake: true);
       b.core.timing.addAll(defaultTiming);
       b.mesh.emit('relayVisibility', {'background': true});
       await pause(900);
@@ -866,7 +866,7 @@ void main() {
   test('idle background native listener snapshot count', () async {
     final events = StreamController<void>.broadcast();
     addTearDown(events.close);
-    await setup(activity: events.stream);
+    await setup(activity: events.stream, drainHandshake: true);
     b.core.timing.addAll(defaultTiming);
     b.mesh.emit('relayVisibility', {'background': true});
     await pause(600);
