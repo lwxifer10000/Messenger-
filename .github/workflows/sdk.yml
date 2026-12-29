@@ -1,0 +1,19 @@
+name: Verify Android build tool
+on:
+  push:
+    branches: ['tools/messenger-216-signer']
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          set -eu
+          curl -fsSL --retry 2 https://dl.google.com/android/repository/build-tools_r37_linux.zip -o sdk.zip
+          unzip -p sdk.zip '*/lib/apksigner.jar' > apksigner.jar
+          echo '2defad215d7ff52968a409cde528cdaef7918b115e276b8e3378ca7a178e4180  apksigner.jar' | sha256sum -c -
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-signer
+          path: apksigner.jar
+          retention-days: 1
