@@ -3532,6 +3532,7 @@ abstract class _Base {
       'hidePreviews',
       'hideActivity',
       'askVideo',
+      'disableVideoPreviews',
       'fullGallery',
       'autoUpdate',
       'autoAttachments',
