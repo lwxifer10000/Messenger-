@@ -2055,12 +2055,6 @@ class _SettingsViewState extends State<SettingsView> {
           subtitle: RHint(t(switch (_state.integrity.status) {
             'ok' => 'integrityOk', 'mismatch' => 'integrityBad', _ => 'integrityUnknown',
           })), onTap: () => _visit(_Panel.monitor)),
-        if (_state.ready && identical(_state, api.state) && api.core.mobile.supported)
-          REntry(
-            LucideIcons.shieldCheck,
-            'SimpleX · ${t('mobileTerms')}',
-            onTap: () => enableSimplexRelay(context, review: true),
-          ),
         RRow(
           onTap: () => _open(sourceUrl),
           children: [
