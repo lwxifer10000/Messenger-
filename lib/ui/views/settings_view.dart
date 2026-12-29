@@ -894,15 +894,6 @@ class _SettingsViewState extends State<SettingsView> {
             Lucide(LucideIcons.chevronRight, size: 18, color: c.text2),
           ],
         ),
-        _toggle(
-          t('visibility10'),
-          t(s.settings.nearbyOff ? 'nearbyOffHint' : 'visibilityHint'),
-          !s.settings.hidden,
-          (on) => s.settings.nearbyOff
-              ? toast(t('nearbyOff'))
-              : _saveOption('hidden', !on),
-          leading: const RIconFrame(LucideIcons.users),
-        ),
       ],
     );
   }
