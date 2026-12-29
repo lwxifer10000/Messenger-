@@ -13,6 +13,44 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'artSceneHoney',
+      'artSceneFan',
+      'artScenePearl',
+      'artSceneGlass',
+      'artSceneBamboo',
+      'artSceneEclipse',
+      'artSceneWeave',
+      'artSceneLotus',
+      'artSceneMesa',
+      'artSceneAtlasLines',
+      'artSceneKeys',
+      'artSceneMosaic',
+      'artSceneLanterns',
+      'artSceneRainpool',
+      'artSceneButterfly',
+      'artSceneSnowfall',
+      'artSceneHarbor',
+      'artSceneReed',
+      'artSceneBubbles',
+      'artSceneMoonphase',
+      'artSceneSatin',
+      'artSceneDandelion',
+      'artSceneJellies',
+      'artSceneFirework',
+      'artSceneHelix',
+      'artSceneSpectrum',
+      'artSceneKoi',
+      'artSceneVortex',
+      'artSceneSkyline',
+      'artScenePrism',
+      'artSceneClockwork',
+      'artSceneElectric',
+      'artSceneComets',
+      'artSceneBloom',
+      'artSceneWaves',
+      'artSceneBalloon',
+      'artSceneBinary',
+      'artSceneDisco',
       'queued213',
       'file213',
       'paused213',
@@ -451,7 +489,9 @@ void main() {
     for (final k in newKeys) {
       expect(en[k], isNotEmpty, reason: k);
       expect(ro[k], isNotEmpty, reason: k);
-      if (k != 'setPersonal') expect(ro[k], isNot(en[k]), reason: k);
+      if (k != 'setPersonal' && k != 'artSceneLotus') {
+        expect(ro[k], isNot(en[k]), reason: k);
+      }
     }
     expect(ro['newerMessages'], 'Arată mesajele mai noi');
     expect(ro['latestMessages'], 'Mergi la ultimele mesaje');

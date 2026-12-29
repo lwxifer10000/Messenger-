@@ -62,6 +62,12 @@ void main() {
       await openSettingsPanel(tester, 'advanced');
       expect(find.textContaining('P2P'), findsNothing);
       await openSettingsPanel(tester, 'monitor');
+      final diagnostics = find.byKey(const ValueKey('monitor.advanced'));
+      expect(find.text(t('diagnose')), findsNothing);
+      await tester.ensureVisible(diagnostics);
+      await tester.pumpAndSettle();
+      await tester.tap(diagnostics);
+      await tester.pumpAndSettle();
       expect(find.text(t('diagnose')), findsOneWidget);
       expect(find.text(t('signal')), findsOneWidget);
       for (final key in [

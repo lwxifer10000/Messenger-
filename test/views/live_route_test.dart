@@ -91,7 +91,7 @@ void main() {
             wrap: (child) => RepaintBoundary(key: key, child: child),
           );
           for (final label in ['chatLive', 'mapMe', 'mapRoute']) {
-            await tester.tap(label=='chatLive'?find.byKey(const ValueKey('people.map')):find.text(t(label)));
+            await tester.tap(label=='chatLive'?find.byKey(const ValueKey('people.map')):label=='mapMe'?find.byKey(const ValueKey('live-atlas-location')):find.text(t(label)));
             await tester.pumpAndSettle();
           }
           expect(client.url, isNull);

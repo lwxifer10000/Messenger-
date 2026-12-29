@@ -673,6 +673,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                                         shape: BoxShape.circle,
                                       ),
                                       child: Tooltip(
+                                        excludeFromSemantics: true,
                                         message: t(locating ? 'gpsWaiting' : 'mapMe'),
                                         child: RIconBtn(
                                           key: const ValueKey('live-atlas-location'),
@@ -681,10 +682,6 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                                           size: 20,
                                           color: c.actionText,
                                           spin: locating,
-                                          child: locating ? SizedBox.square(
-                                            dimension: 20,
-                                            child: CustomPaint(painter: _GpsOrbit(c.actionText)),
-                                          ) : null,
                                           onTap: locating ? null : () {
                                             if (me == null) {
                                               unawaited(locate());
@@ -695,6 +692,10 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                                               });
                                             }
                                           },
+                                          child: locating ? SizedBox.square(
+                                            dimension: 20,
+                                            child: CustomPaint(painter: _GpsOrbit(c.actionText)),
+                                          ) : null,
                                         ),
                                       ),
                                     ),

@@ -304,14 +304,20 @@ class _Scene extends CustomPainter {
 
     switch (art) {
       case BackdropArt.honey:
-        for(var j=0;j<h/17+1;j++) for(var i=0;i<w/20+1;i++) {
-          shape(i*20.0+(j.isOdd?10:0),j*17.0,11,6,0,(i+j)%4==0?a:ink,.33);
+        for(var j=0;j<h/17+1;j++) {
+          for(var i=0;i<w/20+1;i++) {
+            shape(i*20.0+(j.isOdd?10:0),j*17.0,11,6,0,(i+j)%4==0?a:ink,.33);
+          }
         }
       case BackdropArt.fan:
-        for(var j=0;j<h/18+2;j++) for(var i=0;i<w/36+1;i++) {
-          final x=36.0*i+(j.isOdd?18:0),y=18.0*j;
-          disc(x,y,18,ink,.68);
-          for(var k=1;k<12;k++) ray(x,y,k*math.pi/12,17,a,.65,.45);
+        for(var j=0;j<h/18+2;j++) {
+          for(var i=0;i<w/36+1;i++) {
+            final x=36.0*i+(j.isOdd?18:0),y=18.0*j;
+            disc(x,y,18,ink,.68);
+            for(var k=1;k<12;k++) {
+              ray(x,y,k*math.pi/12,17,a,.65,.45);
+            }
+          }
         }
       case BackdropArt.pearl:
         for(var i=0;i<14;i++){
@@ -320,10 +326,12 @@ class _Scene extends CustomPainter {
           disc(x-r*.43,y-r*.45,r*.11,white,.95);
         }
       case BackdropArt.glass:
-        for(var j=0;j<h/27+1;j++) for(var i=0;i<w/27+1;i++){
-          final x=i*27.0,y=j*27.0;
-          tri(x,y,x+27,y,x,y+27,white,.28*noise(i+5*j));
-          tri(x+27,y+27,x+27,y,x,y+27,ink,.48*noise(7*i+j));
+        for(var j=0;j<h/27+1;j++) {
+          for(var i=0;i<w/27+1;i++){
+            final x=i*27.0,y=j*27.0;
+            tri(x,y,x+27,y,x,y+27,white,.28*noise(i+5*j));
+            tri(x+27,y+27,x+27,y,x,y+27,ink,.48*noise(7*i+j));
+          }
         }
       case BackdropArt.bamboo:
         for(var i=0;i<w/21+1;i++){
@@ -338,15 +346,20 @@ class _Scene extends CustomPainter {
       case BackdropArt.eclipse:
         halo(w*.5,h*.45,50,a,.95);
         disc(w*.5,h*.45,25,white,.95); disc(w*.5+1,h*.45-1,24.5,ink,1);
-        for(var i=0;i<40;i++) disc(noise(i)*w,noise(i+16)*h,.5,white,.48);
+        for(var i=0;i<40;i++) {
+          disc(noise(i)*w,noise(i+16)*h,.5,white,.48);
+        }
       case BackdropArt.weave:
         for(double x=0;x<w+h;x+=27){
           line(x,0,x-h,h,ink,.36,11); line(w-x,0,w-x+h,h,a,.5,8);
           line(x+8,0,x+8-h,h,white,.58,.7);
         }
       case BackdropArt.lotus:
-        for(var j=3;j>0;j--)for(var i=0;i<12;i++)
-          leaf(w*.5,h*.5,i*tau/12+j*.26,15.0*j,j==2?b:a);
+        for(var j=3;j>0;j--) {
+          for(var i=0;i<12;i++) {
+            leaf(w*.5,h*.5,i*tau/12+j*.26,15.0*j,j==2?b:a);
+          }
+        }
         disc(w*.5,h*.5,5,white,.9);
       case BackdropArt.mesa:
         disc(w*.52,h*.32,15,a,.94);
@@ -368,7 +381,9 @@ class _Scene extends CustomPainter {
           if(i%7!=2&&i%7!=6)canvas.drawRect(Rect.fromLTWH(x+7,-h,6,h+12),fill(ink,.98));
         }
       case BackdropArt.mosaic:
-        for(var i=0;i<85;i++)shape(w*noise(i),h*noise(i+20),2+noise(i+5)*5,3+i%4,i*.8,[a,b,white,ink][i%4],.64);
+        for(var i=0;i<85;i++) {
+          shape(w*noise(i),h*noise(i+20),2+noise(i+5)*5,3+i%4,i*.8,[a,b,white,ink][i%4],.64);
+        }
       case BackdropArt.lanterns:
         drift(13,(x,y,z,q){
           halo(x,y,15*z,a,.7);
@@ -392,7 +407,9 @@ class _Scene extends CustomPainter {
         });
       case BackdropArt.snowfall:
         drift(22,(x,y,z,q){
-          for(var k=0;k<6;k++)ray(x,h-y,k*tau/6+t+q,z*5,white,.8,.68);
+          for(var k=0;k<6;k++) {
+            ray(x,h-y,k*tau/6+t+q,z*5,white,.8,.68);
+          }
           disc(x,h-y,z,a,.9);
         });
       case BackdropArt.harbor:
@@ -430,7 +447,9 @@ class _Scene extends CustomPainter {
         drift(17,(x,y,z,q){
           final angle=t+q;
           ray(x,y,angle,z*11,white,.9,.55);
-          for(var i=-3;i<=3;i++)ray(x,y,angle+math.pi+i*.37,z*5,white,.65,.45);
+          for(var i=-3;i<=3;i++) {
+            ray(x,y,angle+math.pi+i*.37,z*5,white,.65,.45);
+          }
         });
       case BackdropArt.jellies:
         drift(6,(x,y,z,q){
@@ -490,11 +509,15 @@ class _Scene extends CustomPainter {
         }
       case BackdropArt.skyline:
         disc(w*.7,h*.23,14,white,.83);
-        for(var j=1;j<=2;j++)for(var i=0;i<12;i++){
-          final x=w*((i/12-p*j)%1),y=h*(.31+.25*noise(i)+.17*(j-1));
-          for(final v in [x,x-w]){
-            canvas.drawRect(Rect.fromLTWH(v,y,w/12+1,h-y),fill(j==1?b:ink,.95));
-            for(var k=0;k<5;k++)line(v+2,y+4+k*6,v+w/16,y+4+k*6,a,.54+.4*math.cos(5*t+i*k),1.6);
+        for(var j=1;j<=2;j++) {
+          for(var i=0;i<12;i++){
+            final x=w*((i/12-p*j)%1),y=h*(.31+.25*noise(i)+.17*(j-1));
+            for(final v in [x,x-w]){
+              canvas.drawRect(Rect.fromLTWH(v,y,w/12+1,h-y),fill(j==1?b:ink,.95));
+              for(var k=0;k<5;k++) {
+                line(v+2,y+4+k*6,v+w/16,y+4+k*6,a,.54+.4*math.cos(5*t+i*k),1.6);
+              }
+            }
           }
         }
       case BackdropArt.prism:
@@ -512,7 +535,9 @@ class _Scene extends CustomPainter {
         for(var i=0;i<3;i++){
           final x=w*[.3,.67,.39][i],y=h*[.3,.53,.78][i],v=i.isOdd?-t:t;
           oval(x,y,18,18,a,.9);
-          for(var k=0;k<16;k++)ray(x,y,v+k*tau/16,21,a,.64,k.isEven?2.0:.7);
+          for(var k=0;k<16;k++) {
+            ray(x,y,v+k*tau/16,21,a,.64,k.isEven?2.0:.7);
+          }
           disc(x,y,14,ink,.96);ray(x,y,6*v,12,white,.95,1);ray(x,y,v,8,a,.95,2);disc(x,y,2,a,.88);
         }
       case BackdropArt.electric:
@@ -535,10 +560,12 @@ class _Scene extends CustomPainter {
           halo(x,y,4*z,a,.7);disc(x,y,z*.81,white,.9);
         }
       case BackdropArt.bloom:
-        for(var j=3;j>=1;j--)for(var i=0;i<14;i++){
-          final v=tau*i/14+(j.isEven?t:-t),r=j*(11+3*math.sin(t*4+j));
-          leaf(w*.5,h*.5,v,r,j.isEven?b:a);
-          disc(w*.5+r*math.cos(v),h*.5+r*math.sin(v),1.4,white,.84);
+        for(var j=3;j>=1;j--) {
+          for(var i=0;i<14;i++){
+            final v=tau*i/14+(j.isEven?t:-t),r=j*(11+3*math.sin(t*4+j));
+            leaf(w*.5,h*.5,v,r,j.isEven?b:a);
+            disc(w*.5+r*math.cos(v),h*.5+r*math.sin(v),1.4,white,.84);
+          }
         }
         halo(w*.5,h*.5,14,white,.96);
       case BackdropArt.waves:
@@ -556,7 +583,9 @@ class _Scene extends CustomPainter {
           final r=z*10;
           line(x-r*.6,y,x,y+r*1.6,white,.7,.5);line(x+r*.6,y,x,y+r*1.6,white,.7,.5);
           disc(x,y,r,b,.98);
-          for(final s in [.7,.35])canvas.drawOval(Rect.fromCenter(center:Offset(x,y),width:2*r*s,height:2*r),fill(s>.4?a:white,.87));
+          for(final s in [.7,.35]) {
+            canvas.drawOval(Rect.fromCenter(center:Offset(x,y),width:2*r*s,height:2*r),fill(s>.4?a:white,.87));
+          }
           line(x-r*.18,y+r*1.6,x+r*.18,y+r*1.6,ink,.96,r*.32);
           halo(x,y+r,4*z,white,.55+.4*math.sin(q+8*t));
         });
@@ -574,9 +603,11 @@ class _Scene extends CustomPainter {
           final x=w*(.5+.48*math.sin(t*2+i));
           tri(w*i/7,0,x-14,h,x+14,h,i.isEven?a:b,.23);
         }
-        for(var j=0;j<6;j++)for(var i=0;i<10;i++){
-          final y=h*(.56+.075*j),x=w*(i+.5)/10;
-          line(x-w*.04,y,x+w*.04,y,i.isEven?a:b,.55+.42*math.sin(5*t+i+j),h*.053);
+        for(var j=0;j<6;j++) {
+          for(var i=0;i<10;i++){
+            final y=h*(.56+.075*j),x=w*(i+.5)/10;
+            line(x-w*.04,y,x+w*.04,y,i.isEven?a:b,.55+.42*math.sin(5*t+i+j),h*.053);
+          }
         }
       case BackdropArt.linen:
         for (double x = 0; x < w + h; x += 5) {

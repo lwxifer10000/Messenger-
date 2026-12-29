@@ -24,7 +24,7 @@ List<double> lab(Color c) {
 
 void main() {
   test('all preset accents remain visually distinct', () {
-    expect(kAccents, hasLength(20));
+    expect(kAccents, hasLength(31));
     for (final (i, hex) in kAccents.indexed) {
       final a = lab(hexColor(hex));
       for (final other in kAccents.take(i)) {
@@ -127,7 +127,7 @@ void main() {
   });
 
   test('on-accent rule with 0.0556', () {
-    expect(kAccents.toSet(), hasLength(20));
+    expect(kAccents.toSet(), hasLength(31));
     for (final a in kAccents) {
       for (final light in [true, false]) {
         final colors = RipploColors.resolve(light: light, accent: hexColor(a));
@@ -139,7 +139,8 @@ void main() {
           reason: a,
         );
       }
-      expect(onAccentFor(hexColor(a)), kOnAccentDark, reason: a);
+      const darkFills = {'#d6173f', '#3455ed', '#6033c3'};
+      expect(onAccentFor(hexColor(a)), darkFills.contains(a) ? kOnAccentWhite : kOnAccentDark, reason: a);
     }
     expect(onAccentFor(hexColor('#1e3a8a')), kOnAccentWhite);
     expect(onAccentFor(hexColor('#000000')), kOnAccentWhite);

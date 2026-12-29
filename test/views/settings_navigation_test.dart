@@ -17,6 +17,10 @@ import 'settings_view_golden_test.dart' show settingsScreen, openSettingsPanel;
 class _Station extends MeshBridge {
   bool auto = false;
   @override
+  Future<List<LoraRadio>> loraScan() async => [];
+  @override
+  Future<Map<String, Object?>> alertStatus({bool test = false, bool ro = false, bool preview = false}) async => {};
+  @override
   Future<List<Map<String, Object?>>> getTransports() async => [
     {'name': 'broadcast', 'running': true},
   ];
@@ -140,7 +144,6 @@ void main() {
           'alerts',
           'monitor',
           'advanced',
-          'location',
           'files',
           'appearance',
           'network',
@@ -156,7 +159,7 @@ void main() {
           if (panel == 'atlas') {
             final map = find.byKey(const ValueKey('atlas-settings-map'));
             expect(map, findsOneWidget);
-            expect(find.text(t('atlasDetails')), findsOneWidget);
+            expect(find.text(lang == 'ro' ? 'Hărți offline' : 'Offline maps'), findsOneWidget);
             await tester.drag(map, const Offset(45, 0));
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
@@ -168,10 +171,18 @@ void main() {
             expect(find.text('broadcast'), findsOneWidget);
           }
           if (panel == 'privacy') expect(find.text(t('relayOnly')), findsOneWidget);
-          if (panel == 'monitor') expect(find.text(t('diagnose')), findsOneWidget);
+          if (panel == 'monitor') {
+            final diagnostics = find.byKey(const ValueKey('monitor.advanced'));
+            expect(find.text(t('diagnose')), findsNothing);
+            await tester.ensureVisible(diagnostics);
+            await tester.pumpAndSettle();
+            await tester.tap(diagnostics);
+            await tester.pumpAndSettle();
+            expect(find.text(t('diagnose')), findsOneWidget);
+          }
           final depth = switch (panel) {
-            'radio' || 'atlas' => 3,
-            'power' || 'developer' || 'files' || 'monitor' || 'advanced' || 'location' => 2,
+            'radio' => 3,
+            'power' || 'developer' || 'files' || 'monitor' || 'advanced' || 'atlas' => 2,
             _ => 1,
           };
           for (var level = depth; level > 0; level--) {
@@ -217,9 +228,12 @@ void main() {
       });
       final radio = await _show(tester, 'en', Brightness.dark);
       await openSettingsPanel(tester, 'radio');
+      await _tap(tester, find.text(t('loraSetup')));
       await _tap(tester, find.byType(RSwitch));
       expect(radio.auto, isTrue);
       expect(tester.widget<RSwitch>(find.byType(RSwitch)).value, isTrue);
+      Navigator.of(tester.element(find.byType(RSwitch))).pop();
+      await tester.pumpAndSettle();
       await _tap(tester, find.byKey(_back));
       await _tap(tester, find.byKey(_back));
       await openSettingsPanel(tester, 'power');

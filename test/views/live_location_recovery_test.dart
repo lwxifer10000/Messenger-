@@ -123,7 +123,7 @@ void main() {
         expect(m.manual, same(camera));
         expect(m.selected, kBobId);
         expect(m.focused, isTrue);
-        await tester.tap(find.text(t('mapMe')));
+        await tester.tap(find.byKey(const ValueKey('live-atlas-location')));
         await tester.pumpAndSettle();
         await tester.tap(find.text(t('mapRoute')));
         await tester.pumpAndSettle();
@@ -146,15 +146,15 @@ void main() {
         expect(find.bySemanticsLabel(t('openMap')), findsNothing);
       } else {
         if (map) {
-          await tester.tap(find.text(t('mapMe')));
+          await tester.tap(find.byKey(const ValueKey('live-atlas-location')));
           await tester.pumpAndSettle();
         }
         if (mode == 'stop') {
           session.stop();
           await tester.pumpAndSettle();
           expect(gps, 0);
-          expect(find.text(t('mapMe')), findsOneWidget);
-          await tester.tap(find.text(t('mapMe')));
+          expect(find.byKey(const ValueKey('live-atlas-location')), findsOneWidget);
+          await tester.tap(find.byKey(const ValueKey('live-atlas-location')));
           await tester.pumpAndSettle();
           expect(gps, 1);
           expect(ChatLiveSession.of(s), isNull);

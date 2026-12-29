@@ -1871,7 +1871,9 @@ class _SettingsViewState extends State<SettingsView> {
       ),
     );
     if (!mounted || id == null || !identical(s, _state) || !s.ready ||
-        s.lockedCall || s.hidesChat(id) || s.contact(id) == null) return;
+        s.lockedCall || s.hidesChat(id) || s.contact(id) == null) {
+      return;
+    }
     widget.onOpenChat?.call(id);
   }
 
@@ -1913,15 +1915,15 @@ class _SettingsViewState extends State<SettingsView> {
         : radioOnly ? t('netRadioOnly')
         : relay?.unsupportedBridge == true ? t('smpBridge208')
         : !enabled ? t('net_off')
-        : relay?.offline == true ? t('net_offline')
-        : relay?.failed == true ? t('net_retry')
-        : relay?.reconnecting == true ? t('net_switching')
+        : relay.offline == true ? t('net_offline')
+        : relay.failed == true ? t('net_retry')
+        : relay.reconnecting == true ? t('net_switching')
         : !tor ? t('torPending')
         : !checkRoutes ? t('routeWaiting')
         : total == 0 ? _tr('Niciun contact eligibil', 'No eligible contacts')
         : missing > 0 ? _tr('Fără asociere SimpleX: $missing', 'Missing SimpleX pairing: $missing')
         : ready == 0 ? _tr('Nicio rută confirmată', 'No confirmed route')
-        : ready < total || (relay?.suspended ?? 0) > 0
+        : ready < total || relay.suspended > 0
             ? _tr('Unele rute sunt în așteptare', 'Some routes are pending')
             : null;
     final issue = s.devCrypto ? t('devCryptoWarn')
@@ -2014,7 +2016,7 @@ class _SettingsViewState extends State<SettingsView> {
         RRow(children: [
           RIconFrame(LucideIcons.torLayers, color: tor ? colors.ok : colors.text2),
           _twoLine(context, 'Tor', tor ? t('torReady') :
-              !enabled || relay?.offline == true ? transport ?? t('net_off') : t('torPending')),
+              !enabled || relay.offline == true ? transport ?? t('net_off') : t('torPending')),
         ]),
         RRow(children: [
           RIconFrame(LucideIcons.radioTower, color: transport == null ? colors.ok : colors.warn),
@@ -2033,6 +2035,7 @@ class _SettingsViewState extends State<SettingsView> {
       ]),
       RCard(children: [
         RRow(
+          key: const ValueKey('monitor.advanced'),
           onTap: () => setState(() => _monitorExpanded = !_monitorExpanded),
           children: [
             RIconFrame(LucideIcons.pulse),

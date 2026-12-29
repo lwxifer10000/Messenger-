@@ -90,7 +90,7 @@ Widget settingsScreen(
 Future<void> openSettingsPanel(WidgetTester tester, String panel) async {
   const parents = {
     'monitor': 'privacy', 'advanced': 'network', 'radio': 'advanced',
-    'power': 'network', 'atlas': 'location', 'location': 'chats',
+    'power': 'network', 'atlas': 'chats',
     'developer': 'about', 'files': 'chats',
   };
   final entry = find.byKey(ValueKey('settings.$panel'));
@@ -152,7 +152,7 @@ void main() {
         ('artUltra', BackdropArt.orbit),
       ]) {
         for (final key in [category, art.label]) {
-          final label = find.text(t(key));
+          final label = find.text(key == category ? '${t(key)} · 20' : t(key));
           await tester.ensureVisible(label);
           await tester.pumpAndSettle();
           await tester.tap(label);

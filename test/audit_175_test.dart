@@ -242,7 +242,7 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('people.map')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(t('mapMe')));
+    await tester.tap(find.byKey(const ValueKey('live-atlas-location')));
     await tester.pumpAndSettle();
     CustomPainter line() => tester
         .widgetList<CustomPaint>(find.byType(CustomPaint))

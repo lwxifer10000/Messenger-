@@ -143,7 +143,7 @@ void main() {
         await tester.tap(find.byKey(ValueKey(radar ? 'people.radar' : 'people.map')));
         await tester.pumpAndSettle();
         expect(gps, radar ? 1 : 0);
-        if (!radar) await tester.tap(find.text(t('mapMe')));
+        if (!radar) await tester.tap(find.byKey(const ValueKey('live-atlas-location')));
         await tester.pumpAndSettle();
         expect(gps, 1);
         if (!radar) {
@@ -309,6 +309,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel(t('mapFitAll')), findsNothing);
       expect(find.bySemanticsLabel(t('mapMe')), findsOneWidget);
+      final dimension = find.byKey(const ValueKey('live-atlas-dimension'));
+      expect(find.text('3D'), findsOneWidget);
+      await tester.tap(dimension);
+      await tester.pumpAndSettle();
+      expect(find.text('2D'), findsOneWidget);
+      await tester.tap(dimension);
+      await tester.pumpAndSettle();
+      expect(find.text('3D'), findsOneWidget);
       if (variant == 'dark') animate(tester);
       int frame = 0;
       Future<void> pump(int count) async {
@@ -326,7 +334,7 @@ void main() {
       }
 
       await pump(6);
-      await press(find.text(t('mapMe')));
+      await press(find.byKey(const ValueKey('live-atlas-location')));
       expect(find.bySemanticsLabel(t('openMap')), findsOneWidget);
       expect(find.bySemanticsLabel(t('friendStop')), findsOneWidget);
       await capture(tester, key, variant, 0);

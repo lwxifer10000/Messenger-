@@ -87,6 +87,12 @@ Future<_Station> _show(
   tester.view.physicalSize = Size(width * 2, 1830);
   await tester.pumpAndSettle();
   await openSettingsPanel(tester, 'monitor');
+  final diagnostics = find.byKey(const ValueKey('monitor.advanced'));
+  expect(find.text(t('diagnose')), findsNothing);
+  await tester.ensureVisible(diagnostics);
+  await tester.pumpAndSettle();
+  await tester.tap(diagnostics);
+  await tester.pumpAndSettle();
   _link(tester, 'diagnose');
   await tester.tap(find.byKey(const ValueKey('settings.back')));
   await tester.pumpAndSettle();
@@ -131,7 +137,7 @@ void main() {
           status: online ? _connected : LoraStatus.off,
         );
         for (final key in [
-          ..._tools,
+          if (online) ..._tools,
           if (online) ...['radioChat', 'channelsTitle', 'nodeDirectory'],
         ]) {
           _link(tester, key);
@@ -170,14 +176,14 @@ void main() {
   testWidgets('English radio settings match the original screenshot language', (
     tester,
   ) async {
-    await _show(tester, language: 'en');
+    await _show(tester, language: 'en', status: _connected);
     await expectGolden(tester, 'settings', 'radio-english', Brightness.dark);
   });
 
   testWidgets('the four radio rows open their respective screens', (
     tester,
   ) async {
-    await _show(tester, language: 'en');
+    await _show(tester, language: 'en', status: _connected);
     for (final (label, type) in [
       ('radioHealth', RadioHealthView),
       ('raTitle', RadioAlertSettings),
@@ -243,7 +249,7 @@ void main() {
   for (final language in ['ro', 'en']) {
     for (final width in [320.0, 360.0]) {
       testWidgets('LoRa rows fit $language at $width', (tester) async {
-        await _show(tester, width: width, language: language);
+        await _show(tester, width: width, language: language, status: _connected);
         for (final key in _tools) {
           _link(tester, key);
           final label = tester.getRect(find.text(t(key)));
