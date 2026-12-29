@@ -435,6 +435,47 @@ class _PeopleViewState extends State<PeopleView> {
     onTap: () => _switch(mode),
   );
 
+  bool _savingVisibility = false;
+
+  Widget _radarVisibility(RipploState state) {
+    final settings = state.settings;
+    final visible = !settings.hidden && !settings.nearbyOff;
+    final label = locale.value == 'ro'
+        ? 'Apari în apropiere 10 minute'
+        : 'Show me nearby for 10 minutes';
+    final hint = settings.maximum
+        ? 'monitorLocked'
+        : settings.nearbyOff ? 'nearbyOffHint' : 'visibilityHint';
+
+    Future<void> change(bool on) async {
+      if (_savingVisibility || !widget.live || !_current ||
+          widget.lock?.locked == true || !identical(state, api.state)) return;
+      if (settings.maximum || settings.nearbyOff) {
+        toast(t(settings.maximum ? 'monitorLocked' : 'nearbyOff'));
+        return;
+      }
+      _savingVisibility = true;
+      try {
+        await api.saveSettings({'hidden': !on});
+      } catch (_) {
+        if (mounted) toast(t('saveFailed'));
+      } finally {
+        _savingVisibility = false;
+      }
+    }
+
+    return RCard(children: [
+      REntry(
+        LucideIcons.users,
+        label,
+        iconColor: visible ? context.rc.ok : context.rc.text2,
+        subtitle: RHint(t(hint)),
+        trailing: RSwitch(value: visible, onChanged: change, label: label),
+        onTap: () => change(!visible),
+      ),
+    ]);
+  }
+
   Widget _header() {
     if (_mode != 0) {
       return Row(
@@ -771,6 +812,7 @@ class _PeopleViewState extends State<PeopleView> {
         fixedHeader: _header(),
         children: switch (_mode) {
           1 => [
+            _radarVisibility(s),
             FindFriendView(
               state: s,
               references: widget.live
