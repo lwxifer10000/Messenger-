@@ -109,6 +109,11 @@ class _OutboxSheetState extends State<OutboxSheet> {
         Text(
           [
             status,
+            if (identical(widget.state, api.state) && !paused &&
+                !m.attachmentMissing && !m.privateSubmitted &&
+                m.undelivered?.contains(m.chatId) == true &&
+                api.core.mobile.selected(m.chatId))
+              t(api.core.mobile.pendingReason(m.chatId, m)),
             if (m.total > 1)
               t('outProgress', {'n': m.delivered, 'total': m.total}),
           ].join(' · '),

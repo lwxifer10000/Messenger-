@@ -23,6 +23,17 @@ internal object DeviceCheck {
     @Suppress("DEPRECATION")
     fun usage(ctx: Context): JSONObject {
         val result = JSONObject()
+        // Sample only on demand. PSS includes a proportional share of shared pages.
+        runCatching { android.os.Debug.getPss() }.getOrNull()?.takeIf { it > 0 }?.let {
+            result.put("pssBytes", it * 1024L)
+        }
+        runCatching {
+            val info = android.app.ActivityManager.MemoryInfo()
+            ctx.getSystemService(android.app.ActivityManager::class.java)?.let {
+                it.getMemoryInfo(info)
+                result.put("lowMemory", info.lowMemory)
+            }
+        }
         val manager = ctx.getSystemService(NetworkStatsManager::class.java) ?: return result
         val end = System.currentTimeMillis()
         for ((key, type) in listOf("wifi" to ConnectivityManager.TYPE_WIFI,

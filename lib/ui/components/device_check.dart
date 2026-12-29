@@ -64,6 +64,10 @@ class _DeviceCheckState extends State<DeviceCheck> {
             "${bytes(data[key])} · ${tr('fundal', 'background')} ${bytes(data['${key}Bg'])}";
         network = [
           summary,
+          if (data['pssBytes'] is int)
+            "${tr('Memorie proces', 'Process memory')} (PSS) · ${bytes(data['pssBytes'])}",
+          if (data['lowMemory'] == true)
+            tr('Android raportează memorie disponibilă redusă.', 'Android reports low system memory.'),
           tr('Trafic Messenger estimat în ultimele 24 h', 'Estimated Messenger traffic over 24 h'),
           "Wi-Fi · ${usage('wifi')}",
           "${t('d209Mobile')} · ${usage('mobile')}",

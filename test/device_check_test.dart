@@ -17,7 +17,7 @@ void main() {
           actions.add(media);
           return media
               ? {'mic': 'quiet', 'camera': 'permission', 'output': 'tone'}
-              : {'wifi': 1024, 'wifiBg': 0};
+              : {'wifi': 1024, 'wifiBg': 0, 'pssBytes': 2097152, 'lowMemory': true};
         },
       )), theme: lang == 'ro' ? Brightness.dark : Brightness.light);
       tester.view.physicalSize = const Size(640, 1400);
@@ -28,6 +28,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(actions, [false]);
       expect(find.textContaining('1.0 KiB'), findsOneWidget);
+      expect(find.textContaining('2.00 MiB'), findsOneWidget);
+      expect(find.textContaining(lang == 'ro' ? 'Android raportează' : 'Android reports'), findsOneWidget);
       final button = find.text(lang == 'ro' ? 'Test audio și video' : 'Audio and video check');
       await tester.ensureVisible(button);
       await tester.tap(button);

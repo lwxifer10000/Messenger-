@@ -2495,6 +2495,12 @@ void main() {
     });
   }
 
+  test('213 expired receipts no longer schedule background checks', () {
+    expect(MobileFallback.receiptWindow(100, 99), isFalse);
+    expect(MobileFallback.receiptWindow(100, 3600099), isTrue);
+    expect(MobileFallback.receiptWindow(100, 3600100), isFalse);
+  });
+
   test('213 suspended primary sends on active standby first', () async {
       final x = DualMailbox(), y = DualMailbox();
       x.suspendPrimary = true;

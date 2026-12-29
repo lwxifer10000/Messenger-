@@ -82,6 +82,9 @@ class MobileFallback {
       _core.xftp._active.isNotEmpty ||
       _profile == SecurityProfile.performance;
 
+  static bool receiptWindow(int at, int time) =>
+      time >= at && time - at < 3600000;
+
   int _nextBackground(int time) {
     final tick = _core.tm('smpBackground');
     if (_core.state.call != null || _core.groupCalls.busy ||
@@ -125,7 +128,7 @@ class MobileFallback {
         }
         final check = _askedReceipt[(id, m.id)];
         final expiry = at + 3600000;
-        if (time >= expiry) continue;
+        if (!receiptWindow(at, time)) continue;
         final due = check == null
             ? at + _core.tm('smpReceiptCheck')
             : check.tries < 5
@@ -779,13 +782,9 @@ class MobileFallback {
   }
 
   int routeCount(String id) => selected(id) ? (_lanes[id]?.length ?? 0) : 0;
-  bool _healthy(int lane) {
-    if ((_penaltyUntil[lane] ?? 0) > now()) return false;
-    if (_suspendedSince.isEmpty) return true;
-    final cutoff = _retryClock.elapsedMilliseconds - 2 * _core.tm('smpHealth') - 2000;
-    return !_suspendedSince.keys.any((key) =>
-        key.$1 == lane && (_observedAt[key] ?? -1000000000) >= cutoff);
-  }
+  final _suspendedUntil = <int, int>{};
+  bool _healthy(int lane) => (_penaltyUntil[lane] ?? 0) <= now() &&
+      (_suspendedUntil[lane] ?? -1) < _retryClock.elapsedMilliseconds;
 
   List<int> _routes(String id, {int? first}) {
     final current = _lanes[id] ?? const <int>[];
@@ -816,14 +815,19 @@ class MobileFallback {
     String host,
     int conn, {
     String? offer,
+    required bool Function() valid,
   }) async {
-    if (!available(id)) return;
+    if (!valid()) return;
     final db = _core.db;
     await db.put('kv', '${_key(id)}/$conn', {'conn': conn, 'offer': ?offer});
-    if (!available(id)) return;
-    final spares = _spares.putIfAbsent(id, () => {});
-    spares[host] = conn;
-    await db.put('kv', '${_key(id)}/spares', {...spares});
+    if (!valid()) return;
+    final spares = {...?_spares[id], host: conn};
+    await db.put('kv', '${_key(id)}/spares', spares);
+    if (!valid()) {
+      _loaded.remove(id);
+      return;
+    }
+    _spares[id] = spares;
     _lastSync = 0;
   }
 
@@ -894,7 +898,7 @@ class MobileFallback {
             if (!valid()) return;
             target = candidate;
             link = next.link;
-            await _addLane(id, target, next.connection, offer: link);
+            await _addLane(id, target, next.connection, offer: link, valid: valid);
             break;
           } on SxException {
             continue;
@@ -942,8 +946,14 @@ class MobileFallback {
       return;
     }
     try {
-      final slot = await _client!.join(link, host: host);
-      await _addLane(id, host, slot);
+      final epoch = _epoch;
+      final client = _client!;
+      final identity = _core.contactOf(id)?.ik;
+      bool valid() => epoch == _epoch && identical(client, _client) &&
+          _core.contactOf(id)?.ik == identity && available(id) &&
+          !(_spares[id]?.containsKey(host) ?? false);
+      final slot = await client.join(link, host: host);
+      await _addLane(id, host, slot, valid: valid);
     } finally {
       _provisioning.remove(id);
     }
@@ -1338,6 +1348,7 @@ class MobileFallback {
     _observedAt.clear();
     _recentChecks.clear();
     _suspendedSince.clear();
+    _suspendedUntil.clear();
     _nextHealth = 0;
   }
 
@@ -1415,6 +1426,14 @@ class MobileFallback {
               ? min(3000, gap) : gap)) {
         repair = true;
       }
+    }
+    // Index once per health sweep, keeping route selection linear even
+    // during a widespread outage. Unknown observations have no penalty.
+    _suspendedUntil.clear();
+    for (final key in _suspendedSince.keys) {
+      final at = _observedAt[key];
+      if (at == null) continue;
+      _suspendedUntil[key.$1] = max(_suspendedUntil[key.$1] ?? 0, at + 2 * gap + 2000);
     }
     // During handover a failed subscription is more urgent than an idle
     // review. Keep the existing global reconnect budget and avoid ping traffic.
@@ -2615,6 +2634,7 @@ class MobileFallback {
   // The Android default may change directly from Wi-Fi to cellular without
   // an intermediate offline callback. A stored contact is not a live socket.
   void _network() {
+    _calm = 0;
     _loaded.removeAll(_missingRoute);
     _primaryHosts.clear();
     _preferred.clear();
@@ -3028,7 +3048,11 @@ class MobileFallback {
             };
           }
           _loaded.add(id);
-          if (row is Map && row['conn'] is int) _slots[id] = row['conn'] as int;
+          if (row is Map && row['conn'] is int) {
+            _slots[id] = row['conn'] as int;
+          } else if (row == null && _recoverable.containsKey(id)) {
+            _slots.remove(id);
+          }
         }
         if (!_slots.containsKey(id) || _missingRoute.contains(id)) {
           _probeContact(id);
@@ -3489,7 +3513,9 @@ class MobileFallback {
   int? probeMs(String id) {
     final sample = _probeTimes[id];
     if (sample == null || !confirmedRecently(id) ||
-        _retryClock.elapsedMilliseconds - sample.$1 >= 120000) return null;
+        _retryClock.elapsedMilliseconds - sample.$1 >= 120000) {
+      return null;
+    }
     return sample.$2;
   }
 
@@ -3516,12 +3542,14 @@ class MobileFallback {
         _retryClock.elapsedMilliseconds - proof.$2 < 120000;
   }
 
-  void _confirm209(String id) {
+  void _confirm209(String id, {bool probe = false}) {
     if (!_safe209(id) || !available(id)) return;
     final fresh = confirmedRecently(id);
     _proof209[id] = (_core.contactOf(id)!.ik!, _retryClock.elapsedMilliseconds);
-    final waiting = _checking209.remove(id);
-    if (!fresh || waiting != null) _core.state.touch();
+    // Delivery receipts prove availability, but only a matching challenge
+    // completes the timed two-phone test.
+    if (probe) _checking209.remove(id);
+    if (!fresh || probe) _core.state.touch();
   }
 
   int queuedFor(String id) => _core.state.outbox.values.where((m) =>
@@ -3623,7 +3651,11 @@ class MobileFallback {
         }
       }
       if (!live()) return 'd209Changed';
-      if (confirmedRecently(id)) return 'd209Confirmed';
+      if (probeMs(id) != null) return 'd209Confirmed';
+      if (confirmedRecently(id)) {
+        if (_checking209[id] == request) _checking209.remove(id);
+        return 'd209Confirmed';
+      }
       if (_checking209[id] == request) {
         _checking209[id] = (nonce, _retryClock.elapsedMilliseconds, epoch);
         _stalled209(id);
@@ -3651,7 +3683,7 @@ class MobileFallback {
       _preferred[id] = lane;
       _penaltyUntil.remove(lane);
       _probeTimes[id] = (clock, clock + 24000 - check.$2);
-      _confirm209(id);
+      _confirm209(id, probe: true);
       return;
     }
     final at = body['at'];
@@ -4159,7 +4191,7 @@ class MobileFallback {
       // confirmation, with increasing delays and a bounded number in flight.
       if (at != null &&
           item == 0 &&
-          time - at < 3600000 &&
+          receiptWindow(at, time) &&
           time - at >= _core.tm('smpReceiptCheck') &&
           _core._canRelay(m)) {
         _checkReceipt(id, m, time);

@@ -1760,6 +1760,7 @@ class _SettingsViewState extends State<SettingsView> {
                 _ => t('diagUnavailable'),
               },
               t(relay.offline ? 'rtcOffline' : relay.torReady ? 'torReady' : 'torPending'),
+              if (relay.frequentWakes) t('wake213'),
               t('diagQueues', {'active': relay.subscribed, 'pending': relay.suspended, 'missing': relay.unpaired}),
               "${t('diagQueue')} · ${s.outbox.length}",
             ].join('\n');
