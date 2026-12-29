@@ -375,10 +375,6 @@ class Updater {
     } catch (e) {
       final m = e is MeshError ? e.message : '$e';
       u.error = switch (m) {
-        'wifi_required' =>
-          locale.value == 'ro'
-              ? 'Conectează-te la Wi-Fi pentru descărcare.'
-              : 'Connect to Wi-Fi to download.',
         'install_permission' => t('err_install_permission'),
         'invalid_update' ||
         'hash mismatch' ||
@@ -472,17 +468,15 @@ class Updater {
       },
     );
     if (native) {
-      bool? last, previousWifi;
+      bool? last;
       void watch() {
         final on = state.settings.autoUpdate;
-        final wifi = state.settings['updateWifiOnly'] == true;
-        if (on == last && wifi == previousWifi) return;
+        if (on == last) return;
         last = on;
-        previousWifi = wifi;
         final bridge = mesh;
         js.fire(
           bridge is MeshBridge
-              ? bridge.setUpdatePolicy(on, wifi)
+              ? bridge.setUpdatePolicy(on, false)
               : bridge.setAutoUpdate(on),
         );
       }
