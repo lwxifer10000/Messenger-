@@ -299,6 +299,7 @@ Widget _view(RipploApp a, String location, Key key) {
       );
     case '/settings':
       return SettingsView(
+        onOpenChat: router.chat,
         key: key,
         theme: a.theme,
         state: state,
