@@ -153,7 +153,7 @@ class _PeopleViewState extends State<PeopleView> {
   }
 
   Future<void> _sync() async {
-    if (_reading) return;
+    if (_reading || _state.settings.maximum || _state.settings.nearbyOff) return;
     _reading = true;
     final timer = _timer;
     try {
@@ -524,6 +524,10 @@ class _PeopleViewState extends State<PeopleView> {
               style: rs(context, RipploText.titleLarge),
             ),
           ),
+          if (_mode == 1 && widget.live && _current &&
+              widget.lock?.locked != true && !_state.settings.hidden &&
+              !_state.settings.maximum && !_state.settings.nearbyOff)
+            _VisibilityClock(),
           if (_mode == 1) _radarVisibility(_state),
           if (_mode == 1) _tool(2),
           if (_mode == 2) _tool(1),
@@ -1045,4 +1049,52 @@ class _PeopleViewState extends State<PeopleView> {
       ),
     ],
   );
+}
+
+class _VisibilityClock extends StatefulWidget {
+  @override
+  State<_VisibilityClock> createState() => _VisibilityClockState();
+}
+
+class _VisibilityClockState extends State<_VisibilityClock> {
+  late final AppLifecycleListener _lifecycle;
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onStateChange: _refreshClock);
+    _schedule();
+  }
+
+  void _schedule() {
+    _tick?.cancel();
+    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+        api.core.visibilitySecondsLeft > 0) {
+      _tick = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (api.core.visibilitySecondsLeft == 0) timer.cancel();
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  void _refreshClock(AppLifecycleState state) {
+    _schedule();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final left = api.core.visibilitySecondsLeft;
+    if (left <= 0) return const SizedBox.shrink();
+    return Text('${left ~/ 60}:${(left % 60).toString().padLeft(2, '0')}',
+        style: TextStyle(fontSize: 12, color: context.rc.ok));
+  }
 }
