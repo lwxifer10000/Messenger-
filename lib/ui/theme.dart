@@ -25,6 +25,17 @@ const List<String> kAccents = [
   '#ffc28c',
   '#939ba9',
   '#d9e5ee',
+  '#eab95b',
+  '#e49486',
+  '#ae658e',
+  '#8271b9',
+  '#dc2453',
+  '#f65c27',
+  '#bece69',
+  '#00966f',
+  '#00c6de',
+  '#3455ed',
+  '#6134c9',
 ];
 const List<String> kGradients = [
   '',
