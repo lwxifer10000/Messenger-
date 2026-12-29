@@ -70,17 +70,30 @@ void main() {
     },
   );
 
-  testWidgets('paired contacts have one messaging switch and separate calls', (tester) async {
+  testWidgets('paired contacts have one shared connection and a direct call disclosure', (tester) async {
     final changes = <bool>[];
     await pumpScreen(tester, SingleChildScrollView(child: ContactInternet(
       onSmpChanged: (v) async => changes.add(v),
-      smpEnabled: true, smpPaired: true, onRtc: () {}, rtcEnabled: true,
+      smpEnabled: true, smpPaired: true, rtcEnabled: true,
     )), theme: Brightness.dark);
     expect(find.text(t('directCallShort')), findsOneWidget);
     expect(find.byType(RSwitch), findsOneWidget);
     await tester.tap(find.byType(RSwitch));
     await tester.pumpAndSettle();
     expect(changes, [false]);
+  });
+
+  testWidgets('203 a ready proxy does not imply a paired peer', (tester) async {
+    await pumpScreen(tester, SingleChildScrollView(child: ContactInternet(
+      onSmpChanged: (_) async {},
+      smpEnabled: true, rtcEnabled: true, status: 'rtcInvite',
+    )), theme: Brightness.dark);
+    expect(find.textContaining(t('rtcInvite')), findsOneWidget);
+    expect(find.textContaining(t('mobileReady')), findsNothing);
+    expect(find.text(t('directCallShort')), findsNothing);
+    expect(find.text('Asociază telefoanele'), findsNothing);
+    expect(find.text('Repară conexiunea'), findsNothing);
+    expect(find.byType(RSwitch), findsOneWidget);
   });
 
   test('P2P and XFTP receipts remain distinct from SimpleX text', () {
@@ -111,7 +124,6 @@ void main() {
                 smpEnabled: active,
                 smpPaired: active,
                 smpFailed: failed,
-                onRtc: () {},
                 onReconnect: () {},
               ),
             ],
@@ -147,7 +159,8 @@ void main() {
   ) async {
     await panel(tester, active: true, smp: true);
     expect(find.text(t('mobileReconnect')), findsNothing);
-    expect(find.text(t('rtcTitle')), findsOneWidget);
+    expect(find.text(t('mobileReady')), findsOneWidget);
+    expect(find.text('Apeluri WebRTC'), findsNothing);
     expect(find.byType(EditableText), findsNothing);
     await tester.tap(find.byType(RSwitch));
     await tester.pumpAndSettle();

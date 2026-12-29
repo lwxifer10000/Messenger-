@@ -38,13 +38,13 @@ class ContactInternet extends StatefulWidget {
     this.onSmpChanged,
     this.onReconnect,
     this.smpCount = 0,
-    this.onRtc,
+    this.status,
     this.rtcEnabled = false,
   });
   final InternetPath path;
   final bool radioOnly;
   final int smpCount;
-  final VoidCallback? onRtc;
+  final String? status;
   final bool rtcEnabled;
   final bool smpEnabled, smpPaired, smpConnecting, smpOffline, smpFailed;
   final Future<void> Function(bool)? onSmpChanged;
@@ -109,13 +109,13 @@ class _ContactInternetState extends State<ContactInternet> {
                         widget.smpCount > 1)
                       t('smpRouteCount', {'n': widget.smpCount})
                     else
-                      t(smpStatus),
+                      t(widget.status ?? smpStatus),
                     if (!widget.radioOnly && !widget.smpOffline && path != null)
                       t('routeCurrent', {'path': path}),
                   ].join(' · '),
                   color: widget.smpFailed ? c.warn : c.text2,
                 ),
-              if (!enabled || !widget.smpPaired) RHint(t('smpGuide')),
+              if (!enabled || (!widget.smpPaired && widget.status == null)) RHint(t('smpGuide')),
             ],
           ),
           trailing: RSwitch(
@@ -134,19 +134,8 @@ class _ContactInternetState extends State<ContactInternet> {
             t('mobileReconnect'),
             onTap: widget.onReconnect,
           ),
-        if (enabled && widget.onRtc != null)
-          REntry(
-            LucideIcons.phone,
-            t('rtcTitle'),
-            subtitle: !widget.smpPaired
-                ? RHint(t('rtcRepair'))
-                : !widget.rtcEnabled
-                ? RHint(t('rtcOff'))
-                : RHint(t('directCallShort')),
-            iconColor: widget.rtcEnabled ? c.ok : null,
-            opens: true,
-            onTap: widget.onRtc,
-          ),
+        if (enabled && widget.smpPaired && widget.rtcEnabled)
+          RHint(t('directCallShort')),
         if (error != null) RHint(t(error!), color: c.danger),
       ],
     );

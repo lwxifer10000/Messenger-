@@ -204,7 +204,7 @@ mixin _Contacts on _Base {
     if (m?['t'] == 'autoRoutes1') return;
     if (m?['t'] == 'smpRoute') {
       final peer = contactOf(f);
-      if (!fromLora && !state.settings.maximum && mobile.enabled &&
+      if (!fromLora && !state.settings.maximum && !state.settings.nearbyOff && mobile.enabled &&
           peer?.ik == b64(r.ik)) {
         fire(mobile._pair(f, m!));
       }

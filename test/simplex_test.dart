@@ -28,6 +28,18 @@ const localPolicy = (
   requiredIds: <int>[],
 );
 
+class _SnapshotMesh extends StableMesh {
+  int snapshots = 0;
+  @override
+  Future<List<Map<String, Object?>>> getNeighbors() async {
+    snapshots++;
+    return [
+      for (final node in neighbors)
+        {'node': node, 'medium': 'lan', 'kbps': 1000},
+    ];
+  }
+}
+
 class _SwitchingMesh extends StableMesh {
   Future<void> Function()? afterOpen;
 
@@ -755,6 +767,88 @@ void main() {
       await remotePair(a, b);
     },
   );
+  test('203 missed discovery events repair existing contacts without opening a chat', () async {
+    final x = Mailbox(), y = Mailbox();
+    x.other = y;
+    y.other = x;
+    final left = _SnapshotMesh(), right = _SnapshotMesh();
+    final a = await phone('Ada', x, device: left, legacy: false);
+    final b = await phone('Ana', y, device: right, legacy: false);
+    await a.core.addContactFromLink(b.link);
+    await unlock(a, b);
+    left.neighbors.add(right.node);
+    right.neighbors.add(left.node);
+    for (final (u, peer) in [(a, b), (b, a)]) {
+      await u.core.setVerified(peer.id, 'manual');
+      expect(u.state.neighbors, isEmpty);
+    }
+    await Future.wait([a.core.mobile.enable(localPolicy), b.core.mobile.enable(localPolicy)]);
+    await waitFor(() => a.core.mobile.available(b.id) &&
+        b.core.mobile.available(a.id), 18000);
+    final reads = left.snapshots + right.snapshots;
+    for (var i = 0; i < 5; i++) {
+      await a.core.mobile.sync();
+      await b.core.mobile.sync();
+    }
+    expect(left.snapshots + right.snapshots, reads);
+    expect(a.core.mobile.pendingInvites, 0);
+    expect(b.core.mobile.pendingInvites, 0);
+  });
+
+  test('203 nearby opt-out prevents automatic discovery and route exchange', () async {
+    final x = Mailbox(), y = Mailbox();
+    x.other = y;
+    y.other = x;
+    final left = _SnapshotMesh();
+    final a = await phone('Ada', x, device: left, legacy: false);
+    final b = await phone('Ana', y, legacy: false);
+    await a.core.addContactFromLink(b.link);
+    await unlock(a, b);
+    await a.core.setVerified(b.id, 'manual');
+    a.state.settings['nearbyOff'] = true;
+    left.neighbors.add(b.mesh.node);
+    final before = left.snapshots;
+    await a.core.mobile.enable(localPolicy);
+    await a.core.mobile.prepareCallRoute(b.id, tapped: true);
+    await a.core.mobile.sync();
+    expect(left.snapshots, before);
+    expect(a.core.mobile.torReady, true);
+    expect(a.core.mobile.contactStatus(b.id), 'rtcInvite');
+    expect(a.core.mobile.available(b.id), false);
+    expect(a.state.neighbors, isEmpty);
+  });
+
+  test('203 ordinary contact invitation recovers two stale routes without duplicating contacts', () async {
+    final x = Mailbox(), y = Mailbox();
+    x.other = y;
+    y.other = x;
+    final a = await phone('Ada', x, legacy: false);
+    final b = await phone('Ana', y, legacy: false);
+    await a.core.addContactFromLink(b.link);
+    await unlock(a, b);
+    for (final (u, other) in [(a, b), (b, a)]) {
+      u.mesh.offline = true;
+      await u.core.setVerified(other.id, 'manual');
+      await u.core.db.put('kv', 'smpFallback/${u.id}/${other.id}', {
+        'conn': 77, 'cursor': 42, 'latest': 0,
+      });
+      await u.core.mobile.enable(localPolicy);
+      await u.core.mobile.sync();
+      expect(u.core.mobile.paired(other.id), false);
+    }
+    final link = await a.core.mobile.contactInvitation();
+    await b.core.addContactFromLink(link);
+    await waitFor(() => a.core.mobile.available(b.id) &&
+        b.core.mobile.available(a.id), 18000);
+    for (final (u, other) in [(a, b), (b, a)]) {
+      expect(u.state.contacts.keys, [other.id]);
+      expect(u.state.contact(other.id)!.identityVerified, true);
+      expect(u.state.msgs(other.id)!.any((m) => m.text == 'hi'), true);
+    }
+    final sent = await a.core.sendText(b.id, 'after migration');
+    await waitFor(() => sent.status == 'delivered', 10000);
+  }, timeout: const Timeout(Duration(seconds: 45)));
+
   for (final asymmetric in [false, true]) {
     test('196 verified peers rebuild missing SMP routes asymmetric=$asymmetric', () async {
       final x = asymmetric ? _PartiallyRestored() : Mailbox();

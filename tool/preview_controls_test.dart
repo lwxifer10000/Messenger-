@@ -69,7 +69,6 @@ void main() {
             smpEnabled: true,
             smpCount: 2,
             onSmpChanged: (_) async {},
-            onRtc: () {},
             rtcEnabled: true,
           ),
         );

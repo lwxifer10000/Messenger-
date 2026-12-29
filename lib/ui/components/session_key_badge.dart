@@ -1,4 +1,3 @@
-import 'rtc_settings.dart';
 import '../../services/private_clipboard.dart';
 import '../ui_request_state.dart' show toast;
 import 'dart:math' as math;

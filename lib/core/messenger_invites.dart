@@ -362,7 +362,11 @@ extension _RemotePairing on MobileFallback {
     final key = _key(id);
     final prior = await _core.db.get('kv', key);
     if (!active() || !_eligible(id, card.ik)) return;
-    final replacing = (row['target'] == id || row['repair'] == true) &&
+    // An ordinary Messenger invitation can also restore a missing route.
+    // The verified card proof above must match the pinned identity on file.
+    final restore = _missingRoute.contains(id) && _verifiedForRepair(id) &&
+        _core.contactOf(id)?.ik == b64(card.ik);
+    final replacing = (row['target'] == id || row['repair'] == true || restore) &&
         _known(id) && !paired(id) && prior is Map &&
         prior['conn'] is int && prior['replyPending'] != true;
     if (!replacing && prior != null && (prior is! Map || prior['conn'] != conn)) {

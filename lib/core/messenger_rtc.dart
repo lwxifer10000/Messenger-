@@ -235,12 +235,7 @@ class SimplexCalls {
     if (_core.state.settings['relayOnly'] == true && options(id) == null) {
       return 'rtcLocked';
     }
-    if (_core.state.settings.maximum && !mobile.torReady) return 'torHint';
-    if (!mobile.paired(id)) {
-      return mobile.canBootstrap(id)
-          ? 'rtcPairing' : 'rtcInvite';
-    }
-    return mobile.available(id) ? 'mobileReady' : 'mobileReconnect';
+    return mobile.contactStatus(id);
   }
 
   void repair(String id) => _core.mobile.repair(id);

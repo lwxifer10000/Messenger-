@@ -8,6 +8,7 @@ import '../../core/app_state.dart';
 import '../../translations.dart';
 import '../qr_code_encoder.dart';
 import '../components/contact_internet.dart';
+import '../components/rtc_settings.dart';
 import '../components/relay_consent.dart';
 import '../components/chat_media_viewer.dart';
 import '../components/chat_video.dart';
@@ -510,6 +511,7 @@ class _ContactViewState extends State<ContactView> {
             ContactInternet(
               key: ValueKey('smp-${c.id}'),
               smpCount: api.core.mobile.routeCount(c.id),
+              status: api.core.mobile.contactStatus(c.id),
               rtcEnabled: api.core.rtc.options(c.id) != null,
               smpEnabled: api.core.mobile.selected(c.id),
               smpPaired: api.core.mobile.paired(c.id),
@@ -520,6 +522,12 @@ class _ContactViewState extends State<ContactView> {
               onReconnect: api.core.mobile.reconnect,
               path: api.core.internet.path,
               radioOnly: api.core.internet.radioOnly,
+            ),
+          if (api.core.rtc.canEnable(c.id))
+            RtcSettings(
+              key: ValueKey('call-consent-${c.id}'),
+              options: null,
+              enable: () => api.core.rtc.enableDirect(c.id),
             ),
         ],
         if (media.isNotEmpty) ...[

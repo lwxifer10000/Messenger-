@@ -244,6 +244,16 @@ class _AddContactSheetState extends State<AddContactSheet>
       } else {
         final request = _seen;
         final local = widget.inviteLink;
+        // A shared online invitation enrolls just this exchange. Keep the
+        // offline QR and verification views independent of relay consent.
+        if (local == null && widget.state == null && !_verify) {
+          final mobile = api.core.mobile;
+          if (mobile.supported && !mobile.enabled && !mobile.offline &&
+              !api.core.internet.radioOnly && !_state.insecureStorage) {
+            await enableSimplexRelay(context, invitation: true);
+            if (!mounted || !identical(request, ui.add) || _verify) return;
+          }
+        }
         final link = local != null
             ? shareInviteLink(local())
             : await api.core.mobile.contactInvitation();

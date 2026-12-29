@@ -1881,6 +1881,8 @@ class MobileFallback {
     _background = background;
     _idleSweeps = 0;
     if (!background) {
+      _nextContactSnapshot = 0;
+      _lastProbeScan = 0;
       _resumeInbox();
       for (final binding in _private.values) {
         binding.link.wakeNostr(recovery: true);
@@ -2001,6 +2003,7 @@ class MobileFallback {
   Completer<void>? _pendingHint;
 
   void _invalidateRoute() {
+    _nextContactSnapshot = 0;
     _epoch++;
     _bootstrap.invalidatePending();
     _cycle.invalidatePending();
@@ -2651,7 +2654,10 @@ class MobileFallback {
           _loaded.add(id);
           if (row is Map && row['conn'] is int) _slots[id] = row['conn'] as int;
         }
-        if (!_slots.containsKey(id)) _probeContact(id);
+        if (!_slots.containsKey(id) || _missingRoute.contains(id)) {
+          _probeContact(id);
+          _recoverNearby(id);
+        }
       }
       if (!current() ||
           !(changed ||
@@ -2684,6 +2690,7 @@ class MobileFallback {
           if (_known(id) && current()) {
             _missingRoute.add(id);
             _probeContact(id);
+            _recoverNearby(id);
           }
           continue;
         }
@@ -3007,10 +3014,20 @@ class MobileFallback {
       !_core.state.settings.maximum && !_core.state.settings.nearbyOff &&
       _core._localLink(id) != null && _core._direct(id);
 
+  // The device proxy and the contact's authenticated queue are different.
+  String contactStatus(String id) {
+    if (!_known(id)) return 'smpGuide';
+    if (offline || _core.internet.radioOnly) return 'rtcOffline';
+    if (failed) return 'net_retry';
+    if (!torReady) return 'net_switching';
+    if (available(id)) return 'mobileReady';
+    if (paired(id) || canBootstrap(id) || _busy.contains(id)) return 'rtcPairing';
+    return 'rtcInvite';
+  }
+
   bool canBootstrap(String id) =>
       _allowed && !offline && _known(id) && (!_tor || torReady) &&
-      (_canSignal(id) || _joining(id) ||
-          (_privateKnown(id) && _configuredPrivate(id)));
+      (_canSignal(id) || _joining(id));
 
   bool _verifiedForRepair(String id) =>
       _core.contactOf(id)?.identityVerified == true && _known(id) &&
@@ -3028,6 +3045,7 @@ class MobileFallback {
   // All wakeups share a per-peer deadline, including explicit call recovery.
   void _probeContact(String id) {
     if (!_allowed || offline || !_known(id) || paired(id) ||
+        _core._suspendTraffic || _core.state.insecureStorage || !torReady ||
         !_loaded.contains(id) || (_slots.containsKey(id) && !_missingRoute.contains(id)) ||
         _joining(id) || _busy.contains(id) || !_canSignal(id)) {
       return;
@@ -3047,6 +3065,67 @@ class MobileFallback {
       !_core.state.settings.maximum && !_core.state.settings.nearbyOff && _verifiedForRepair(id) &&
       _allowed && !offline;
 
+  // One OS snapshot per device, not one scan per contact. A snapshot only
+  // restores discovery events. Identity and route negotiation still use the
+  // authenticated contact protocol, never the address of a discovered node.
+  int _nextContactSnapshot = 0;
+  bool _readingContacts = false;
+
+  bool _needsSnapshot(String id) =>
+      !_background && !_core.state.lockedCall && !_core.state.settings.hidden &&
+      canRefreshNearby(id) && !paired(id) && !_joining(id) &&
+      (!_slots.containsKey(id) || _missingRoute.contains(id)) &&
+      !_canSignal(id) && !_core.state.hidesChat(id);
+
+  void _recoverNearby(String id) {
+    if (_readingContacts || _retryClock.elapsedMilliseconds < _nextContactSnapshot ||
+        !_needsSnapshot(id)) {
+      return;
+    }
+    fire(_refreshContactSnapshot(id));
+  }
+
+  Future<void> _refreshContactSnapshot(String id, {bool immediate = false}) async {
+    final time = _retryClock.elapsedMilliseconds;
+    if (_readingContacts || (!immediate && time < _nextContactSnapshot) ||
+        !_needsSnapshot(id)) {
+      return;
+    }
+    _readingContacts = true;
+    _nextContactSnapshot = time + 30000;
+    final epoch = _epoch;
+    final contact = _core.contactOf(id);
+    final identity = contact?.ik;
+    try {
+      final links = await _core.mesh.getNeighbors().timeout(
+        const Duration(milliseconds: 900),
+      );
+      for (final n in links) {
+        if (epoch != _epoch || !identical(contact, _core.contactOf(id)) ||
+            identity != contact?.ik || !_needsSnapshot(id)) {
+          return;
+        }
+        final node = n['node'];
+        if (node is! String || node.isEmpty || n['up'] == false ||
+            n['medium'] == 'lora' || n['bridge'] == true ||
+            _core.bridges.contains(node) || _core.byed.contains(node)) {
+          continue;
+        }
+        final known = _core.state.neighbors.where((item) => item.node == node).firstOrNull;
+        if (known == null) {
+          _core.onNeighbor({...n, 'up': true});
+        } else if (known['card'] == null && !known.bridge &&
+            known.medium != 'lora' && now() - (_core.askedAt[node] ?? 0) > 5000) {
+          _core.sendHello(node, true);
+        }
+      }
+    } catch (_) {
+      // Local discovery is optional. Do not interrupt the Tor inbox.
+    } finally {
+      _readingContacts = false;
+    }
+  }
+
   Future<void> prepareCallRoute(String id, {bool tapped = false}) async {
     if (!_allowed || !_known(id) || _core._suspendTraffic) return;
     if (available(id)) return;
@@ -3065,33 +3144,7 @@ class MobileFallback {
         !_core._suspendTraffic && identical(contact, _core.contactOf(id)) &&
         identity == contact?.ik && !_core.state.lockedCall;
     if (!valid()) return;
-    if (!paired(id) && canRefreshNearby(id) && !_canSignal(id)) {
-      try {
-        final links = await _core.mesh.getNeighbors().timeout(
-          const Duration(milliseconds: 900),
-        );
-        for (final n in links) {
-          if (!valid() || !canRefreshNearby(id)) return;
-          final node = n['node'];
-          if (node is! String || n['medium'] == 'lora') continue;
-          // A missed hello can leave a live neighbor without its card.
-          // Refresh it on a tap, keeping the normal hello throttle and
-          // never treating an unverified radio hop as the contact.
-          final known = _core.state.neighbors.where((item) => item.node == node).firstOrNull;
-          if (known != null) {
-            if (tapped && known['card'] == null && !known.bridge &&
-                known.medium != 'lora' && !_core.bridges.contains(node) &&
-                now() - (_core.askedAt[node] ?? 0) > 5000) {
-              _core.sendHello(node, true);
-            }
-            continue;
-          }
-          _core.onNeighbor({...n, 'up': true});
-        }
-      } catch (_) {
-        // A missing local snapshot must never disable the online path.
-      }
-    }
+    await _refreshContactSnapshot(id, immediate: tapped);
     if (valid() && !available(id)) repair(id);
   }
 
@@ -3102,10 +3155,6 @@ class MobileFallback {
     _lastSync = _lastProbeScan = 0;
     _core._wakeReads(id);
     _probeContact(id);
-    if (!offline && !paired(id) && !_joining(id) && !_canSignal(id) &&
-        _privateKnown(id) && _configuredPrivate(id)) {
-      fire(_control(id, _routeRequest(id)));
-    }
     if (failed || offline || (_tor && !torReady)) {
       reconnect();
     } else {

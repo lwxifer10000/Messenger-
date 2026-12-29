@@ -1,138 +1,49 @@
-import 'package:flutter/services.dart' show Clipboard;
-import 'package:share_plus/share_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../simplex/rtc.dart';
-import '../../core/messenger_core.dart' show SimplexCalls;
-import '../ui_request_state.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
 
-Future<void> showRtcSettings(
-  BuildContext context,
-  SimplexCalls rtc,
-  String id,
-) async {
-  final hidden = ui.hideTabs;
-  ui.hideTabs = true;
-  try {
-    await showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      barrierColor: const Color(0x00000000),
-      transitionDuration: Duration.zero,
-      pageBuilder: (context, _, _) => ListenableBuilder(
-        listenable: rtc.connectionState,
-        builder: (context, _) => RtcSettings(
-          options: rtc.options(id),
-          rtc: rtc,
-          peer: id,
-        ),
-      ),
-    );
-  } finally {
-    ui.hideTabs = hidden;
-  }
-}
-
+/// Inline consent for contacts that previously opted out of direct calls.
+/// This never creates, replaces or shares a SimpleX invitation.
 class RtcSettings extends StatefulWidget {
-  const RtcSettings({
-    super.key,
-    required this.options,
-    this.rtc,
-    this.peer,
-  });
+  const RtcSettings({super.key, required this.options, this.enable});
   final RtcOptions? options;
-  final SimplexCalls? rtc;
-  final String? peer;
+  final Future<void> Function()? enable;
   @override
   State<RtcSettings> createState() => _RtcSettingsState();
 }
 
 class _RtcSettingsState extends State<RtcSettings> {
   bool busy = false;
-  String? notice;
+  bool failed = false;
 
-  Future<void> run(Future<void> Function() task, String done) async {
+  Future<void> allow() async {
     if (busy) return;
-    setState(() => busy = true);
+    setState(() {
+      busy = true;
+      failed = false;
+    });
     try {
-      await task();
-      notice = done;
+      await widget.enable?.call();
     } catch (_) {
-      notice = 'inviteFailed';
+      if (mounted) setState(() => failed = true);
     } finally {
       if (mounted) setState(() => busy = false);
     }
   }
 
-  List<Widget> recovery(SimplexCalls rtc, String id) {
-    final config = rtc.options(id);
-    return [
-      RSheetText(t(rtc.connectionHint(id))),
-      if (config == null && rtc.canEnable(id)) ...[
-        RSheetText(t('directCallExplain')),
-        RBtn(
-          block: true,
-          text: t('rtcEnableDirect'),
-          onTap: busy ? null : () => run(() => rtc.enableDirect(id), 'directCallShort'),
-        ),
-      ],
-      if (!rtc.available(id))
-        RBtn(
-          block: true,
-          text: t('rtcRepair'),
-          onTap: busy ? null : () {
-            rtc.repair(id);
-            setState(() => notice = rtc.connectionHint(id));
-          },
-        ),
-      if (rtc.needsPairing(id)) ...[
-        RSheetText(t('rtcPrivateHelp')),
-        RBtn(
-          block: true,
-          text: t('rtcShare'),
-          onTap: busy ? null : () => run(() async {
-            final link = await rtc.invitation(id);
-            if (!mounted) return;
-            final result = await SharePlus.instance.share(ShareParams(text: link));
-            if (result.status == ShareResultStatus.unavailable) {
-              throw StateError('share');
-            }
-          }, 'rtcPairing'),
-        ),
-        RBtn(
-          block: true,
-          text: t('rtcPaste'),
-          onTap: busy ? null : () => run(() async {
-            final data = await Clipboard.getData(Clipboard.kTextPlain);
-            if (!mounted) return;
-            await rtc.acceptInvitation(id, data?.text ?? '');
-          }, 'rtcPairing'),
-        ),
-      ],
-      if (notice != null && notice != rtc.connectionHint(id) && !rtc.available(id))
-        RSheetText(t(notice!)),
-    ];
-  }
-
   @override
-  Widget build(BuildContext context) => RSheet(
-    label: t('rtcTitle'),
-    onDismiss: () => Navigator.pop(context),
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      RSheetTitle(t('rtcTitle')),
-      RSheetText(t(widget.options?.direct == true ? 'directCallShort' : 'rtcOff')),
-      if (widget.rtc != null && widget.peer != null)
-        ...recovery(widget.rtc!, widget.peer!),
-      if (widget.options?.direct == true)
-        RSheetText(t('directCallExplain')),
-      RBtn(
-        text: t('close'),
-        block: true,
-        kind: RBtnKind.ghost,
-        onTap: () => Navigator.pop(context),
-      ),
+      RHint(t(widget.options?.direct == true ? 'directCallShort' : 'rtcOff')),
+      if (widget.options?.direct == true || widget.enable != null)
+        RHint(t('directCallExplain')),
+      if (widget.enable != null && widget.options == null)
+        RBtn(block: true, text: t('rtcEnableDirect'), onTap: busy ? null : allow),
+      if (failed) RHint(t('netFailed')),
     ],
   );
 }

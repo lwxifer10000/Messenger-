@@ -1,4 +1,3 @@
-import '../components/rtc_settings.dart';
 import '../components/group_call.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -320,13 +319,8 @@ class _CallsViewState extends State<CallsView> {
                     ? t('rtcOff')
                     : t('rtcEnabled'),
               ),
-            if (!group && core.rtc.supported && core.mobile.paired(id))
-              RBtn(
-                text: t('rtcTitle'),
-                block: true,
-                kind: RBtnKind.ghost,
-                onTap: () => done('rtc'),
-              ),
+            if (!group && core.rtc.supported && !core.mobile.available(id))
+              RHint(t(core.mobile.contactStatus(id))),
             RBtn(text: t('chats'), block: true, onTap: () => done('chat')),
             if (group || core.canCall(widget.state.contact(id))) ...[
               RBtn(
@@ -388,7 +382,6 @@ class _CallsViewState extends State<CallsView> {
         widget.state.hidesChat(id)) {
       return;
     }
-    if (action == 'rtc') return showRtcSettings(context, core.rtc, id);
     if (action == 'chat') widget.openChat(id);
     if (action == 'clips') return recordings(context, core, ids: clips);
     if (action == 'audio' || action == 'video') {

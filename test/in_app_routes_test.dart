@@ -216,7 +216,8 @@ void main() {
       ).first);
       await tester.pump();
       expect(find.text(t('callConnecting')), findsOneWidget);
-      expect(find.text(t('rtcShare')), findsNothing);
+      expect(find.text('Share private invitation'), findsNothing);
+      expect(find.text('Trimite invitația privată'), findsNothing);
       expect(find.text(t('netCalls')), findsNothing);
       expect(core.called, isNull);
       expect(core.videoPeer, isNull);
@@ -245,7 +246,8 @@ void main() {
       core.access = const CallAccess(SimplexCallStatus.ready);
       await tester.pumpAndSettle();
       expect(find.text(t('netCalls')), findsNothing);
-      expect(find.text(t('rtcShare')), findsNothing);
+      expect(find.text('Share private invitation'), findsNothing);
+      expect(find.text('Trimite invitația privată'), findsNothing);
       expect(find.text(t('callConnecting')), findsNothing);
       expect(core.called, isNull);
       expect(calls, isEmpty);

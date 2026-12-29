@@ -1720,7 +1720,7 @@ class _SettingsViewState extends State<SettingsView> {
         if (live)
           REntry(LucideIcons.torLayers, 'Tor · SimpleX · ${t('mobileTerms')}',
             onTap: () => enableSimplexRelay(context, review: api.core.mobile.enabled),
-            subtitle: RHint(t(api.core.mobile.torReady ? 'mobileReady' : 'monitorPaused'))),
+            subtitle: RHint(t(api.core.mobile.torReady ? 'torReady' : 'monitorPaused'))),
         _settingsLink(LucideIcons.pulse, 'diagnose', _diagnostics),
       ]),
       if (live && api.core.rtc.supported) ..._torDiagnostic(s),
