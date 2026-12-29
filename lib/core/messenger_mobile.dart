@@ -62,7 +62,12 @@ class MobileFallback {
     return max(4 * tick, min(16000, 8 * tick));
   }
 
+  bool _lowPower = false;
   int _idleSweeps = 0;
+  // Do not defer an outstanding receipt, active transfer or call.
+  static int quietSweep(int tick, int quiet, {required bool lowPower, required bool busy}) =>
+      idleSweep(tick, lowPower && !busy ? max(quiet, 8) : quiet, busy: busy);
+
   bool get _pendingTraffic =>
       _hasWork || _receipts.isNotEmpty || _interactive;
 
@@ -83,7 +88,8 @@ class MobileFallback {
         _retryReply.isNotEmpty || _busy.isNotEmpty) {
       return tick;
     }
-    var wait = idleSweep(tick, _idleSweeps, busy: _interactive);
+    var wait = quietSweep(tick, _idleSweeps,
+        lowPower: _lowPower && !_pendingTraffic, busy: _interactive);
     // Keep an idle sweep inside the existing proxy freshness window.
     // The timer is relative to the last check, not the last SMP notification.
     if (_tor && _verifiedTorEpoch == _epoch && _nextTorCheck > 0) {
@@ -1249,6 +1255,26 @@ class MobileFallback {
   // peer, host, relay URL, queue identifier, message or exception text.
   String _syncStage = 'idle', _syncError = 'none';
   String _lastSubmit = 'none';
+  // Snapshot of the first unresolved stage. Never send a presence probe
+  // or infer that the recipient is online from a healthy local subscription.
+  String get deliveryStage {
+    if (!enabled) return 'disabled';
+    if (offline) return 'network';
+    if (_tor && !torReady) return 'tor';
+    if (_client?.running != true) return 'engine';
+    if (_pendingInbox.isNotEmpty || _volatileInbox.isNotEmpty) return 'storage';
+    final pending = <String>{
+      for (final m in _core.state.outbox.values)
+        if (_automatic(m)) ...?m.undelivered?.whereType<String>().where(selected),
+    };
+    if (pending.any((id) => !paired(id))) return 'association';
+    if (pending.any(_suspended)) return 'subscription';
+    if (pending.any(contactFailed)) return 'transport';
+    if (pending.isNotEmpty) return 'awaitingReceipt';
+    if (_retryJoin.isNotEmpty || _retryReply.isNotEmpty) return 'handshake';
+    return failed ? 'transport' : 'idle';
+  }
+
   int _lastProof = 0;
   bool get unsupportedBridge =>
       _core.state.settings.torBridges && _core.torGateway is! TorExtensions;
@@ -1260,6 +1286,7 @@ class MobileFallback {
       'simplex=$enabled running=${_client?.running == true} radioOnly=${_core.internet.radioOnly} failed=$failed',
       'syncStage=$_syncStage failure=$_syncError proxyVerified=$privateTorReady unsupportedBridge=$unsupportedBridge',
       'lastSubmit=$_lastSubmit receiptAgeSeconds=${age(_lastProof)} blockedPeers=${_quotaUntil.values.where((t) => t > now()).length}',
+      'path211=$deliveryStage lowPower=$_lowPower suspended=$suspended pendingJoins=${_retryJoin.length} pendingReplay=${_pendingInbox.length}',
       'timerWakes=$_timerWakes nativeWakes=$_nativeWakes intervalMs=$_interval',
       'recentPeerProofs=${_proof209.keys.where(confirmedRecently).length} localRepairs=$_localRepairs209',
       'joining=${_invites.values.where((r) => r['peer'] != null).length} missingRoutes=${_missingRoute.length} pendingReplies=${_retryReply.length}',
@@ -1316,6 +1343,8 @@ class MobileFallback {
     _recentChecks.removeWhere((_, until) => clock >= until);
     final urgent = <String>{
       ..._recentChecks.keys,
+      if (_core.state.call case final call?) call.peer,
+      for (final entry in _receipts.keys) entry.$1,
       for (final m in _core.state.outbox.values)
         if (_automatic(m)) ...?m.undelivered?.whereType<String>(),
       for (final k in _pendingInbox.keys) k.$1,
@@ -1359,7 +1388,7 @@ class MobileFallback {
     }
     // During handover a failed subscription is more urgent than an idle
     // review. Keep the existing global reconnect budget and avoid ping traffic.
-    if (suspended > 0 && (_hasWork || _core.state.call != null)) {
+    if (suspended > 0 && urgent.isNotEmpty) {
       _nextHealth = min(_nextHealth, clock + 3000);
     }
     if (before != (subscribed, suspended)) _core.state.touch();
@@ -2034,6 +2063,7 @@ class MobileFallback {
 
   void _visibility(Map<String, Object?> event) {
     final background = event['background'];
+    if (event['lowPower'] is bool) _lowPower = event['lowPower'] == true;
     if (background is! bool || background == _background || _closed) return;
     _background = background;
     _idleSweeps = 0;
@@ -2521,6 +2551,12 @@ class MobileFallback {
     _syncStage = offline ? 'offline' : 'handover';
     _probeDelay.clear();
     _quietPolls = _extraPages = _idleSweeps = 0;
+    if (!offline) {
+      // Recheck local contact indexes and deferred disk work after a long
+      // outage. Keep the global reconnect and upload budgets intact.
+      _nextContactSnapshot = 0;
+      _resumeInbox();
+    }
     _handoverUntil = offline ? 0 : _retryClock.elapsedMilliseconds + 6000;
     if ((!enabled && !_autoConsent) || _closed) return;
     _onion?.networkChanged();
@@ -2765,6 +2801,7 @@ class MobileFallback {
               _ready.remove(id);
               _lanes.remove(id);
             } else {
+              if (_ready[id] != paths.first) _primaryHosts.remove(id);
               _lanes[id] = paths;
               _ready[id] = paths.first;
             }
@@ -2976,6 +3013,7 @@ class MobileFallback {
         _missingRoute.remove(id);
         _probeDelay.remove(id);
         final previouslyFailed = contactFailed(id);
+        final prior = _lanes[id];
         _liveSlots[id] = {for (final p in open) p.connection};
         final recovered = _spares[id]?[_repairLane];
         if (recovered != null && links.containsKey(recovered)) {
@@ -2984,7 +3022,16 @@ class MobileFallback {
           open.insert(0, lane);
         }
         final fresh =
-            _ready[id] != open.first.id || _lanes[id]?.length != open.length;
+            _ready[id] != open.first.id || prior == null ||
+            prior.length != open.length ||
+            open.asMap().entries.any((e) => prior[e.key] != e.value.id);
+        if (fresh && prior != null) {
+          // A replacement may have the same number of lanes. Cached hosts
+          // and previous health observations refer to the old connection.
+          _primaryHosts.remove(id);
+          _nextHealth = 0;
+          _recentChecks[id] = _retryClock.elapsedMilliseconds + 30000;
+        }
         _lanes[id] = [for (final p in open) p.id];
         _ready[id] = open.first.id;
         if (!current()) return;
@@ -3272,7 +3319,8 @@ class MobileFallback {
         if (!current()) return;
         if (r.fresh || sweep || retry) _core.resendFor(r.id);
       }
-      if (sweep || (suspended > 0 && (_hasWork || _core.state.call != null))) {
+      if (sweep || ((_hasWork || _receipts.isNotEmpty || _core.state.call != null) &&
+          _retryClock.elapsedMilliseconds >= _nextHealth)) {
         await _health(engine, links, current);
       }
       if (!current()) return;

@@ -152,6 +152,28 @@ class _Phone {
 }
 
 void main() {
+  testWidgets('211 blocked alert never rings until presentation is confirmed', (tester) async {
+    final a = _Phone(), b = _Phone();
+    await a.calls.start('b');
+    final offer = a.signals.first;
+    await b.calls.onSignal('a', offer);
+    final receipt = b.signals.single;
+    b.calls.presented('a', offer['id'] as String, blocked: true);
+    final blocked = b.signals.last;
+    await a.calls.onSignal('b', blocked);
+    await a.calls.onSignal('b', receipt);
+    expect(a.state.call?['remoteBlocked'], true);
+    expect(a.state.call?['remotePresented'], false);
+    b.calls.presented('a', offer['id'] as String);
+    await a.calls.onSignal('b', b.signals.last);
+    await a.calls.onSignal('b', blocked);
+    expect(a.state.call?['remotePresented'], true);
+    expect(a.state.call?['remoteBlocked'], false);
+    a.calls.hangup();
+    b.calls.hangup();
+    await tester.pump(const Duration(milliseconds: 150));
+  });
+
   testWidgets('198 progress is bound to the peer and call and never regresses', (tester) async {
     final a = _Phone(), b = _Phone();
     await a.calls.start('b');

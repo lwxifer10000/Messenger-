@@ -65,6 +65,19 @@ void main() {
     },
   );
 
+  test('211 cold start expires only abandoned backup spools', () async {
+    final old = await File('${cache.path}/bk-123.enc').create();
+    final live = await File('${cache.path}/bk-456.enc').create();
+    final keep = await File('${cache.path}/bk-other.enc').create();
+    for (final f in [old, keep]) {
+      await f.setLastModified(DateTime.now().subtract(const Duration(days: 2)));
+    }
+    await wipeMediaCache(coldStart: true);
+    expect(await old.exists(), false);
+    expect(await live.exists(), true);
+    expect(await keep.exists(), true);
+  });
+
   test('cold start cleans only owned camera and photo cache entries', () async {
     Future<File> file(String path) =>
         File('${cache.path}/$path').create(recursive: true);

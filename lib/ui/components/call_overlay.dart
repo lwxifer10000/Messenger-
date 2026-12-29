@@ -355,12 +355,14 @@ class _CallOverlayState extends State<CallOverlay> {
     if (c.dir == 'out' && c['progress198'] == true) {
       if (c.status == 'ringing') {
         if (c['remotePresented'] == true) return t('remoteRinging198');
+        if (c['remoteBlocked'] == true) return t('blockedAlert211');
         if (c['remoteReceived'] == true) return t('remoteReceived198');
         return t('dialing198');
       }
       if (c.status == 'ended' && c.reason == 'unreachable' &&
           c['remotePresented'] != true && c['rtcFailure'] == null &&
           c.startedAt == 0) {
+        if (c['remoteBlocked'] == true) return t('blockedAlert211');
         return t(c['remoteReceived'] == true ? 'noAlert198' : 'noReceipt198');
       }
     }

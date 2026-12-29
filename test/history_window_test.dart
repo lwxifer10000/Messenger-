@@ -30,6 +30,30 @@ Map<String, Object?> row(int i, {String chat = 'c'}) => {
 };
 
 void main() {
+  test('211 history indexes follow reaction edits, transfers and deletion', () async {
+    final db = Db(MemoryRawStore(), Vault(Uint8List(32)));
+    addTearDown(db.close);
+    for (var i = 0; i < 110; i++) {
+      await db.putMsg(row(i));
+    }
+    await db.putMsg({...row(112), 'reaction': 1, 're': {'mid': 'm1'}});
+    final cursor = await db.history('c');
+    addTearDown(cursor.close);
+    Future<Set<String>> window([String? anchor]) async =>
+        (await cursor.read(around: anchor)).rows.map((r) => r['id'] as String).toSet();
+    expect(await window(), isNot(contains('m112')));
+    expect(await window('m1'), contains('m112'));
+    await db.putMsg({...row(112), 'reaction': 2, 're': {'mid': 'm108'}});
+    expect(await window(), contains('m112'));
+    expect(await window('m1'), isNot(contains('m112')));
+    await db.putMsg({...row(1), 'xfDownloading': true});
+    expect(await window(), contains('m1'));
+    await db.putMsg(row(1));
+    await db.delMsg('m112');
+    expect(await window(), isNot(contains('m1')));
+    expect(await window(), isNot(contains('m112')));
+  });
+
   setUp(nodes.clear);
   for (final full in [false, true]) {
     test(

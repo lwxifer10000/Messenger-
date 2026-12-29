@@ -68,12 +68,12 @@ jobs:
       - name: Static analysis
         if: matrix.suite == 'stress'
         run: flutter analyze --no-pub
-      - name: Verify 210 performance, 209 diagnostics, 208 pairing, RTC migration, failed signaling and dial deadline
+      - name: Verify 211 recovery, 210 performance, 209 diagnostics, 208 pairing, RTC migration, failed signaling and dial deadline
         if: matrix.suite == 'stress'
         run: |
           flutter test --no-pub -j 1 --reporter expanded \
-            test/simplex_test.dart test/internet_calls_test.dart test/in_app_routes_test.dart test/call_feedback_test.dart \
-            --name '210 |209 |208 |never opens setup or dials after timeout'
+            test/simplex_test.dart test/internet_calls_test.dart test/in_app_routes_test.dart test/call_feedback_test.dart test/call_recovery_test.dart \
+            --name '211 |210 |209 |208 |never opens setup or dials after timeout'
       - name: Direct RTC selection with simulated paired phones
         if: matrix.suite == 'stress'
         run: |

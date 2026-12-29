@@ -13,6 +13,7 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'blockedAlert211',
       'loss210',
       'directCallShort',
       'directCallTitle',

@@ -52,6 +52,8 @@ class _Call {
   bool heard = false;
   bool progress = false, presented = false, reported = false;
   Timer? retryOffer;
+  Timer? progressRetry;
+  bool alertBlocked = false;
   int lastSeq = -1;
   int reordered = 0;
   int missed = 0;
@@ -320,6 +322,7 @@ class Calls {
     if (c.done) return;
     c.done = true;
     c.retryOffer?.cancel();
+    c.progressRetry?.cancel();
     if (reason == 'mic') lastStage = 'microphone';
     if (reason == 'lost') lastStage = 'lost';
     if (reason == 'declined' || reason == 'busy') lastStage = reason;
@@ -360,6 +363,7 @@ class Calls {
 
   Future<void> _begin(_Call c) async {
     c.retryOffer?.cancel();
+    c.progressRetry?.cancel();
     lastStage = 'negotiating';
     _stopAlert(c, 'answered');
     c.ringTimer?.cancel();
@@ -694,7 +698,7 @@ class Calls {
       final weak = c.reconnecting || c.slowTicks > 0;
       final height = reserveHeight?.call() ?? 240;
       return (bitrate: weak ? 12000 : 16000,
-          level: weak || height <= 240 ? 1 : height <= 480 ? 2 : 3);
+          level: c.severeLoss >= 2 ? 0 : weak || height <= 240 ? 1 : height <= 480 ? 2 : 3);
     }
     if (state.call?['reserveRoute'] == 'Tor · Onion Audio') {
       return (bitrate: c.slowTicks > 0 ? 12000 : 16000, level: 0);
@@ -702,7 +706,7 @@ class Calls {
     final route = path?.call(c.peer, c.node);
     final interrupted = c.reconnecting || !hasNeighbor(c.peer, c.node);
     if (!interrupted && c.slowTicks > 0 && isInternetCall(route)) {
-      return (bitrate: c.severeLoss >= 2 ? 12000 : 16000, level: 1);
+      return c.severeLoss >= 2 ? (bitrate: 12000, level: 0) : (bitrate: 16000, level: 1);
     }
     final q = callQuality(route, interrupted || c.slowTicks > 0);
     // A small Wi-Fi probe includes the whole RTT. Use recent authenticated
@@ -1033,10 +1037,14 @@ class Calls {
       return;
     }
     if (blocked) {
+      if (c.alertBlocked) return;
+      c.alertBlocked = true;
       lastStage = 'alertBlocked';
+      _report(c);
       return;
     }
     c.presented = true;
+    c.alertBlocked = false;
     lastStage = 'presented';
     _report(c);
   }
@@ -1046,10 +1054,29 @@ class Calls {
         !identical(c, _cur) || ringRemaining == 0) {
       return;
     }
-    js.fire(signal(c.peer, {
-      't': 'call', 'id': c.idB64,
-      'k': c.presented ? 'presented198' : 'received198',
-    }));
+    // Retain the wire type understood by older clients. A failed
+    // presentation update gets one bounded retry, never a new call.
+    final presented = c.presented;
+    Future<void> send({bool retry = false}) async {
+      if (!identical(c, _cur) || c.done || !_ringing ||
+          c.presented != presented || ringRemaining == 0) return;
+      var ok = false;
+      try {
+        ok = await signal(c.peer, {
+          't': 'call', 'id': c.idB64,
+          'k': presented ? 'presented198' : 'received198',
+          if (c.alertBlocked) 'blocked211': true,
+        });
+      } catch (_) {
+        // A route can change while submitting the acknowledgement.
+      }
+      if (!ok && presented && !retry && identical(c, _cur) && !c.done &&
+          _ringing && ringRemaining > 1800) {
+        c.progressRetry ??= Timer(const Duration(milliseconds: 1250),
+            () => js.fire(send(retry: true)));
+      }
+    }
+    js.fire(send());
   }
 
   void repeatProgress(String peer, String id) {
@@ -1149,8 +1176,10 @@ class Calls {
       c.reported = true;
       c.presented = k == 'presented198';
       c.retryOffer?.cancel();
-      lastStage = c.presented ? 'presented' : 'received';
-      _set({'remoteReceived': true, 'remotePresented': c.presented, 'rtcFailure': null});
+      c.alertBlocked = !c.presented && (c.alertBlocked || msg['blocked211'] == true);
+      lastStage = c.presented ? 'presented' : c.alertBlocked ? 'alertBlocked' : 'received';
+      _set({'remoteReceived': true, 'remotePresented': c.presented,
+        'remoteBlocked': c.alertBlocked, 'rtcFailure': null});
       return;
     }
     if (k == 'accept' && c.role == 0 && _ringing) {

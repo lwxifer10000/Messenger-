@@ -194,7 +194,11 @@ internal class CallAudio(
         routed = true
         runCatching {
             val device = am.communicationDevice
-            if (device == null || device.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) speaker(am, true)
+            if (device == null || device.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) {
+                // A headset may appear before Android updates communicationDevice.
+                if (headset(am.availableCommunicationDevices) != null) speaker(am, false)
+                else speaker(am, true)
+            }
         }
         restartedOutput = false
         startTrack()
@@ -208,19 +212,26 @@ internal class CallAudio(
     }
 
     @Suppress("DEPRECATION")
+    private fun headset(devices: List<AudioDeviceInfo>) = devices.firstOrNull {
+        when (it.type) {
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_HEARING_AID -> true
+            else -> false
+        }
+    }
+
     private fun speaker(am: AudioManager, on: Boolean?): Boolean {
         if (on != null) {
             val available = am.availableCommunicationDevices
             val wanted = if (on) {
                 available.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
             } else {
-                available.firstOrNull { it.type in setOf(
-                    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-                    AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-                    AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_HEARING_AID
-                ) } ?: available.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+                headset(available) ?: available.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
             }
-            check(wanted != null && am.setCommunicationDevice(wanted))
+            check(wanted != null)
+            if (am.communicationDevice?.id == wanted.id) return on
+            check(am.setCommunicationDevice(wanted))
             selectedSpeaker = true
         }
         return am.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER

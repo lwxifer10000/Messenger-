@@ -544,6 +544,9 @@ class SimplexCalls {
     if (s.peer != peer || s.id != id || !_canResume(s)) return false;
     if (s.reserve && !s.connected) return true;
     if (s.reserve && s.connected && s.enhanced && silenceMs < 6000) {
+      if (s.trialGeneration != _core.internet.generation && s.trial != null) {
+        _discardTrial(s);
+      }
       if (!s.caller && s.trialGeneration != _core.internet.generation) {
         _tryDirect(s);
       }
@@ -929,7 +932,8 @@ class SimplexCalls {
         }
         s.deadline?.cancel();
         s.deadline = Timer(
-          Duration(seconds: _core.internet.path == InternetPath.mobile ? 4 : 7),
+          Duration(seconds: _core.internet.path == InternetPath.mobile
+              ? (s.hot ? 3 : 4) : (s.hot ? 5 : 7)),
           () => _propose(s),
         );
       }

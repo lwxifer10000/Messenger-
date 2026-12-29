@@ -43,6 +43,43 @@ class HistoryCursor {
   int _seq = 0;
   bool _scanning = true, _closed = false;
   List<_Ref>? _sorted;
+  // Sparse indexes hold only IDs already in the encrypted history cursor.
+  // Paging no longer walks unrelated messages for each 80-row window.
+  final _transfers = <String>{};
+  final _byTarget = <String, Set<String>>{};
+
+  void _replace(String id, _Ref? next) {
+    final old = _refs.remove(id);
+    if (old == null && next == null) return;
+    _sorted = null;
+    if (old?.transfer == true) _transfers.remove(id);
+    if (old != null && old.reaction != null && old.target != null) {
+      final set = _byTarget[old.target];
+      set?.remove(id);
+      if (set?.isEmpty == true) _byTarget.remove(old.target);
+    }
+    if (next == null) return;
+    _refs[id] = next;
+    if (next.transfer) _transfers.add(id);
+    if (next.reaction != null && next.target != null) {
+      (_byTarget[next.target!] ??= <String>{}).add(id);
+    }
+  }
+
+  int _position(List<_Ref> sorted, String? anchor) {
+    final ref = _refs[anchor];
+    if (ref == null) return -1;
+    var lo = 0, hi = sorted.length;
+    while (lo < hi) {
+      final mid = (lo + hi) ~/ 2;
+      if (_compare(sorted[mid], ref) < 0) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo < sorted.length && sorted[lo].id == anchor ? lo : -1;
+  }
   bool contains(String id) => _refs.containsKey(id);
   // A bulk read may populate the live list with old messages. Count only
   // inserts since the snapshot, including those still awaiting persistence.
@@ -58,10 +95,9 @@ class HistoryCursor {
       return;
     }
     if (row == null || _db.deleting.contains(id) || row['chatId'] != chatId) {
-      if (_refs.remove(id) != null) _sorted = null;
+      _replace(id, null);
     } else {
-      _refs[id] = _Ref(row, _refs[id]?.sequence ?? _seq++);
-      _sorted = null;
+      _replace(id, _Ref(row, _refs[id]?.sequence ?? _seq++));
     }
   }
 
@@ -75,7 +111,7 @@ class HistoryCursor {
         }
         for (final row in page) {
           final id = row['id'] as String;
-          if (!_db.deleting.contains(id)) _refs[id] = _Ref(row, _seq++);
+          if (!_db.deleting.contains(id)) _replace(id, _Ref(row, _seq++));
         }
       }
     } catch (_) {
@@ -94,6 +130,8 @@ class HistoryCursor {
     _closed = true;
     _db._readers.remove(_update);
     _refs.clear();
+    _byTarget.clear();
+    _transfers.clear();
     _sorted = null;
   }
 
@@ -119,7 +157,7 @@ class HistoryCursor {
             .toList()
           ..sort(_compare));
     final anchor = before ?? after ?? around;
-    final pos = anchor == null ? -1 : sorted.indexWhere((r) => r.id == anchor);
+    final pos = _position(sorted, anchor);
     final start =
         (pos < 0
                 ? sorted.length - size
@@ -138,7 +176,11 @@ class HistoryCursor {
     final related = <String>{for (final id in selected) ?_refs[id]?.target};
     final reactions = <(String?, String?), _Ref>{};
     final refs = <_Ref>[];
-    for (final r in _refs.values) {
+    final candidates = {...selected, ...related, ..._transfers,
+      for (final id in selected) ...?_byTarget[id]};
+    for (final id in candidates) {
+      final r = _refs[id];
+      if (r == null) continue;
       if (r.transfer || selected.contains(r.id) || related.contains(r.id)) {
         refs.add(r);
       } else if (r.reaction != null && selected.contains(r.target)) {

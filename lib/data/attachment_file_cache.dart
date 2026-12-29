@@ -31,25 +31,36 @@ Future<void> wipeMediaCache({bool coldStart = false}) async {
   await revokePlayback();
   try {
     final d = await _root();
-    if (d.existsSync()) await d.delete(recursive: true);
-    if (!coldStart) return;
-    // Leftovers from a killed decoder or camera activity. These folders
-    // are owned by Messenger. Never follow links or touch public files.
-    for (final (name, pattern) in [
-      ('chat-camera', RegExp(r'^Messenger-[0-9]+\.(jpg|mp4)$')),
-      ('chat-photos', RegExp(r'^(in|view)-[0-9]+\.img$')),
-    ]) {
-      final dir = Directory('${d.parent.path}/$name');
-      if (await FileSystemEntity.type(dir.path, followLinks: false) !=
-          FileSystemEntityType.directory) {
-        continue;
-      }
-      await for (final entry in dir.list(followLinks: false)) {
-        if (entry is File && pattern.hasMatch(entry.uri.pathSegments.last)) {
+    Future<void> clean(Directory dir, RegExp? owned) async {
+      try {
+        if (await FileSystemEntity.type(dir.path, followLinks: false) !=
+            FileSystemEntityType.directory) {
+          return;
+        }
+        if (owned == null) {
+          await dir.delete(recursive: true);
+          return;
+        }
+        await for (final entry in dir.list(followLinks: false)) {
+          if (entry is! File || !owned.hasMatch(entry.uri.pathSegments.last)) continue;
+          if (dir.path == d.parent.path &&
+              DateTime.now().difference(await entry.lastModified()).inDays < 1) {
+            continue;
+          }
           await deleteMedia(entry.path);
         }
+      } on FileSystemException {
+        // A missing file in one cache must not skip the other directories.
       }
     }
+    await Future.wait([
+      clean(d, null),
+      if (coldStart) ...[
+        clean(Directory('${d.parent.path}/chat-camera'), RegExp(r'^Messenger-[0-9]+\.(jpg|mp4)$')),
+        clean(Directory('${d.parent.path}/chat-photos'), RegExp(r'^(in|view)-[0-9]+\.img$')),
+        clean(d.parent, RegExp(r'^bk-[0-9]+\.enc$')),
+      ],
+    ]);
   } catch (_) {}
 }
 

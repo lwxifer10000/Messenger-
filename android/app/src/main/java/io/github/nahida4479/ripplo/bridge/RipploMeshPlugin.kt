@@ -657,6 +657,17 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         directHost?.pauseCamera()
     }
 
+    // Sample only on lifecycle transitions, no extra polling or receiver.
+    private fun visibilityState(background: Boolean): JSONObject {
+        val state = JSONObject().put("background", background)
+        return runCatching {
+            val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+            val battery = context.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
+            val level = battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            state.put("lowPower", power.isPowerSaveMode || (level in 0..20 && !battery.isCharging))
+        }.getOrDefault(state)
+    }
+
     fun onHostPause(inPip: Boolean) {
         if (!inPip) videoCamera?.pauseGroup()
         proximity?.stop()
@@ -666,7 +677,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         releaseIdleRelay()
         if (live === this) {
             pausedAt = SystemClock.elapsedRealtime()
-            emit("relayVisibility", JSONObject().put("background", true))
+            emit("relayVisibility", visibilityState(true))
         }
         if (!visiblePip) {
             directHost?.pauseCamera()
@@ -689,7 +700,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             // Recover a default-route callback missed in Doze before probing TLS.
             routeWatch.start()
             val now = SystemClock.elapsedRealtime()
-            emit("relayVisibility", JSONObject().put("background", false)
+            emit("relayVisibility", visibilityState(false)
                 .put("awayMs", pausedAt?.let { now - it } ?: 0L))
         }
         pausedAt = null
@@ -1119,7 +1130,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
                 pause = call.getBoolean("nearbyOff", false),
                 direct = call.getBoolean("directMesh", false))
             routeWatch.start()
-            if (!foreground) emit("relayVisibility", JSONObject().put("background", true))
+            if (!foreground) emit("relayVisibility", visibilityState(true))
             emit("radioOnly", JSONObject().put("enabled", engine.loraOnly()))
             val r = JSONObject()
             r.put("nodeTag", engine.nodeTag())

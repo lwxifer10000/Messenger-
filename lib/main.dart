@@ -34,6 +34,11 @@ Future<void> inboxMain() => _launch(service: true);
 
 Future<void> _launch({required bool service}) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Bound decoded image retention in the headless inbox isolate.
+  // Restore normal cache limits when the Android host attaches a view.
+  final images = PaintingBinding.instance.imageCache;
+  final normalBytes = images.maximumSizeBytes;
+  if (service) images.maximumSizeBytes = 16 * 1024 * 1024;
   // Render the permission gate without serializing disk cleanup and the
   // audio library load. Wait for both before allowing any new media writes.
   final warmup = Future.wait<Object?>([
@@ -127,6 +132,7 @@ Future<void> _launch({required bool service}) async {
     }
     js.fire(updater.start());
     scheduler.start();
+    if (service) images.maximumSizeBytes = normalBytes;
     startBackup(mesh, state, await updater.version());
     startShare(mesh, ui);
     openIntent.start();

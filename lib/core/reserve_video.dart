@@ -11,6 +11,7 @@ extension _ReserveVideo on SimplexCalls {
     s.trialGeneration = s.generation;
     s.trialClock.start();
     if (!s.torTest && !s.caller) {
+      s.retryDirect?.cancel();
       s.retryDirect = Timer.periodic(const Duration(seconds: 45), (_) => _tryDirect(s));
     }
     if (s.onion == null) return;
@@ -147,7 +148,8 @@ extension _ReserveVideo on SimplexCalls {
   void _tryDirect(_RtcSession s, {String? id, String? offer}) {
     if (s.torTest || !_usingReserve(s) || !available(s.peer) || s.trial != null ||
         _core.state.call?.status != 'active' || s.caller != (offer != null) ||
-        s.trialClock.elapsedMilliseconds - s.lastTrial < 15000) {
+        s.trialClock.elapsedMilliseconds - s.lastTrial <
+            (s.trialGeneration == _core.internet.generation ? 15000 : 4000)) {
       return;
     }
     s.lastTrial = s.trialClock.elapsedMilliseconds;
