@@ -24,18 +24,24 @@ void main() {
     for (var i = 0; i < 80; i++) {
       await db.putMsg({...document(i), 'ts': i ~/ 2, 'status': i.isEven ? 'delivered' : 'failed'});
     }
-    final ids = <String>{};
-    (int, String)? cursor;
-    for (var i = 0; i < 4; i++) {
-      final result = (await db.fileSummary('peer', current: () => true,
-          hidden: (_) => false, after: cursor, limit: 24))!;
-      for (final f in result.recent) {
-        expect(ids.add(f.id), isTrue);
+    for (final oldest in [false, true]) {
+      for (final limit in [24, 23]) {
+        final ids = <String>{};
+        (int, String)? cursor;
+        for (var i = 0; i < 4; i++) {
+          final result = (await db.fileSummary('peer', current: () => true,
+              hidden: (_) => false, after: cursor, limit: limit, oldestFirst: oldest))!;
+          expect(result.matches, 80 - i * limit);
+          for (final f in result.recent) {
+            expect(ids.add(f.id), isTrue);
+          }
+          final last = result.recent.last;
+          cursor = (last.ts, last.id);
+        }
+        expect(ids, {for (var i = 0; i < 80; i++) 'doc$i'});
+        expect(ids.first, oldest ? 'doc0' : 'doc78');
       }
-      final last = result.recent.last;
-      cursor = (last.ts, last.id);
     }
-    expect(ids.length, 80);
     expect(await db.get('kv', 'fileRefs220/peer'), hasLength(80));
     await db.delMsg('doc78');
     await db.putMsg({...document(81), 'status': 'delivered'});

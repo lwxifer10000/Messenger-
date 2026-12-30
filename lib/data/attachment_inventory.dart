@@ -6,6 +6,14 @@ typedef AttachmentInfo = ({
   bool incoming, bool repeated, String? blob, String transfer,
 });
 
+// Use one total order for local trimming, merged results and page cursors.
+// Message IDs are unique across the store, including equal timestamps.
+int compareFilePosition(int ts, String id, int otherTs, String otherId,
+    {required bool oldestFirst}) {
+  final time = oldestFirst ? ts.compareTo(otherTs) : otherTs.compareTo(ts);
+  return time == 0 ? id.compareTo(otherId) : time;
+}
+
 class FileSummary {
   int count = 0, bytes = 0, sent = 0, received = 0, repeated = 0;
   int matches = 0;
@@ -32,10 +40,8 @@ extension AttachmentInventory on Db {
     final blobs = <String>{};
     final terms = query.toLowerCase().split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
     void trim() {
-      result.recent.sort((a, b) {
-        final order = oldestFirst ? a.ts.compareTo(b.ts) : b.ts.compareTo(a.ts);
-        return order == 0 ? b.id.compareTo(a.id) : order;
-      });
+      result.recent.sort((a, b) => compareFilePosition(
+          a.ts, a.id, b.ts, b.id, oldestFirst: oldestFirst));
       if (result.recent.length > limit) result.recent.length = limit;
     }
     if (!current()) return null;
@@ -89,12 +95,9 @@ extension AttachmentInventory on Db {
         }
         final label = name.toLowerCase();
         if (!terms.every(label.contains)) continue;
-        if (after != null) {
-          final cmp = timestamp.compareTo(after.$1);
-          if ((oldestFirst ? cmp : -cmp) < 0 ||
-              (cmp == 0 && id.compareTo(after.$2) <= 0)) {
-            continue;
-          }
+        if (after != null && compareFilePosition(timestamp, id,
+            after.$1, after.$2, oldestFirst: oldestFirst) <= 0) {
+          continue;
         }
         result.matches++;
         result.recent.add((peer: peer, id: id, kind: type, name: name,

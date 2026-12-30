@@ -91,10 +91,8 @@ class _TransferCenterState extends State<TransferCenter> {
   final hashes = <String, String>{};
   final pages = <(int, String)>[];
   static const pageSize = 24;
-  int order(AttachmentInfo a, AttachmentInfo b) {
-    final c = oldest ? a.ts.compareTo(b.ts) : b.ts.compareTo(a.ts);
-    return c == 0 ? a.id.compareTo(b.id) : c;
-  }
+  int order(AttachmentInfo a, AttachmentInfo b) =>
+      compareFilePosition(a.ts, a.id, b.ts, b.id, oldestFirst: oldest);
 
   void selectOrOpen(AttachmentInfo item) {
     final chat = core.chatOf(item.peer);
