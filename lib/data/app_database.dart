@@ -9,6 +9,7 @@ import '../util/byte_encoding.dart';
 import '../crypto/database_vault.dart';
 
 part 'history_cursor.dart';
+part 'attachment_inventory.dart';
 
 abstract interface class RawStore {
   Future<void> put(String store, String key, Uint8List value, {String? idx});
@@ -255,6 +256,29 @@ class Db {
       (const {'sms', 'mms'}.contains(m['deliveryRoute']) ||
           const {'smsSubmitted', 'smsUnknown'}.contains(m['status']));
 
+  static bool tracksFile(Map m) =>
+      !retiredCopy(m) && m['unsent'] != true &&
+      m['deliveryRoute'] == 'xftp' &&
+      (m['status'] == 'xftpSending' || m['status'] == 'xftpUnknown' ||
+          m['xfDownloading'] == true || m['xfReceiptPending'] == true);
+
+  // Only resume status checks for this installation. A restored native
+  // item or lane number belongs to another device.
+  Future<List<HistoryRow>> fileChecks({required bool reset}) async {
+    await Future.wait(_writes.values.toList());
+    final rows = <HistoryRow>[];
+    for (final key in await keysByPrefix('transfers', 'xf219')) {
+      final id = key.substring('xf219/'.length);
+      final row = reset ? null : await get('messages', id);
+      if (row is HistoryRow && row['id'] == id && tracksFile(row)) {
+        rows.add(row);
+      } else {
+        await del('transfers', key);
+      }
+    }
+    return rows;
+  }
+
   static bool isPendingMessage(Map m) =>
       m['from'] == 'me' &&
       m['unsent'] != true &&
@@ -366,8 +390,11 @@ class Db {
     final id = m['id'] as String;
     final bytes = utf8(jsonEncode(m));
     final pending = isPendingMessage(m);
+    final file = m['deliveryRoute'] == 'xftp';
+    final tracking = file && tracksFile(m);
     return _ordered(id, () async {
       if (pending) await put('kv', '$_prefix/$id', true);
+      if (tracking) await put('transfers', 'xf219/$id', true);
       await putBin('messages', id, bytes, idx: m['chatId'] as String?);
       if (m['from'] == 'system' && m['callRecord'] is Map) {
         await _indexCall(id);
@@ -378,6 +405,7 @@ class Db {
           notify(id, saved);
         }
       }
+      if (file && !tracking) await del('transfers', 'xf219/$id');
       if (!pending && m['from'] == 'me') await del('kv', '$_prefix/$id');
     });
   }
@@ -535,6 +563,7 @@ class Db {
       notify(id, null);
     }
     await del('transfers', 'send/$id');
+    await del('transfers', 'xf219/$id');
     await del('kv', '$_prefix/$id');
   });
 

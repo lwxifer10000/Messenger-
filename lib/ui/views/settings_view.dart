@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../components/backup_card.dart';
 import '../components/privacy_prompt.dart';
 import '../components/connection_diagnostics.dart';
+import '../components/transfer_center.dart';
 import '../components/device_check.dart';
 import '../components/portraits.dart';
 import '../components/radio_survey.dart';
@@ -2267,7 +2268,36 @@ class _SettingsViewState extends State<SettingsView> {
     );
   }
 
+  Future<void> _transferCenter() async {
+    final s = _state;
+    if (!mounted || !s.ready || s.lockedCall || !identical(s, api.state)) return;
+    ui.hideTabs = true;
+    String? peer;
+    try {
+      peer = await showGeneralDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        pageBuilder: (_, _, _) => TransferCenter(api.core),
+      );
+    } finally {
+      ui.hideTabs = false;
+    }
+    if (!mounted || peer == null || !s.ready || s.lockedCall ||
+        s.hidesChat(peer) || api.core.chatOf(peer) == null) {
+      return;
+    }
+    widget.onOpenChat?.call(peer);
+  }
+
   List<Widget> _files(RipploState s) => [
+    if (s.ready && identical(s, api.state) && !s.lockedCall &&
+        !s.devCrypto && !s.insecureStorage && api.core.dbOrNull != null)
+      RCard(children: [
+        REntry(LucideIcons.folder, _tr('Transferuri și fișiere', 'Transfers and files'),
+          subtitle: RHint(_tr('Coadă, galerie și spațiu pe conversație',
+              'Queue, gallery and sizes by chat')),
+          onTap: _transferCenter, opens: true),
+      ]),
     RCard(
       children: [
         REntry(LucideIcons.lock, t('privatePhotos'), subtitle: RHint(t('privatePhotosHint'))),

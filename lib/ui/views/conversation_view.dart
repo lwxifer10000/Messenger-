@@ -392,6 +392,12 @@ class ChatViewState extends State<ChatView> {
     return byId.values.toList()..sort((a, b) => a.ts.compareTo(b.ts));
   }
 
+  String _searchLabel(String? text, Object? attachment) {
+    final name = attachment is Map ? attachment['name'] : null;
+    final body = text != null && meshPixels(text) == null ? text : '';
+    return [if (body.isNotEmpty) body, if (name is String && name != body) name].join(' · ');
+  }
+
   void _scanTool() {
     _searchTimer?.cancel();
     _results = const [];
@@ -414,9 +420,7 @@ class ChatViewState extends State<ChatView> {
               return r['from'] != 'system' &&
                   (r['att'] != null || ChatLink.scan(text ?? '').isNotEmpty);
             }
-            return text != null &&
-                meshPixels(text) == null &&
-                text.toLowerCase().contains(query);
+            return _searchLabel(text, r['att']).toLowerCase().contains(query);
           },
           shared ? sharedLimit + 1 : 40,
           current: current,
@@ -494,9 +498,7 @@ class ChatViewState extends State<ChatView> {
                 (m) =>
                     !m.unsent &&
                     !_isReaction(m) &&
-                    m.text != null &&
-                    meshPixels(m.text) == null &&
-                    m.text!.toLowerCase().contains(query),
+                    _searchLabel(m.text, m.att).toLowerCase().contains(query),
               )
               .take(40)
               .toList();
@@ -541,8 +543,8 @@ class ChatViewState extends State<ChatView> {
                 Expanded(
                   child: Text(
                     isGroup && m.from != 'system'
-                        ? '${authorOf(m)} · ${m.text!}'
-                        : m.text!,
+                        ? '${authorOf(m)} · ${_searchLabel(m.text, m.att)}'
+                        : _searchLabel(m.text, m.att),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: rs(context, RipploText.body),

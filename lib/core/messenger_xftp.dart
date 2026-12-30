@@ -30,12 +30,25 @@ class XftpTransfers {
     }
     final now = _clock.elapsedMilliseconds;
     final dt = old == null ? 0 : now - old.$3;
-    final speed = old != null && bytes > old.$1 && dt >= 500 && dt <= 10000
+    final measured = old != null && bytes > old.$1 && dt >= 500 && dt <= 10000
         ? (bytes - old.$1) * 1000 ~/ dt : 0;
+    final speed = old != null && old.$4 > 0 && measured > 0
+        ? (old.$4 * 2 + measured) ~/ 3 : measured;
     _rates[m.id] = (bytes, f.size, now, speed);
     if (old == null || bytes != old.$1 || speed != old.$4) _core.state.touch();
   }
 
+  Iterable<Msg> get pending sync* {
+    for (final entry in _timers.values) {
+      final m = entry.$2;
+      if (!m.unsent && Db.tracksFile(m)) yield m;
+    }
+    for (final m in _inFlight.values) {
+      if (!_timers.containsKey(m.id) && !m.unsent && Db.tracksFile(m)) yield m;
+    }
+  }
+
+  final _inFlight = <String, Msg>{};
   final _active = <String>{};
   final _timers = <String, (Timer, Msg)>{};
   final _failures = <String, int>{};
@@ -260,8 +273,29 @@ class XftpTransfers {
     }
   }
 
+  Future<void> _restoreChecks(bool restored) async {
+    final session = _core._delivery;
+    for (final row in await _core.db.fileChecks(reset: restored)) {
+      if (session.closed) return;
+      final peer = row['chatId'];
+      if (peer is! String || _core.chatOf(peer)?.type != 'direct' ||
+          _core.contactOf(peer) == null || row['xfFile'] is! int ||
+          row['xfLane'] is! int || row['xfItem'] is! int) {
+        continue;
+      }
+      final state = _core.state;
+      state.messages[peer] ??= state.list<Msg>();
+      final messages = state.msgs(peer)!;
+      final existing = messages.where((m) => m.id == row['id']).firstOrNull;
+      final m = existing ?? Msg(state.map(row));
+      if (existing == null) messages.add(m);
+      _resume([m]);
+    }
+  }
+
   void _resume(Iterable<Msg> messages) {
     for (final m in messages) {
+      if (m.unsent || _active.contains(m.id) || m.externalCopy) continue;
       if (m.status == 'xftpUnknown') {
         _failures.remove(m.id);
         m.status = 'xftpSending';
@@ -327,6 +361,7 @@ class XftpTransfers {
         !m.unsent &&
         _core.chatOf(m.chatId)?.type == 'direct' &&
         _core.state.msgs(m.chatId)?.contains(m) == true;
+    _inFlight[m.id] = m;
     var committing = false;
     var readingStatus = false;
     try {
@@ -435,6 +470,7 @@ class XftpTransfers {
       }
       if (accept) rethrow;
     } finally {
+      _inFlight.remove(m.id);
       _active.remove(m.id);
     }
   }
@@ -531,6 +567,7 @@ class XftpTransfers {
     for (final timer in _timers.values) {
       timer.$1.cancel();
     }
+    _inFlight.clear();
     _rates.clear();
     _timers.clear();
     _failures.clear();
