@@ -1,17 +1,6 @@
 package io.github.nahida4479.ripplo.calls
 
-import android.content.Context
-import android.net.ConnectivityManager
-import android.net.DnsResolver
-import android.net.Network
-import android.os.CancellationSignal
-import android.os.SystemClock
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executor
-import java.util.concurrent.TimeUnit
-
-/** Access-network DNS SRV discovery for approved Internet calls only.
- * Never use a peer-supplied domain, persistent identifier or stored credentials. */
+// Offline regression vectors for the retired DNS discovery format.
 internal object NetworkTurn {
     private val label = Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
     fun domain(value: String?): String? {
@@ -82,32 +71,5 @@ internal object NetworkTurn {
             pos = end
         }
         best
-    }.getOrNull()
-
-    private data class Cached(val net: Network, val suffix: String, val until: Long, val url: String?)
-    @Volatile private var last: Cached? = null
-
-    // Worker only. Failure or no announcement leaves standard ICE running.
-    fun lookup(context: Context): String? = runCatching {
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return null
-        val net = cm.activeNetwork ?: return null
-        val suffix = domain(cm.getLinkProperties(net)?.domains) ?: return null
-        last?.let { if (it.net == net && it.suffix == suffix && it.until > SystemClock.elapsedRealtime()) return it.url }
-        val done = CountDownLatch(1)
-        val cancel = CancellationSignal()
-        var url: String? = null
-        DnsResolver.getInstance().rawQuery(net, "_turns._tcp.$suffix", 1, 33,
-            DnsResolver.FLAG_NO_RETRY, Executor { it.run() }, cancel,
-            object : DnsResolver.Callback<ByteArray> {
-                override fun onAnswer(answer: ByteArray, rcode: Int) {
-                    if (rcode == 0) url = parse(answer, suffix)
-                    done.countDown()
-                }
-                override fun onError(error: DnsResolver.DnsException) { done.countDown() }
-            })
-        if (!done.await(350, TimeUnit.MILLISECONDS)) { cancel.cancel(); return null }
-        if (cm.activeNetwork != net) return null
-        last = Cached(net, suffix, SystemClock.elapsedRealtime() + 30000, url)
-        url
     }.getOrNull()
 }

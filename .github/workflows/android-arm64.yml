@@ -118,6 +118,10 @@ jobs:
         if: steps.previous.outputs.reused != 'true'
         working-directory: android
         run: ./gradlew -Ptarget-platform=android-arm64 :app:testFullReleaseUnitTest
+      - name: Compile the Android device tests without installing on a phone
+        if: steps.previous.outputs.reused != 'true'
+        working-directory: android
+        run: ./gradlew -Ptarget-platform=android-arm64 :app:compileFullDebugAndroidTestKotlin
       - name: Audit release runtime dependencies
         if: steps.previous.outputs.reused != 'true'
         working-directory: android

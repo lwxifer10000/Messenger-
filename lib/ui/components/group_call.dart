@@ -103,13 +103,13 @@ Future<void> pickParticipants(
   }
 }
 
-Widget _image(Uint8List frame) => RotatedBox(
+Widget _image(Uint8List frame, {int width = 640}) => RotatedBox(
   quarterTurns: frame.first,
   child: Image.memory(
     Uint8List.sublistView(frame, 1),
     fit: BoxFit.contain,
     gaplessPlayback: true,
-    cacheWidth: 640,
+    cacheWidth: width,
     errorBuilder: (_, _, _) => const SizedBox.shrink(),
   ),
 );
@@ -126,7 +126,7 @@ class _GroupOverlayState extends State<GroupOverlay> {
   late final AppLifecycleListener life;
   int days = 7;
   bool choosing = false;
-  String? removing;
+  String? removing, focused;
   bool adding = false;
   static const pip = MethodChannel('messenger/callPip');
   String? mini;
@@ -294,7 +294,7 @@ class _GroupOverlayState extends State<GroupOverlay> {
                 Expanded(
                   child: Center(
                     child: calls.image(p) != null
-                        ? _image(calls.image(p)!)
+                        ? _image(calls.image(p)!, width: 240)
                         : FittedBox(
                             child: Avatar(name: core.contactOf(p)?.name),
                           ),
@@ -304,6 +304,9 @@ class _GroupOverlayState extends State<GroupOverlay> {
           ),
         );
       }
+      final target = focused;
+      final pinned = target != null && calls.participants.contains(target) &&
+          calls.image(target) != null ? target : null;
       final candidates =
           core
               .chatOf(group)
@@ -427,9 +430,12 @@ class _GroupOverlayState extends State<GroupOverlay> {
                         spacing: 8,
                         runSpacing: 8,
                         children: [
-                          for (final peer in calls.participants)
+                          for (final peer in [
+                            if (pinned != null) pinned,
+                            ...calls.participants.where((id) => id != pinned),
+                          ])
                             Container(
-                              width: (b.maxWidth - 8) / 2,
+                              width: peer == pinned ? b.maxWidth : (b.maxWidth - 8) / 2,
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
                                 color: c.surface2,
@@ -443,7 +449,19 @@ class _GroupOverlayState extends State<GroupOverlay> {
                                     aspectRatio: 1.3,
                                     child: Center(
                                       child: calls.image(peer) != null
-                                          ? _image(calls.image(peer)!)
+                                          ? Semantics(
+                                              button: true,
+                                              label: locale.value == 'ro'
+                                                  ? (peer == pinned ? 'Micșorează' : 'Mărește')
+                                                  : (peer == pinned ? 'Collapse' : 'Enlarge'),
+                                              child: GestureDetector(
+                                                onTap: () => setState(() {
+                                                  focused = peer == pinned ? null : peer;
+                                                }),
+                                                child: _image(calls.image(peer)!,
+                                                    width: peer == pinned ? 640 : 320),
+                                              ),
+                                            )
                                           : Avatar(
                                               name: peer == core.me.id
                                                   ? core.me.name
@@ -477,6 +495,8 @@ class _GroupOverlayState extends State<GroupOverlay> {
                                         }
                                       },
                                     ),
+                                  if (calls.mediaRoute(peer) case final route?)
+                                    Text(route, style: rs(context, RipploText.listMeta, c.text2)),
                                   if (calls.roundTripMs(peer) case final ms?)
                                     Text(t('callRoundTrip', {'ms': ms}),
                                       style: rs(context, RipploText.listMeta, c.text2)),

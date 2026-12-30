@@ -17,9 +17,11 @@ class OutboxSheet extends StatefulWidget {
     this.onPause,
     this.onRetry,
     this.openChat,
+    this.waitingForTor,
   });
 
   final RipploState state;
+  final bool Function()? waitingForTor;
   final String Function(int) time;
   final Future<void> Function(String, bool)? onPause;
   final Future<void> Function(String)? onRetry;
@@ -65,6 +67,8 @@ class _OutboxSheetState extends State<OutboxSheet> {
         ? t('mediaMissing')
         : m.awaitingRelay && m.privateSubmitted
         ? t('privateSubmission', {'path': routeName(m['privateSubmission'])!})
+        : m.awaitingRelay && !m.relaySubmitted && widget.waitingForTor?.call() == true
+        ? t('torPending')
         : m.awaitingRelay
         ? t(m.relaySubmitted ? 'mobileSubmitted' : 'mobilePending')
         : t('status_${m.status}');

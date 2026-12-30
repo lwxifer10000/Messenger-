@@ -63,6 +63,18 @@ void main() {
     },
   );
 
+  testWidgets('221 Tor wait is distinct from relay submission', (tester) async {
+    final message = s.outbox['item0']!;
+    message['smpAt'] = {'a': 1};
+    await pumpScreen(tester, OutboxSheet(state: s, time: (_) => '14:25',
+        waitingForTor: () => true), theme: Brightness.dark);
+    expect(find.textContaining(t('torPending')), findsOneWidget);
+    message['smpItems'] = {'a': 0};
+    await tester.pumpAndSettle();
+    expect(find.textContaining(t('torPending')), findsNothing);
+    expect(find.textContaining(t('mobileSubmitted')), findsOneWidget);
+  });
+
   testWidgets('220 outbox follows preview and membership restrictions', (tester) async {
     s.settings['hidePreviews'] = true;
     s.chats.last['excluded'] = true;

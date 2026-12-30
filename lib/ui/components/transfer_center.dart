@@ -92,7 +92,7 @@ class _TransferCenterState extends State<TransferCenter> {
   final pages = <(int, String)>[];
   static const pageSize = 24;
   static const cacheLimit = 2048;
-  int shown = pageSize, revision = -1;
+  int offset = 0, shown = pageSize, revision = -1;
   bool completeIndex = false;
   String? scannedQuery;
   int checked = 0, unavailable = 0;
@@ -101,10 +101,27 @@ class _TransferCenterState extends State<TransferCenter> {
   bool get reusable => allowed && completeIndex && !running &&
       scannedQuery == search.text.trim() && revision == core.db.catalogRevision;
 
+  Future<void> moveWindow(List<AttachmentInfo> recent, int next) async {
+    if (!reusable || next < 0 || next >= recent.length) return;
+    final ticket = ++generation;
+    releaseImages();
+    setState(() {
+      offset = next;
+      shown = pageSize;
+      picked.clear();
+      selecting = false;
+    });
+    if (kind == 'image' && state.settings['hidePreviews'] != true) {
+      await preview(recent.skip(offset).take(pageSize)
+          .where((f) => f.blob != null && f.size <= 4194304).toList(),
+          () => ticket == generation && reusable);
+    }
+  }
+
   Future<void> extend(List<AttachmentInfo> recent) async {
-    if (!reusable || shown >= recent.length || shown >= 96) return;
+    if (!reusable || offset + shown >= recent.length || shown >= 96) return;
     final ticket = generation;
-    final start = shown;
+    final start = offset + shown;
     setState(() => shown += pageSize);
     if (kind == 'image' && state.settings['hidePreviews'] != true) {
       await preview(recent.skip(start).take(pageSize)
@@ -278,6 +295,7 @@ class _TransferCenterState extends State<TransferCenter> {
     picked.clear();
     hashes.clear();
     compared = completeIndex = false;
+    offset = 0;
     shown = pageSize;
   }
 
@@ -368,8 +386,7 @@ class _TransferCenterState extends State<TransferCenter> {
           if (bytes == null || bytes.length != item.size) continue;
           final hash = await compute(_digest, bytes);
           if (!current()) return;
-          if (!current()) return;
-          hashes[item.id] = hash;
+          if (visible(chat) && !hidden(chat, item.id)) hashes[item.id] = hash;
         } catch (_) {
           // A missing blob cannot be counted as verified duplicate content.
         }
@@ -395,6 +412,7 @@ class _TransferCenterState extends State<TransferCenter> {
       barrierDismissible: false,
       pageBuilder: (ctx, _, _) => OutboxSheet(
         state: state,
+        waitingForTor: () => core.mobile.enabled && !core.mobile.torReady,
         time: (ms) => TimeOfDay.fromDateTime(
             DateTime.fromMillisecondsSinceEpoch(ms)).format(ctx),
         openChat: (id) => open(id),
@@ -425,10 +443,11 @@ class _TransferCenterState extends State<TransferCenter> {
           for (final item in e.value.recent)
             if (!hidden(chats[e.key]!, item.id)) item,
       ]..sort(order);
-      final window = recent.take(shown).toList();
+      final start = offset < recent.length ? offset : 0;
+      final window = recent.skip(start).take(shown).toList();
       final chosen = window.where((f) => picked.contains(f.id));
       final sum = chosen.fold<int>(0, (n, f) => n + f.size);
-      final more = totals.fold<int>(0, (n, e) => n + e.value.matches) > shown;
+      final more = totals.fold<int>(0, (n, e) => n + e.value.matches) > start + shown;
       final seen = <String>{};
       final duplicates = <String>{
         for (final f in recent)
@@ -564,7 +583,10 @@ class _TransferCenterState extends State<TransferCenter> {
                         child: ClipRRect(borderRadius: BorderRadius.circular(12),
                           child: RawImage(image: image, width: 82, height: 82, fit: BoxFit.cover)))),
               ]),
-            RSection('${_tr("Rezultate", "Matches")} · ${pages.length + 1}'),
+            RSection('${_tr("Rezultate", "Matches")} · ${pages.isEmpty ? start + window.length : pages.length * pageSize + window.length}'),
+            if (!completeIndex && pages.isEmpty && recent.length >= cacheLimit)
+              RSheetText(_tr('Restrânge filtrele pentru a compara fișierele.',
+                  'Narrow the filters to compare files.')),
             for (final item in window)
               REntry(item.kind == 'image' ? LucideIcons.picture : LucideIcons.folder,
                 item.name.isEmpty ? types[item.kind]! : item.name,
@@ -576,8 +598,16 @@ class _TransferCenterState extends State<TransferCenter> {
                   if (duplicates.contains(hashes[item.id])) _tr('Conținut identic', 'Identical content'),
                 ].join(' · ')),
                 onTap: () => selectOrOpen(item)),
-            if (pages.isNotEmpty)
+            if (pages.isNotEmpty || start > 0)
               RBtn(text: _tr('Pagina anterioară', 'Previous page'), onTap: running ? null : () {
+                if (start > 0) {
+                  if (reusable) {
+                    unawaited(moveWindow(recent, start - 96));
+                  } else {
+                    unawaited(scan());
+                  }
+                  return;
+                }
                 pages.removeLast();
                 unawaited(scan(paging: true));
               }),
@@ -586,6 +616,10 @@ class _TransferCenterState extends State<TransferCenter> {
                   ? _tr('Mai multe', 'Show more') : _tr('Pagina următoare', 'Next page'), onTap: running ? null : () {
                 if (reusable && shown < 96) {
                   unawaited(extend(recent));
+                  return;
+                }
+                if (reusable) {
+                  unawaited(moveWindow(recent, start + shown));
                   return;
                 }
                 pages.add((window.last.ts, window.last.id));

@@ -9,6 +9,10 @@ Pachetul Stable este `org.meshchat.messenger.stable` (6821). Compilarea din Acti
 - Galeria păstrează temporar până la 2.048 de rezultate pentru comparație. Pentru volume mai mari restrângeți filtrele. Verificați și navigarea înainte și înapoi cu timestamp-uri identice.
 - Ritmul video de grup depinde de numărul participanților, disponibilitate, energie și latență. Testați un participant cu legătură lentă alături de unul cu legătură bună.
 
+### Teste pentru 0.66.221
+
+Rulați scenariul de navigare și blocare cu `flutter test test/navigation_integration_test.dart`. Acesta folosește profiluri simulate. Pentru verificarea notificărilor și a fișierelor cu implementarea Android, folosiți un dispozitiv ARM64 de test, cu pachetul de dezvoltare separat de Stable. Din directorul android rulați `RIPPLO_DEV_BUILD=true ./gradlew -Ptarget-platform=android-arm64 :app:connectedFullDebugAndroidTest`. Compilarea testelor în CI nu înseamnă că au rulat pe un telefon.
+
 ## Validare înainte de Stable
 
 Candidatul 0.66.221 are nevoie de verificare pe două dispozitive. Pentru fiecare scenariu, notați versiunea fiecărui dispozitiv, rețeaua, rezultatul și durata. Evitați să colectați identități, coordonate sau conținutul conversațiilor.

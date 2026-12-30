@@ -133,6 +133,7 @@ class _Room {
     compactAt.remove(p);
     awaitingProgress.remove(p);
     clockOffsets.remove(p);
+    incomingRoute.remove(p);
     challenges.remove(p);
     answered.remove(p);
     received.remove(p);
@@ -160,6 +161,7 @@ class _Room {
   final votes = <String>{}, finished = <String>{};
   final clips = <String>[];
   final mediaPaths = <String>{};
+  final incomingRoute = <String, String>{};
   String? request;
   RecordingWriter? writer;
   int keep = 7;
@@ -237,6 +239,9 @@ class GroupCalls extends ChangeNotifier {
   String? get group => _room?.group;
   List<String> get participants =>
       _room == null ? [] : [_room!.self, ..._room!.peers];
+  String? mediaRoute(String peer) =>
+      connected(peer) ? _room?.incomingRoute[peer] : null;
+
   int? roundTripMs(String peer) {
     final room = _room;
     final path = room?.routes[peer];
@@ -1222,10 +1227,14 @@ class GroupCalls extends ChangeNotifier {
               : !move.local.fresh(at) && move.net.fresh(at));
       // Slow participants get fewer pictures, never fewer voice frames.
       // Scope throttling to fresh route measurements, not historical RTT.
-      var compactVideo = false;
+      var compactVideo = data.first == 1 && r.links[peer]?.onion != null && netVideo;
+      if (compactVideo && move == null) {
+        if (at < (r.nextPicture[peer] ?? 0)) return;
+        r.nextPicture[peer] = at + 300;
+      }
       if (data.first == 1 && move != null) {
         final path = netVideo ? move.net : move.local;
-        compactVideo = path.fresh(at) && path.roundTrip >= 700;
+        compactVideo = compactVideo || (path.fresh(at) && path.roundTrip >= 700);
         if (path.fresh(at) && path.roundTrip >= 350) {
           if (at < (r.nextPicture[peer] ?? 0)) return;
           r.nextPicture[peer] = at + (path.roundTrip >= 700 ? 450 : 280);
@@ -1235,7 +1244,7 @@ class GroupCalls extends ChangeNotifier {
       }
       if (data.first == 1 && (compactVideo || (isCallBluetooth(medium) && !netVideo))) {
         if (at - (r.compactAt[peer] ?? -2000) <
-            (medium == 'ble' ? 1000 : 400)) {
+            (netVideo ? 300 : medium == 'ble' ? 1000 : 400)) {
           return;
         }
         r.compactAt[peer] = at;
@@ -1544,13 +1553,14 @@ class GroupCalls extends ChangeNotifier {
       // Hold only dual-path speech briefly so a repaired packet can
       // precede the next local batch. Commit replay state at playout.
       if (kind < 2) {
-        final medium = online ? 'TURN' : _core.neighborOf(peer, null)?.medium;
-        if (medium == 'TURN') {
-          r.mediaPaths.add('TURN');
-        } else if (isCallWifi(medium)) {
-          r.mediaPaths.add('Wi-Fi');
-        } else if (isCallBluetooth(medium)) {
-          r.mediaPaths.add('Bluetooth');
+        final medium = online ? null : _core.neighborOf(peer, null)?.medium;
+        final route = online
+            ? (r.links[peer]?.onion != null ? 'Tor' :
+                r.configs[peer]?.direct == true ? 'P2P' : 'TURN')
+            : isCallWifi(medium) ? 'Wi-Fi' : isCallBluetooth(medium) ? 'Bluetooth' : null;
+        if (route != null) {
+          r.mediaPaths.add(route);
+          r.incomingRoute[peer] = route;
         }
       }
       if (away && kind < 2) {

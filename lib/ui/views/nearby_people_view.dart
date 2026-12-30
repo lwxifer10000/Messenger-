@@ -185,11 +185,11 @@ class _PeopleViewState extends State<PeopleView> {
   }
 
   Future<void> _sync() async {
-    if (_reading || _state.settings.maximum || _state.settings.nearbyOff) return;
+    if (_timer == null || _reading || _state.settings.maximum || _state.settings.nearbyOff) return;
     _reading = true;
     final timer = _timer;
     try {
-      final neighbors = await mesh.getNeighbors();
+      final neighbors = await mesh.getNeighbors().timeout(const Duration(seconds: 8));
       if (!mounted || timer != _timer || _state.settings.maximum ||
           _state.settings.nearbyOff) {
         return;
@@ -198,8 +198,8 @@ class _PeopleViewState extends State<PeopleView> {
       for (final f in neighbors) {
         final cur = byNode[f['node']];
         if (cur != null) {
-          cur['links'] = f['links'];
-          cur['seen'] = f['seen'];
+          if (cur['links'] != f['links']) cur['links'] = f['links'];
+          if (cur['seen'] != f['seen']) cur['seen'] = f['seen'];
         }
       }
     } catch (_) {

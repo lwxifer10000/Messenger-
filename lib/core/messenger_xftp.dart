@@ -33,7 +33,9 @@ class XftpTransfers {
     // Do not lose the baseline on repeated native counters. Stalled rates
     // expire in progress() and a restarted transfer starts a new sample.
     if (old != null && old.$2 == f.size && bytes >= old.$1 &&
-        (dt < 500 || (bytes == old.$1 && dt < 10000))) return;
+        (dt < 500 || (bytes == old.$1 && dt < 10000))) {
+      return;
+    }
     final measured = old != null && old.$2 == f.size && bytes > old.$1 && dt >= 500 && dt <= 10000
         ? (bytes - old.$1) * 1000 ~/ dt : 0;
     final speed = old != null && old.$2 == f.size && old.$4 > 0 && measured > 0

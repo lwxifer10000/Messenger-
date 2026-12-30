@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/core/direct_document.dart' show documentChannel;
@@ -117,6 +119,59 @@ void main() {
     await reopened.putMsg(file);
     await reopened.delMsg('doc1');
     expect(await reopened.keysByPrefix('transfers', 'xf219'), isEmpty);
+  });
+
+  testWidgets('221 explicit comparison finds equal private files across pages', (tester) async {
+    nodes.clear();
+    final previous = locale.value;
+    setLocale('ro');
+    addTearDown(() => setLocale(previous));
+    final phone = (await tester.runAsync(() => user('Ada')))!;
+    final core = phone.core;
+    final bridge = tester.binding.defaultBinaryMessenger;
+    var reads = 0;
+    bridge.setMockMethodCallHandler(documentChannel, (call) async {
+      if (call.method != 'xftpDigest') return null;
+      reads++;
+      return Uint8List(32);
+    });
+    addTearDown(() => bridge.setMockMethodCallHandler(documentChannel, null));
+    try {
+      final s = phone.state;
+      s.insecureStorage = false;
+      s.data['devCrypto'] = false;
+      s.chats = [{'id': 'peer', 'name': 'Ana'}];
+      await tester.runAsync(() async {
+        for (var n = 0; n < 26; n++) {
+          await core.db.putMsg({...document(n),
+            'localFile': 'local$n', 'localKey': 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+            'att': {'kind': 'file', 'name': 'Plan $n.PDF',
+              'size': n == 0 || n == 25 ? 32000000 : n + 100}});
+        }
+      });
+      await pumpScreen(tester, TransferCenter(core), theme: Brightness.dark);
+      Future<void> tap(String label) async {
+        final action = find.text(label);
+        await tester.ensureVisible(action);
+        await tester.tap(action);
+        for (var i = 0; i < 12; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+      }
+      await tap('Analizează');
+      expect(reads, 0);
+      await tap('Compară toate rezultatele');
+      expect(reads, 2);
+      expect(find.textContaining('Conținut identic'), findsWidgets);
+      s.chats.first['vaultHidden'] = true;
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('Conținut identic'), findsNothing);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(core.close);
+      nodes.clear();
+    }
   });
 
   testWidgets('219 gallery hides a conversation immediately after privacy change', (tester) async {

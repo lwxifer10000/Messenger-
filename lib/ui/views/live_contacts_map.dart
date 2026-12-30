@@ -139,6 +139,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
     refresh?.cancel();
     refresh = null;
     expiry?.cancel();
+    expiry = null;
     gps.cancel();
     own = null;
     locating = false;
@@ -323,8 +324,8 @@ class _LiveContactsMapState extends State<LiveContactsMap>
     final active =
         foreground && widget.visible && TickerMode.valuesOf(context).enabled;
     final local = widget.local;
-    if (!widget.visible ||
-        !TickerMode.valuesOf(context).enabled ||
+    if ((!widget.visible || !TickerMode.valuesOf(context).enabled) &&
+        (locating || own != null || refresh != null || expiry != null || fetching || route != null) ||
         (local?.active == true &&
             (own != null || locating || refresh != null))) {
       stopGPS();

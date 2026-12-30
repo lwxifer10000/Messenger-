@@ -41,6 +41,7 @@ android {
             applicationIdSuffix ".dev"
             manifestPlaceholders += [appLabel: "Messenger Dev"]
         }
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 31
         targetSdk = 37
         versionCode = flutter.versionCode
@@ -135,6 +136,8 @@ dependencies {
     implementation "androidx.biometric:biometric:1.1.0"
     coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.5"
     testImplementation "junit:junit:4.13.2"
+    androidTestImplementation "androidx.test:runner:1.6.2"
+    androidTestImplementation "junit:junit:4.13.2"
     // The local Android SDK stub returns null from JSONObject.put.
     // Exercise JSON serialization on the JVM without shipping a second implementation.
     // Android's JVM stub has no XML pull parser. Keep the provider test-only.

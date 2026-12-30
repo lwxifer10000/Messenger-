@@ -574,6 +574,7 @@ class _ChatsViewState extends State<ChatsView> {
                       transitionDuration: Duration.zero,
                       pageBuilder: (ctx, _, _) => OutboxSheet(
                         state: s,
+                        waitingForTor: () => _live && api.core.mobile.enabled && !api.core.mobile.torReady,
                         time: formatChatTime,
                         openChat: widget.onOpenChat,
                       ),

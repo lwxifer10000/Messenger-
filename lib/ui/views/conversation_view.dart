@@ -1443,6 +1443,10 @@ class ChatViewState extends State<ChatView> {
           'path': routeName(m['privateSubmission'])!,
         });
       }
+      if (!m.relaySubmitted && widget.live && _callCore.mobile.enabled &&
+          !_callCore.mobile.torReady) {
+        return t('torPending');
+      }
       return t(m.relaySubmitted ? 'mobileSubmitted' : 'mobilePending');
     }
     final g = groupLabel(m);
