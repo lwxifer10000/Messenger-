@@ -1,6 +1,7 @@
 import 'dart:collection' show SplayTreeSet;
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show ValueNotifier;
+import 'package:crypto/crypto.dart' show sha256;
 import 'dart:io';
 import 'dart:math' show min, max;
 import 'dart:typed_data';
@@ -10,6 +11,7 @@ import '../util/byte_encoding.dart';
 import '../crypto/database_vault.dart';
 
 part 'file_catalog.dart';
+part 'gallery_index.dart';
 part 'file_transactions.dart';
 part 'history_cursor.dart';
 part 'attachment_inventory.dart';
@@ -421,10 +423,10 @@ class Db {
     final tracking = file && tracksFile(m);
     return _ordered(id, () async {
       if (pending) await put('kv', '$_prefix/$id', true);
-      if (catalogPeer != null) {
+      if (catalogPeer != null || m['unsent'] == true || m.containsKey('att')) {
         _catalogRevision++;
-        await _addReference(catalogPeer, id);
       }
+      if (catalogPeer != null) await _addReference(catalogPeer, id);
       if (tracking) await put('transfers', 'xf219/$id', true);
       await putBin('messages', id, bytes, idx: m['chatId'] as String?);
       if (m['from'] == 'system' && m['callRecord'] is Map) {
@@ -512,7 +514,7 @@ class Db {
     return value;
   }
 
-  Stream<List<HistoryRow>> _pages(String chatId) async* {
+  Stream<List<HistoryRow>> _pages(String chatId, {Map<String, String>? fileVersions}) async* {
     await Future.wait(_writes.values.toList());
     final source =
         _nativePages?.messagePages(chatId) ??
@@ -531,12 +533,20 @@ class Db {
         }
         final batch = encrypted.getRange(start, end);
         start = end;
-        yield await Future.wait([
+        final rows = await Future.wait([
           for (final (id, v) in batch)
             _vault
                 .open(v, _aad('messages', id))
                 .then((b) => _checked(jsonDecode(unutf8(b)), chatId, id)),
         ]);
+        if (fileVersions != null) {
+          fileVersions.clear();
+          var i = 0;
+          for (final (id, v) in batch) {
+            if (rows[i++]['att'] is Map) fileVersions[id] = _fileVersion(v);
+          }
+        }
+        yield rows;
       }
     }
   }
@@ -548,6 +558,7 @@ class Db {
   void hideDeleting(Set<String> ids) {
     for (final id in ids) {
       if (!deleting.add(id)) continue;
+      _catalogRevision++;
       for (final notify in _readers) {
         notify(id, null);
       }

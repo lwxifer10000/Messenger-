@@ -106,21 +106,40 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
         }
     }
 
-    /** A racing completed transfer, revocation or message edit always wins. */
+    internal class RecoveryRow(val key: String, val sealed: ByteArray, val id: String,
+                               val peer: String, val expected: ByteArray, val updated: ByteArray?)
+
     internal fun restoreMissingBlob(key: String, sealed: ByteArray, id: String, peer: String,
-                                    expected: ByteArray, updated: ByteArray?): Boolean {
-        require(key.isNotBlank() && sealed.size in 29..(20 * 1024 * 1024 + 28))
-        require(id.isNotBlank() && peer.isNotBlank() && expected.size >= 29 &&
-            (updated == null || updated.size >= 29))
+                                    expected: ByteArray, updated: ByteArray?): Boolean =
+        restoreMissingBlobs(listOf(RecoveryRow(key, sealed, id, peer, expected, updated)))
+
+    /** Check every target before the first insert. Cancellation, a stale
+     * revision, a racing download or a disk failure cannot split the batch. */
+    internal fun restoreMissingBlobs(rows: List<RecoveryRow>): Boolean {
+        require(rows.size in 1..BackupInspection.MAX_FILES)
+        require(rows.map { it.id }.toSet().size == rows.size &&
+            rows.map { it.key }.toSet().size == rows.size)
+        var remaining = BackupInspection.MAX_BYTES
+        for (row in rows) {
+            require(row.key.isNotBlank() && row.sealed.size in 29..(remaining + 28))
+            require(row.id.isNotBlank() && row.peer.isNotBlank() && row.expected.size >= 29 &&
+                (row.updated == null || row.updated.size >= 29))
+            remaining -= row.sealed.size - 28
+        }
         var inserted = false
         transaction { db ->
-            if (!matches(db, "messages", id, peer, expected) ||
-                !matches(db, "blobs", key, null, null) ||
-                !matches(db, "transfers", "send/$id", null, null) ||
-                !matches(db, "transfers", "xf219/$id", null, null) ||
-                !matches(db, "kv", "outbox/$id", null, null)) return@transaction
-            write(db, "blobs", key, null, sealed)
-            if (updated != null) write(db, "messages", id, peer, updated)
+            for (row in rows) {
+                val id = row.id
+                if (!matches(db, "messages", id, row.peer, row.expected) ||
+                    !matches(db, "blobs", row.key, null, null) ||
+                    !matches(db, "transfers", "send/$id", null, null) ||
+                    !matches(db, "transfers", "xf219/$id", null, null) ||
+                    !matches(db, "kv", "outbox/$id", null, null)) return@transaction
+            }
+            for (row in rows) {
+                write(db, "blobs", row.key, null, row.sealed)
+                if (row.updated != null) write(db, "messages", row.id, row.peer, row.updated)
+            }
             inserted = true
         }
         return inserted
@@ -253,23 +272,50 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
 
     fun byIdx(store: String, idx: String): List<Row> = query("store = ? AND idx = ?", arrayOf(store, privateIndex.index(store, idx)!!), store)
 
+    // A hit requires the exact sealed revision, including the message body,
+    // not just a timestamp, nonce or rowid. Never move message contents over
+    // the bridge for an unchanged page. An oversized row gets the normal
+    // chunked history read instead of exceeding the CursorWindow.
+    internal fun fileVersions(peer: String, ids: List<String>): List<String> {
+        require(ids.size in 1..64)
+        val store = "messages"
+        val keys = ids.map { privateIndex.key(store, it) }
+        val slots = keys.joinToString(",") { "?" }
+        val group = privateIndex.index(store, peer)!!
+        val versions = HashMap<String, String>()
+        val sha = java.security.MessageDigest.getInstance("SHA-256")
+        readableDatabase.rawQuery(
+            "SELECT key, value FROM rows WHERE store=? AND idx=? AND key IN ($slots) AND length(value) <= $CHUNK",
+            (listOf(store, group) + keys).toTypedArray()
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                versions[cursor.getString(0)] = text(sha.digest(cursor.getBlob(1)))
+            }
+        }
+        return keys.map { versions[it].orEmpty() }
+    }
+
     // A replacement may change rowid, but the blinded primary key of a
     // message is stable. Resume strictly after it, without holding a cursor
     // or a transaction across Flutter calls.
-    fun messagePage(idx: String, after: String?): Pair<List<Row>, String?> {
+    fun messagePage(idx: String?, after: String?): Pair<List<Row>, String?> {
         val store = "messages"
-        val group = privateIndex.index(store, idx)!!
         val db = readableDatabase
         val rows = ArrayList<Row>()
         val page = HistoryPage(after)
+        // The ownership scan includes every message, even hidden or orphaned
+        // conversations. It uses the same bounded cursor as one-chat history.
+        val filter = if (idx == null) "store = ?" else "store = ? AND idx = ?"
+        val args = if (idx == null) arrayOf(store, after.orEmpty())
+            else arrayOf(store, privateIndex.index(store, idx)!!, after.orEmpty())
         db.rawQuery(
-            "SELECT $COLS FROM rows WHERE store = ? AND idx = ? AND key > ? ORDER BY key LIMIT ${HistoryPage.LIMIT + 1}",
-            arrayOf(store, group, after.orEmpty())
+            "SELECT $COLS FROM rows WHERE $filter AND key > ? ORDER BY key LIMIT ${HistoryPage.LIMIT + 1}",
+            args
         ).use { c ->
             while (c.moveToNext()) {
                 val id = c.getString(0)
                 if (!page.add(id, c.getLong(1))) return rows to page.last
-                val key = privateIndex.open(store, id, group, c.getBlob(4)).first
+                val key = privateIndex.open(store, id, c.getString(3), c.getBlob(4)).first
                 rows.add(Row(key, text(value(db, store, id, c))))
             }
         }
@@ -303,7 +349,7 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
         try {
             // Process chats and messages before related blobs in the same snapshot.
             val ranges = if (backup) listOf("WHERE store='chats'", "WHERE store='messages'",
-                "WHERE store NOT IN ('chats','messages')") else listOf("")
+                "WHERE store NOT IN ('chats','messages','gallery231')") else listOf("")
             for (range in ranges) db.rawQuery("SELECT $COLS, store FROM rows $range ORDER BY store, key", null).use { c ->
                 while (c.moveToNext()) {
                     val store = c.getString(5)

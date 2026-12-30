@@ -84,6 +84,7 @@ class DirectMediaService : Service() {
                 s.run {
                     if (enable && !s.cameraWanted) return@run
                     try {
+                        if (switching) s.resetVideo()
                         if (enable) s.camera!!.select(call.argument<Boolean>("front") != false)
                         if (!switching) s.enableVideo(enable)
                     } catch (e: Exception) {
@@ -111,7 +112,35 @@ class DirectMediaService : Service() {
         private var factory: PeerConnectionFactory? = null
         private var controls: DataChannel? = null
         private var microphone: AudioSource? = null
-        private val cadence = HdCadence()
+        private var definition = HdDefinition()
+        private var output = HdDefinition.Output(false, HdProfile.FPS)
+        private val encoders by lazy { HdHardware.supported(encoder = true) }
+        private val decoders by lazy { HdHardware.supported(encoder = false) }
+        private var remoteCodecs = 0
+        private var factoryCodecs = 0
+        private var powerKnown = false
+
+        private fun adaptVideo(next: HdDefinition.Output) {
+            if (next == output) return
+            val source = videoSource ?: return
+            runCatching {
+                source.adaptOutputFormat(next.width, next.height, next.fps)
+                output = next
+            }.onFailure {
+                // A failed resize must never abort the audio connection.
+                definition = HdDefinition()
+                runCatching {
+                    source.adaptOutputFormat(HdProfile.WIDTH, HdProfile.HEIGHT, HdProfile.BASE_FPS)
+                    output = HdDefinition.Output(false, HdProfile.BASE_FPS)
+                }
+            }
+        }
+
+        fun resetVideo() {
+            meter.reset()
+            adaptVideo(definition.reset(conserve))
+        }
+
         private var powerCheckAt = 0L
         private var conserve = false
 
@@ -119,7 +148,7 @@ class DirectMediaService : Service() {
         private fun conserveVideo(now: Long): Boolean {
             if (now >= powerCheckAt) {
                 powerCheckAt = now + 5000
-                runCatching {
+                powerKnown = runCatching {
                     val power = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
                     val battery = context.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
                     val level = battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
@@ -127,14 +156,13 @@ class DirectMediaService : Service() {
                         power.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_SEVERE ||
                         (level in 0..20 && !battery.isCharging)
                     camera?.samplePower(now, conserve)
-                }
+                }.isSuccess
             }
             return conserve
         }
         private val meter = HdMeter()
         private var hdSender: RtpSender? = null
         private var startedPicture = false
-        @Volatile private var outputCap = HdProfile.FPS
         private var videoSource: VideoSource? = null
         private var video: VideoTrack? = null
         private var remoteVideo: VideoTrack? = null
@@ -160,8 +188,9 @@ class DirectMediaService : Service() {
 
         fun enableVideo(enable: Boolean) {
             if (enable) preview.resume() else preview.pause()
+            if (enable) conserveVideo(android.os.SystemClock.elapsedRealtime())
+            resetVideo()
             camera!!.setEnabled(enable)
-            meter.reset()
             if (enable) {
                 // Apply the sender limits again after SDP negotiation. Some
                 // builds expose no encodings until the track is negotiated.
@@ -290,7 +319,8 @@ class DirectMediaService : Service() {
             val source = f.createVideoSource(false)
             videoSource = source
             source.adaptOutputFormat(HdProfile.WIDTH, HdProfile.HEIGHT, HdProfile.FPS)
-            camera = DirectCamera(context, root.eglBaseContext, { cameraWanted && !closed }, ::run) {
+            camera = DirectCamera(context, root.eglBaseContext, { cameraWanted && !closed },
+                ::run, { powerKnown && !conserve && (encoders and factoryCodecs) != 0 }) {
                 post { cameraError() }
             }.also { it.initCapturer(source.capturerObserver) }
             val picture = f.createVideoTrack("picture", source)
@@ -304,6 +334,7 @@ class DirectMediaService : Service() {
                 val hw = runCatching {
                     HardwareVideoEncoderFactory(root.eglBaseContext, true, true).supportedCodecs.map { it.name }
                 }.getOrDefault(emptyList())
+                factoryCodecs = HdDefinition.supported(hw)
                 // Keep all compatible software fallbacks in the SDP.
                 for (transceiver in p.transceivers) {
                     val type = transceiver.mediaType
@@ -419,7 +450,7 @@ class DirectMediaService : Service() {
 
         private val progress = InboundProgress()
         private val voiceQuality = VoiceQuality()
-        private var disrupted = false
+        @Volatile private var disrupted = false
 
         private fun stats() {
             if (closed || !connected) return
@@ -456,14 +487,17 @@ class DirectMediaService : Service() {
                     if (outbound != null && cameraWanted) run {
                         if (!cameraWanted) return@run
                         val deviceLimited = conserveVideo(sampledAt)
-                        cadence.sample(reason, available, deviceLimited || voiceLimited)?.let { fps ->
-                            runCatching {
-                                videoSource?.adaptOutputFormat(HdProfile.WIDTH, HdProfile.HEIGHT, fps)
-                                outputCap = fps
-                            }
-                        }
                         val rate = meter.sample((report.timestampUs / 1000).toLong(), outbound)
-                        val codec = all[outbound["codecId"]]?.members?.get("mimeType") as? String
+                        val params = all[outbound["codecId"]]?.members
+                        val codec = params?.get("mimeType") as? String
+                        val supported = if (camera?.fullCapture == true && camera?.captureFps == HdProfile.FPS &&
+                            !disrupted && powerKnown && HdDefinition.hardware(
+                                outbound["powerEfficientEncoder"], outbound["encoderImplementation"])) {
+                            HdDefinition.codec(codec, params?.get("sdpFmtpLine") as? String) and
+                                encoders and factoryCodecs and remoteCodecs
+                        } else 0
+                        adaptVideo(definition.sample(sampledAt, supported, reason, available,
+                            deviceLimited || voiceLimited, rate?.first))
                         val inbound = picture?.members
                         val source = all[outbound["mediaSourceId"]]?.members
                         val fpsIn = (source?.get("framesPerSecond") as? Number)?.toDouble()
@@ -474,7 +508,7 @@ class DirectMediaService : Service() {
                             "fps" to rate?.first, "kbps" to rate?.second,
                             "width" to outbound["frameWidth"], "height" to outbound["frameHeight"],
                             "rxWidth" to inbound?.get("frameWidth"), "rxHeight" to inbound?.get("frameHeight"),
-                            "cap" to minOf(camera?.captureFps ?: outputCap, outputCap),
+                            "cap" to minOf(camera?.captureFps ?: output.fps, output.fps),
                             "codec" to codec?.substringAfter('/'), "reason" to reason,
                         )
                         post { if (cameraWanted) emit("videoStats", metrics) }
@@ -512,6 +546,7 @@ class DirectMediaService : Service() {
                 }
                 PeerConnection.PeerConnectionState.DISCONNECTED -> if (connected) {
                     disrupted = true
+                    run { if (cameraWanted) resetVideo() }
                     progress.reset()
                     emit("reconnecting", true)
                 }
@@ -520,13 +555,30 @@ class DirectMediaService : Service() {
             }
         }
         override fun onMessage(buffer: DataChannel.Buffer) {
-            if (!buffer.binary || buffer.data.remaining() != 1) return
-            val on = buffer.data.get().toInt() == 1
+            if (!buffer.binary) return
+            if (buffer.data.remaining() == 2) {
+                if (buffer.data.get() != HdDefinition.CONTROL) return
+                val mask = buffer.data.get().toInt()
+                if (mask in 0..3) run { remoteCodecs = mask }
+                return
+            }
+            if (buffer.data.remaining() != 1) return
+            val flag = buffer.data.get().toInt()
+            if (flag !in 0..1) return
+            val on = flag == 1
             post {
                 if (remotePaused != !on) progress.resetVideo()
                 remotePaused = !on
                 if (on) {
-                    run { bindRemoteVideo() }
+                    run {
+                        bindRemoteVideo()
+                        // Only in response to a video start, over the existing
+                        // ordered encrypted channel. No model or device IDs.
+                        runCatching {
+                            val data = byteArrayOf(HdDefinition.CONTROL, decoders.toByte())
+                            controls?.send(DataChannel.Buffer(ByteBuffer.wrap(data), true))
+                        }
+                    }
                     playback.resume()
                 } else {
                     playback.pause()

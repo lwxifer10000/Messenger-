@@ -477,6 +477,17 @@ void main() {
       expect(video.remote.value, same(original));
       expect(video.receivedFps, 30);
       expect(surfaceTurns(video.remote.value!), 1);
+      video.directFrame({...frame, 'width': 1080, 'height': 1920, 'fps': 60});
+      expect(video.receivedFps, 60);
+      expect(surfaceTurns(video.remote.value!), 1);
+      video.directFrame({...frame, 'width': 1920, 'height': 1080, 'fps': 57});
+      expect(video.receivedFps, 57);
+      expect(surfaceTurns(video.remote.value!), 0);
+      video.directFrame({...frame, 'width': 3840, 'height': 2160});
+      expect(video.receivedFps, 57);
+      video.directFrame(frame);
+      expect(video.receivedFps, 28);
+      expect(surfaceTurns(video.remote.value!), 1);
       expect(
         video.receive(88, Uint8List.fromList([1, 255, 216, 2, 255, 217])),
         false,

@@ -63,6 +63,9 @@ Future<void> _launch({required bool service}) async {
     state: state,
     saveSettings: api.saveSettings,
   );
+  api.core.xftp.foregroundUnlocked = () =>
+      Notifications.foreground() && !lock.locked && !state.lockedCall;
+  lock.addListener(api.core.xftp.checkVisibility);
   final notifications = Notifications(
     allowChat: (id) {
       final chat = api.core.chatOf(id);

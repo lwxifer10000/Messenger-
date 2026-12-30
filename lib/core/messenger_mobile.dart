@@ -3339,6 +3339,7 @@ class MobileFallback {
         _core.xftp._routeRestored();
       }
       _syncError = 'none';
+      if (torReady && !offline && !_background) _core.xftp._tryRestart();
       if (failed != _laneRetry.isNotEmpty) {
         failed = _laneRetry.isNotEmpty;
         _core.state.touch();
@@ -4900,6 +4901,11 @@ class MobileFallback {
     final directReply = message != null && message.chatId == id &&
         body['t'] == 'msg' && body['g'] == null && body['reaction'] == null &&
         (message.text?.length ?? 0) <= 512 && body['re'] == null;
+    // Advertise the smaller XFTP unit only in authenticated, direct frames.
+    if (directReply || body['t'] == 'smpReceipt' ||
+        body['t'] == 'smpCheck209' || body['t'] == 'smpProof209') {
+      envelope = {...envelope, 'xfSlice231': true};
+    }
     if (directReply || body['t'] == 'smpProof209' || body['t'] == 'smpCheck209') {
       try {
         final saved = await _recentSaved(id).timeout(const Duration(milliseconds: 100));

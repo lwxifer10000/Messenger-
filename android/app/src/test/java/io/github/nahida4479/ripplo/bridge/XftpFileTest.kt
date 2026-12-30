@@ -6,6 +6,44 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class XftpFileTest {
+    @Test fun gatePausesAndCancelsReadsWithoutLosingPosition() {
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val gate = XftpGate()
+        val data = gate.wrap(byteArrayOf(21, 22, 23).inputStream())
+        val ms = java.util.concurrent.TimeUnit.MILLISECONDS
+        try {
+            assertEquals(21, data.read())
+            gate.pause(true)
+            val entered = java.util.concurrent.CountDownLatch(1)
+            val pending = executor.submit<Int> { entered.countDown(); data.read() }
+            assertTrue(entered.await(3000, ms))
+            assertThrows(java.util.concurrent.TimeoutException::class.java) { pending.get(30, ms) }
+            gate.pause(false)
+            assertEquals(22, pending.get(3000, ms).toInt())
+            gate.pause(true)
+            val blocked = executor.submit<Long> { data.skip(1) }
+            gate.cancel()
+            val error = assertThrows(java.util.concurrent.ExecutionException::class.java) { blocked.get(3000, ms) }
+            assertTrue(error.cause is IllegalStateException)
+        } finally {
+            gate.cancel()
+            data.close()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test fun slicerLimitsTheStagingReservationToOneBlock() {
+        val block = XftpFile.SLICE
+        val total = XftpFile.MAX_TOTAL
+        assertEquals(128L, total / block)
+        val available = XftpFile.wireSize(block) * 2 + 48L * 1024 * 1024
+        assertTrue(XftpFile.hasPartsSpace(available, total, total - block, block))
+        assertFalse(XftpFile.hasPartsSpace(available - 1, total, total - block, block))
+        assertFalse(XftpFile.hasPartsSpace(available, total, total - block))
+        assertFalse(XftpFile.hasPartsSpace(available, total, total - 1, block))
+        assertFalse(XftpFile.hasPartsSpace(available, total, total - block, 0))
+    }
+
     @Test fun resumedSourceStartsAtVerifiedBoundaryEvenOnPipes() {
         val content = ByteArray(XftpFile.BLOCK + 29) { it.toByte() }
         val step = (XftpFile.BLOCK / 2).toLong()

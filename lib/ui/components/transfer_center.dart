@@ -122,7 +122,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
   int sinceFilter = 0;
   bool get reusable => !failed && sameSearch;
   bool get sameSearch => allowed && !running &&
-      scannedQuery == search.text.trim() && revision == core.db.catalogRevision;
+      scannedQuery == search.text.trim() && revision == core.db.galleryRevision(phase);
 
   Future<void> moveWindow(List<AttachmentInfo> recent, int next) async {
     if (!reusable || next < 0 || next >= recent.length) return;
@@ -197,7 +197,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
     final db = core.db;
     final ticket = ++generation;
     bool current() => ticket == generation && allowed && identical(core.dbOrNull, db) &&
-        revision == db.catalogRevision && scannedQuery == search.text.trim();
+        revision == db.galleryRevision(phase) && scannedQuery == search.text.trim();
     final proposed = <DuplicateChoice>[];
     for (final id in picked.keys) {
       final copy = verifiedLocal[id], keep = verifiedLocal[keepers[hashes[id]]];
@@ -296,7 +296,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
     final ticket = ++generation;
     final db = core.db;
     bool valid() => ticket == generation && allowed && identical(core.dbOrNull, db) &&
-        revision == db.catalogRevision;
+        revision == db.galleryRevision(phase);
     final sizes = <int, int>{};
     Future<void> walk(Future<void> Function(AttachmentInfo) visit) async {
       if (completeIndex) {
@@ -399,17 +399,22 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
       }
     }
   }
-  Future<void> recover(AttachmentInfo item) async {
-    final platform = core.mesh, blob = item.blob;
-    if (!sameSearch || phase != 'missing' || platform is! MeshBridge || blob == null) return;
-    final file = (peer: item.peer, id: item.id, blob: blob, size: item.size);
-    final added = await showGeneralDialog<bool>(
+  List<LocalAttachment> get recoveryFiles => [
+    for (final entry in picked.entries)
+      (peer: entry.value.peer, id: entry.key, blob: entry.value.blob ?? '', size: entry.value.size),
+  ];
+
+  Future<void> recover(List<LocalAttachment> files) async {
+    final platform = core.mesh;
+    if (!sameSearch || phase != 'missing' || platform is! MeshBridge ||
+        !AttachmentRecovery.selectable(files)) return;
+    final added = await showGeneralDialog<int>(
       context: context,
       barrierDismissible: false,
-      pageBuilder: (ctx, _, _) => AttachmentRecoverySheet(core, file, platform),
+      pageBuilder: (ctx, _, _) => AttachmentRecoverySheet(core, files, platform),
     );
-    if (!allowed || added != true) return;
-    requests.toast(t('backupAdded229'));
+    if (!allowed || added == null) return;
+    requests.toast(added == 1 ? t('backupAdded229') : t('backupAdded231', {'count': added}));
     await scan();
   }
 
@@ -417,6 +422,14 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
     final chat = core.chatOf(item.peer);
     if (chat == null || !visible(chat) || hidden(chat, item.id)) return;
     if (selecting) {
+      if (phase == 'missing' && !picked.containsKey(item.id) &&
+          !AttachmentRecovery.selectable([
+            ...recoveryFiles,
+            (peer: item.peer, id: item.id, blob: item.blob ?? '', size: item.size),
+          ])) {
+        requests.toast(t('backupLimit231'));
+        return;
+      }
       setState(() {
         discardReview();
         if (picked.remove(item.id) == null) pick(item);
@@ -566,7 +579,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
     final query = search.text.trim();
     final keep = paging && compared && sameSearch;
     scannedQuery = query;
-    revision = db.catalogRevision;
+    revision = db.galleryRevision(phase);
     if (!paging) sinceFilter = month ? DateTime.now().subtract(const Duration(days: 30)).millisecondsSinceEpoch : 0;
     final since = sinceFilter;
     bool current() => ticket == generation && allowed && identical(core.dbOrNull, db);
@@ -636,7 +649,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
       }
       if (!current()) return;
       if (building != null && (matches > cacheLimit || crossing) &&
-          revision == db.catalogRevision && building.finish(matches) && building.covers(skipped)) {
+          revision == db.galleryRevision(phase) && building.finish(matches) && building.covers(skipped)) {
         order = building;
         // Keep the first screens instant. Reserve room for one later screen
         // while keeping the total number of cached filenames below 2,048.
@@ -652,13 +665,13 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
         return;
       }
       completeIndex = order == null && pages.isEmpty && matches <= cacheLimit &&
-          revision == db.catalogRevision;
+          revision == db.galleryRevision(phase);
       ordered = order == null ? merged.ordered :
           pages.isEmpty ? firstBatch : merged.ordered.take(96).toList();
       // A privacy change can invalidate the saved positions without a write.
       // Rebuild using the last visible cursor instead of skipping a result.
       if (indexed != null && (matches != indexed.values.fold<int>(0, (n, ids) => n + ids.length) ||
-          revision != db.catalogRevision)) {
+          revision != db.galleryRevision(phase))) {
         order = null;
         firstBatch = const [];
         running = false;
@@ -949,6 +962,11 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
               ],
               RBtn(text: t('cancel'), onTap: () => setState(discardReview)),
             ],
+            if (selecting && phase == 'missing' && core.mesh is MeshBridge) ...[
+              RSheetText(t('backupLimit231')),
+              RBtn(text: t('backupFind229'), onTap: sameSearch && selectedCount > 0 &&
+                  selectedCount == picked.length ? () => recover(recoveryFiles) : null),
+            ],
             if (selecting && chosen.isNotEmpty)
               RSheetText(chosen.map((item) => '${chats[item.peer]!.name} · ${item.name}').join('\n')),
             if (window.isNotEmpty)
@@ -982,9 +1000,11 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
                 ].join(' · ')),
                 onTap: () => selectOrOpen(item)),
               if (item.transfer == 'missing' && !selecting && core.mesh is MeshBridge &&
-                  item.blob != null && item.size <= 20971520)
+                  item.blob != null && item.size <= AttachmentRecovery.maxBytes)
                 RBtn(text: t('backupFind229'), sm: true, kind: RBtnKind.ghost,
-                    onTap: sameSearch ? () => recover(item) : null),
+                    onTap: sameSearch ? () => recover([
+                      (peer: item.peer, id: item.id, blob: item.blob!, size: item.size),
+                    ]) : null),
             ],
             if (pages.isNotEmpty || start > 0)
               RBtn(text: _tr('Pagina anterioară', 'Previous page'), onTap: running ? null : () {

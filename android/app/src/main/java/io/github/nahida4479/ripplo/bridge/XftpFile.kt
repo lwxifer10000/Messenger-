@@ -17,8 +17,9 @@ internal object XftpFile {
     const val MAX = 999_900_000L
     const val BLOCK = 262144
     const val PART = 512L * 1024 * 1024
-    const val MAX_PARTS = 16
-    const val MAX_TOTAL = PART * MAX_PARTS
+    const val SLICE = PART / 8
+    const val MAX_PARTS = 128
+    const val MAX_TOTAL = PART * 16
 
     // Raw fingerprints remain local and are stored only under the profile
     // vault. A fresh selection must match the entire original source.
@@ -182,16 +183,17 @@ internal object XftpFile {
     fun hasSpace(available: Long, size: Long): Boolean =
         size in 1..MAX && available >= wireSize(size) + 48L * 1024 * 1024
 
-    fun hasPartsSpace(available: Long, size: Long, offset: Long = 0): Boolean {
+    fun hasPartsSpace(available: Long, size: Long, offset: Long = 0, unit: Long = PART): Boolean {
+        if (unit != PART && unit != SLICE) return false
         if (size <= MAX || size > MAX_TOTAL ||
-            offset !in 0L until size || offset % PART != 0L) return false
+            offset !in 0L until size || offset % unit != 0L) return false
         // Every part is retained as encrypted chat history. Keep one
         // additional part free for SDK upload staging as well.
         var left = size - offset
-        var needed = wireSize(minOf(PART, left)) + 48L * 1024 * 1024
+        var needed = wireSize(minOf(unit, left)) + 48L * 1024 * 1024
         while (left > 0) {
-            needed += wireSize(minOf(PART, left))
-            left -= PART
+            needed += wireSize(minOf(unit, left))
+            left -= unit
         }
         return available >= needed
     }

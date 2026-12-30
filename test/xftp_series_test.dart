@@ -148,6 +148,80 @@ void main() {
     expect(summary.percent, 0);
   });
 
+  test('231 slicer preserves the legacy wire shape and rejects mixed units', () {
+    final old = XftpPart.first('a.bin', XftpPart.maxSize);
+    expect(old.count, 16);
+    expect(old.metadata.containsKey('unit'), isFalse);
+    final first = XftpPart.first('a.bin', XftpPart.maxSize, sliced: true);
+    expect(first.count, 128);
+    final hashes = Uint8List(first.count * 32);
+    final cp = XftpCheckpoint.create('peer', first, hashes).record(71);
+    expect(XftpCheckpoint.read(cp, 'peer', first)?.matches(hashes), isTrue);
+    expect(XftpCheckpoint.read({...cp}..remove('unit'), 'peer', first), isNull);
+    final labels = <String>{};
+    for (var i = 0; i < first.count; i++) {
+      final piece = first.at(i);
+      expect(piece.offset, i * XftpPart.slice);
+      expect(piece.size, XftpPart.slice);
+      expect(labels.add(piece.label), isTrue);
+      expect(XftpPart.fromRow(_item(piece))?.unit, XftpPart.slice);
+      for (final unit in [0, -1, 1234, XftpPart.bytes, null]) {
+        final wrong = {..._item(piece), 'xfPart': {...piece.metadata, 'unit': unit}};
+        expect(XftpPart.fromRow(wrong), isNull);
+        expect(piece.matchesRow(wrong, 'peer', true), isFalse);
+      }
+    }
+  });
+
+  test('231 whole file ETA includes unseen pieces and drops stalled rates', () {
+    final first = XftpPart.first('a.bin', 2 * XftpPart.bytes + 1, sliced: true);
+    final summary = XftpSeriesStatus(first, true)..add(_item(first), 'peer');
+    final active = {..._item(first.at(1)), 'status': 'xftpSending'};
+    summary.add(active, 'peer', percent: 50, speed: XftpPart.slice ~/ 2);
+    expect(summary.remainingSeconds, 30);
+    expect(summary.copy().remainingSeconds, 30);
+    summary.add(active, 'peer', percent: 70);
+    expect(summary.remainingSeconds, isNull);
+    summary.add({...active, 'status': 'xftpUnknown'}, 'peer', speed: 101);
+    expect(summary.remainingSeconds, isNull);
+    summary.add(_item(first.at(1)), 'peer', speed: 101);
+    expect(summary.remainingSeconds, isNull);
+  });
+
+  test('231 auto restart is bound to account, peer, contact identity and time', () {
+    final row = {'self': 'a', 'peer': 'b', 'identity': 'key', 'created': 120};
+    expect(XftpSource.matches(row, 'a', 'b', 'key', 120), isTrue);
+    expect(XftpSource.matches(row, 'a', 'b', 'key', 119), isFalse);
+    expect(XftpSource.matches(row, 'a', 'b', 'key', 120 + XftpSource.lifetime), isFalse);
+    expect(XftpSource.matches(row, 'c', 'b', 'key', 130), isFalse);
+    expect(XftpSource.matches(row, 'a', 'c', 'key', 130), isFalse);
+    expect(XftpSource.matches(row, 'a', 'b', 'changed', 130), isFalse);
+    expect(XftpSource.matches(row, 'a', 'b', null, 130), isFalse);
+    expect(XftpSource.matches(null, 'a', 'b', 'key', 130), isFalse);
+  });
+
+  test('231 pause can gate the current item before submission without advancing', () async {
+    final events = <bool>[];
+    final q = XftpQueue(2, () => true, () {})..onPause = events.add;
+    await q.startNext();
+    q.paused = true;
+    q.paused = true;
+    var submitted = false;
+    final result = q.barrier().then((_) { submitted = true; });
+    await Future<void>.delayed(Duration.zero);
+    expect(submitted, isFalse);
+    q.paused = false;
+    await result;
+    expect(q.started, 1);
+    expect(events, [true, false]);
+    q.paused = true;
+    final stopped = expectLater(q.barrier(), throwsA(isA<SxException>()));
+    q.cancel();
+    await stopped;
+    expect(q.cancelled, isTrue);
+    expect(events, [true, false, true]);
+  });
+
   test('229 stopping a paused queue releases the source exactly once', () async {
     var released = 0;
     final queue = XftpQueue(2, () => true, () {})

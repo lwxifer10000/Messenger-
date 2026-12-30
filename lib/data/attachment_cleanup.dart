@@ -29,24 +29,47 @@ extension AttachmentCleanup on Db {
   Future<Set<String>?> _exclusive(Set<String> candidates, bool Function() current) async {
     final seen = <String>{};
     final repeated = <String>{};
-    final keys = await _raw.keys('messages');
-    for (var start = 0; start < keys.length; start += 24) {
-      if (!current()) return null;
-      final batch = keys.skip(start).take(24);
-      await Future.wait(batch.map((id) async {
-        final bytes = await getBin('messages', id);
-        if (bytes == null) throw const FormatException('missing history');
+    void visit(String id, Uint8List bytes) {
+      try {
         final row = jsonDecode(unutf8(bytes));
         if (row is! HistoryRow || row['id'] != id) {
           throw const FormatException('invalid history');
         }
         final att = row['att'];
         final blob = att is Map ? att['attId'] : null;
-        if (blob is String) {
-          if (candidates.contains(blob) && !seen.add(blob)) repeated.add(blob);
+        if (blob is String && candidates.contains(blob) && !seen.add(blob)) {
+          repeated.add(blob);
         }
-      }));
-      await Future<void>.delayed(Duration.zero);
+      } finally {
+        bytes.fillRange(0, bytes.length, 0);
+      }
+    }
+
+    final raw = _raw;
+    final bridge = raw is NativeRawStore ? raw._mesh : null;
+    if (bridge is MeshBridge) {
+      // Avoid copying the entire history key list over the Android bridge.
+      await for (final page in bridge.recoveryPages()) {
+        for (var start = 0; start < page.length; start += 24) {
+          if (!current()) return null;
+          await Future.wait(page.skip(start).take(24).map((entry) async {
+            final (id, encrypted) = entry;
+            visit(id, await _vault.open(encrypted, _aad('messages', id)));
+          }));
+        }
+        if (!current()) return null;
+      }
+    } else {
+      final keys = await raw.keys('messages');
+      for (var start = 0; start < keys.length; start += 24) {
+        if (!current()) return null;
+        await Future.wait(keys.skip(start).take(24).map((id) async {
+          final bytes = await getBin('messages', id);
+          if (bytes == null) throw const FormatException('missing history');
+          visit(id, bytes);
+        }));
+        await Future<void>.delayed(Duration.zero);
+      }
     }
     return current() ? seen.difference(repeated) : null;
   }

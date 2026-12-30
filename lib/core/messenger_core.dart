@@ -66,6 +66,7 @@ part 'messenger_reads.dart';
 part 'messenger_session_upgrade.dart';
 part 'messenger_xftp.dart';
 part 'xftp_series.dart';
+part 'xftp_sources.dart';
 part 'messenger_internet.dart';
 part 'messenger_mobile.dart';
 part 'mobile_maintenance.dart';
@@ -670,6 +671,7 @@ abstract class _Base {
           ms,
           call?.dir,
           call?['videoRequested'] == true || call?['usedVideo'] == true,
+          quality: calls.finishedQuality,
           route: ms <= 0
               ? null
               : switch (call?['mediaRoute'] ?? call?['callMedium']) {
@@ -699,6 +701,7 @@ abstract class _Base {
     bool video, {
     bool group = false,
     String? route,
+    Map<String, int>? quality,
     List<String>? participants,
     List<String>? clips,
   }) {
@@ -718,6 +721,7 @@ abstract class _Base {
         'participants': ?participants,
         if (clips != null && clips.isNotEmpty) 'clips': clips,
         'route': ?route,
+        'quality': ?quality,
         'dir': direction,
         'reason': reason,
         'ms': ms,

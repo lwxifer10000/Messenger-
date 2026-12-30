@@ -60,7 +60,7 @@ internal object RestorePolicy {
 
     // Local relay queues and pairing state cannot be moved to another device.
     fun omit(store: String, key: String): Boolean =
-        store == "kv" && (key == RESET || key.startsWith("ultraVault/") || key.startsWith("smpFallback/") ||
+        store == "kv" && (key == RESET || key.startsWith("xfSource231/") || key.startsWith("ultraVault/") || key.startsWith("smpFallback/") ||
             key.startsWith("nostr-reserve-v1/") || key.startsWith("btReference/") || key.startsWith("smpReceipts/") || key.startsWith("resetPeer/"))
 
     // Before acceptance the original key is still in Keystore-backed

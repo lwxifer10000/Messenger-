@@ -50,6 +50,33 @@ class FileTransactionDeviceTest {
             assertEquals(Base64.encodeToString(next, Base64.NO_WRAP), native.get("messages", id))
             assertFalse(native.restoreMissingBlob("b", next, id, "peer", next, null))
             assertEquals(Base64.encodeToString(marker, Base64.NO_WRAP), native.get("blobs", "b"))
+
+            native.put("messages", "first", "p", message)
+            native.put("messages", "last", "q", message)
+            assertEquals(setOf(id, "first", "last"),
+                native.messagePage(null, null).first.map { it.key }.toSet())
+            assertEquals("first", native.messagePage("p", null).first.single().key)
+            val selection = listOf(
+                NativeStore.RecoveryRow("b1", marker, "first", "p", message, null),
+                NativeStore.RecoveryRow("b2", marker, "last", "q", message, next)
+            )
+            // Abort at the last update, after both blob insertions.
+            abort("messages") { native.restoreMissingBlobs(selection) }
+            assertFalse(native.has("blobs", "b1"))
+            assertFalse(native.has("blobs", "b2"))
+            assertEquals(Base64.encodeToString(message, Base64.NO_WRAP), native.get("messages", "last"))
+            native.put("messages", "last", "q", next)
+            assertFalse(native.restoreMissingBlobs(selection))
+            assertFalse(native.has("blobs", "b1"))
+            native.put("messages", "last", "q", message)
+            native.put("kv", "outbox/last", null, next)
+            assertFalse(native.restoreMissingBlobs(selection))
+            assertFalse(native.has("blobs", "b1"))
+            native.del("kv", "outbox/last")
+            assertTrue(native.restoreMissingBlobs(selection))
+            assertTrue(native.has("blobs", "b1"))
+            assertTrue(native.has("blobs", "b2"))
+            assertFalse(native.restoreMissingBlobs(selection))
         } finally {
             native.close()
             ctx.deleteDatabase(name)

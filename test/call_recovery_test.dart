@@ -129,7 +129,7 @@ class _Phone {
         signals.add(msg);
         return true;
       },
-      log: (_, _, _) {},
+      log: (_, _, _) => loggedQuality = calls.finishedQuality,
       notify: (_) {},
       timing: {'hold': 100},
     );
@@ -139,6 +139,7 @@ class _Phone {
   final checks = <(String, String?)>[];
   CallPath? path = _fast;
   late Calls calls;
+  Map<String, int>? loggedQuality;
   final state = RipploState();
   final camera = _Camera();
   final voice = _Voice();
@@ -1109,6 +1110,11 @@ void main() {
       a.calls.hangup();
       await tester.pump(const Duration(seconds: 1));
       expect(methods, ['start', 'end']);
+      expect(a.loggedQuality, {
+        'webrtc': 1, 'rtt': 138, 'jitter': 17, 'loss': 3, 'peakLoss': 3,
+        'interruptions': 1, 'upload': 1,
+      });
+      expect(a.calls.finishedQuality, isNull);
       expect(await video.media!.camera(true, true), false);
     },
   );
@@ -1740,6 +1746,8 @@ void main() {
     a.calls.reconnectingRtc('b', id);
     await tick(tester);
     expect(a.state.call?.reason, 'lost');
+    expect(a.loggedQuality?['cause'], 2);
+    expect(a.loggedQuality?['interruptions'], 1);
     await end(tester);
   });
 

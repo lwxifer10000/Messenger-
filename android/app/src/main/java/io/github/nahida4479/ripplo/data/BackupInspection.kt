@@ -4,15 +4,45 @@ import org.json.JSONObject
 
 /**
  * Runs on the fully authenticated, isolated staging database. Only counts
- * leave this inspection, except for one explicitly requested, sealed blob.
+ * leave this inspection, except for explicitly requested, sealed blobs.
  * Archive and active message IDs alone are not sufficient for a match.
  */
 internal class BackupInspection(
     identity: String,
-    private val request: JSONObject,
+    request: JSONObject,
     private val blobSize: (String) -> Long?
 ) {
-    private val sameAccount = identity.isNotEmpty() && identity == request.optString("identity")
+    companion object {
+        const val MAX_FILES = 32
+        const val MAX_BYTES = 20 * 1024 * 1024
+    }
+
+    private val batch = request.has("files")
+    private val requested = requests(identity, request)
+    private val selected = mutableMapOf<String, String>()
+
+    // Keep the entire batch within the same payload budget as one inline file.
+    // Malformed lists must not fall back to an individual request.
+    private fun requests(identity: String, request: JSONObject): Map<String, JSONObject> {
+        if (identity.isBlank() || identity != request.opt("identity")) return emptyMap()
+        if (!batch) return mapOf(request.optString("id") to request)
+        val files = request.optJSONArray("files") ?: return emptyMap()
+        if (files.length() !in 1..MAX_FILES) return emptyMap()
+        val byId = mutableMapOf<String, JSONObject>()
+        val blobs = mutableSetOf<String>()
+        var remaining = MAX_BYTES.toLong()
+        for (i in 0 until files.length()) {
+            val file = files.optJSONObject(i) ?: return emptyMap()
+            val id = file.opt("id") as? String ?: return emptyMap()
+            val blob = file.opt("blob") as? String ?: return emptyMap()
+            val size = file.optLong("size", -1)
+            if (id.isBlank() || blob.isBlank() || size !in 1L..remaining ||
+                !blobs.add(blob) || byId.put(id, file) != null) return emptyMap()
+            remaining -= size
+        }
+        return byId
+    }
+
     private val chats = mutableSetOf<String>()
     private val hidden = mutableSetOf<String>()
     private val withheld = mutableSetOf<String>()
@@ -22,7 +52,6 @@ internal class BackupInspection(
     private var external = 0L
     private var removed = 0L
     private var orphaned = 0L
-    private var selected: String? = null
 
     fun chat(key: String, row: JSONObject) {
         if (row.optBoolean("vaultHidden") || row.optBoolean("excluded")) {
@@ -61,7 +90,8 @@ internal class BackupInspection(
             return
         }
         found++
-        if (!sameAccount || peer !in chats || size > 20L * 1024 * 1024 ||
+        val request = requested[id] ?: return
+        if (peer !in chats || size > MAX_BYTES ||
             row.optBoolean("attachmentMissing") || !row.isNull("reaction") ||
             row.optString("from") in listOf("", "system") ||
             id != request.optString("id") || peer != request.optString("peer") ||
@@ -69,7 +99,7 @@ internal class BackupInspection(
             row.optString("from") != request.optString("from") ||
             att.optString("kind") != request.optString("kind") ||
             row.optLong("ts", -1) != request.optLong("ts", -2)) return
-        selected = blob
+        selected[id] = blob
     }
 
     fun report(sealed: (String) -> String?): JSONObject {
@@ -77,9 +107,12 @@ internal class BackupInspection(
             .put("chats", chats.size).put("messages", messages)
             .put("attachments", found).put("missing", missing)
             .put("external", external).put("removed", removed).put("orphaned", orphaned)
-        selected?.let { id ->
-            sealed(id)?.let { data -> result.put("sealedBlob", data) }
+        val payloads = JSONObject()
+        for ((id, blob) in selected) {
+            val data = sealed(blob) ?: continue
+            if (batch) payloads.put(id, data) else result.put("sealedBlob", data)
         }
+        if (batch) result.put("sealedBlobs", payloads)
         return result
     }
 }

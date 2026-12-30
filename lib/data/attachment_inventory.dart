@@ -111,18 +111,26 @@ class FileSummary {
 }
 
 extension AttachmentInventory on Db {
-  Stream<List<HistoryRow>> _indexedPage(
+  // Availability and transfer markers can change without rewriting the
+  // message. Never reuse positions from the missing filter across that change.
+  int galleryRevision(String? transfer) =>
+      transfer == 'missing' ? _catalogRevision + _cleanupEpoch : _catalogRevision;
+
+  Stream<List<_GalleryFile>> _indexedPage(
       String peer, List<String> ids, bool Function() current) async* {
-    for (var start = 0; start < ids.length; start += 24) {
+    for (var start = 0; start < ids.length; start += _galleryBatch) {
       if (!current()) return;
-      final batch = ids.skip(start).take(24).toList();
+      final batch = ids.skip(start).take(_galleryBatch).toList();
       final rows = await Future.wait(batch.map((id) => get('messages', id)));
       if (!current()) return;
-      yield [
-        for (var i = 0; i < rows.length; i++)
-          if (rows[i] case HistoryRow row when row['id'] == batch[i] &&
-              row['chatId'] == peer) row,
-      ];
+      final files = <_GalleryFile>[];
+      for (var i = 0; i < rows.length; i++) {
+        final row = rows[i];
+        if (row is! HistoryRow || row['id'] != batch[i] || row['chatId'] != peer) continue;
+        final file = _GalleryFile.project(row);
+        if (file != null) files.add(file);
+      }
+      yield files;
     }
   }
 
@@ -151,42 +159,26 @@ extension AttachmentInventory on Db {
     final blobs = <String>{};
     final terms = query.toLowerCase().split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
     final window = AttachmentWindow(limit, largestFirst: largestFirst, oldestFirst: oldestFirst);
-    final separators = RegExp(r'[/\\]');
-    final unsafe = RegExp(r'[\x00-\x1f\u202a-\u202e\u2066-\u2069]');
     if (!current()) return null;
     final pages = pageIds == null ? _filePages(peer, current)
         : _indexedPage(peer, pageIds, current);
     await for (final page in pages) {
       if (!current()) return null;
-      for (final row in page) {
-        final id = row['id'] as String;
-        final att = row['att'];
-        if (row['unsent'] == true || row['from'] == 'system' ||
-            (!missingOnly && row['attachmentMissing'] == true) || att is! Map ||
-            row['reaction'] != null || deleting.contains(id) || hidden(id)) {
-          continue;
-        }
-        final size = att['size'];
-        if (size is! int || size <= 0) continue;
-        final type = switch (att['kind']) {
-          'image' => 'image', 'video' => 'video', 'audio' || 'voice' => 'audio',
-          _ => 'file',
-        };
-        final blob = att['attId'];
-        final stored = blob is String && blob.isNotEmpty ? blob : null;
+      for (final file in page) {
+        final id = file.id;
+        if ((!missingOnly && file.missing) || deleting.contains(id) || hidden(id)) continue;
+        final stored = file.blob;
         if (missingOnly) {
-          if (stored == null || att['path'] != null || row['localFile'] != null ||
-              row['localKey'] != null || row.keys.any((key) => key.startsWith('xf')) ||
-              const {'sms', 'mms', 'xftp'}.contains(row['deliveryRoute']) ||
-              !const {'received', 'delivered', 'read'}.contains(row['status']) ||
-              await has('blobs', stored)) {
-            continue;
-          }
+          // A blob may have been restored without a message rewrite.
+          if (!file.recoverable || stored == null || await has('blobs', stored) ||
+              await has('transfers', 'send/$id') || await has('transfers', 'xf219/$id') ||
+              await has('kv', 'outbox/$id')) continue;
           if (!current()) return null;
           if (deleting.contains(id) || hidden(id)) continue;
         }
+        final size = file.size;
         final duplicate = stored != null && !blobs.add(stored);
-        final incoming = row['from'] != 'me';
+        final incoming = file.incoming;
         result.count++;
         if (duplicate) {
           result.repeated++;
@@ -198,14 +190,9 @@ extension AttachmentInventory on Db {
         } else {
           result.sent += size;
         }
-        final timestamp = (row['ts'] as num?)?.toInt() ?? 0;
-        final status = row['status'];
-        final phase = missingOnly ? 'missing' : row['xfFailed'] == true || status == 'failed' ||
-            status == 'xftpFailed' ? 'failed' :
-            row['xfSaved'] == true || status == 'xftpSent' ||
-            status == 'delivered' || status == 'read' ||
-            (incoming && stored != null && status == 'received')
-                ? 'done' : 'other';
+        final timestamp = file.ts;
+        final type = file.kind;
+        final phase = missingOnly ? 'missing' : file.phase;
         if (timestamp < since || size < minBytes ||
             (transfer != null && phase != transfer) ||
             (kind != null && kind != type)) {
@@ -215,9 +202,7 @@ extension AttachmentInventory on Db {
             after.$1, after.$2, oldestFirst: !largestFirst && oldestFirst) <= 0) {
           continue;
         }
-        final name = att['name'] is String
-            ? (att['name'] as String).split(separators).last.replaceAll(unsafe, '')
-            : '';
+        final name = file.name;
         if (terms.isNotEmpty && !terms.every(name.toLowerCase().contains)) continue;
         result.matches++;
         final AttachmentInfo item = (peer: peer, id: id, kind: type, name: name,

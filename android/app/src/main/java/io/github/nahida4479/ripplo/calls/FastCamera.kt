@@ -18,7 +18,7 @@ import livekit.org.webrtc.TextureBufferImpl
 import livekit.org.webrtc.VideoFrame
 
 /**
- * Only for a normal Camera2 session with a verified 720p/60 range. The
+ * Only for a normal Camera2 session with a verified HD/60 range. The
  * generic WebRTC range selector can prefer 15–30 over fixed 60 for exposure.
  * Keep using the WebRTC texture and capture observer, with no CPU pixel copy.
  */
@@ -26,6 +26,7 @@ internal class FastCamera(
     private val context: Context,
     private val name: String,
     private val front: Boolean,
+    private val full: Boolean,
     private val startRange: Range<Int>,
     private val helper: SurfaceTextureHelper,
     private val target: CapturerObserver,
@@ -72,7 +73,8 @@ internal class FastCamera(
             preRotate(-sensor.toFloat())
             preTranslate(-.5f, -.5f)
         }
-        helper.setTextureSize(HdProfile.WIDTH, HdProfile.HEIGHT)
+        if (full) helper.setTextureSize(HdDefinition.WIDTH, HdDefinition.HEIGHT)
+        else helper.setTextureSize(HdProfile.WIDTH, HdProfile.HEIGHT)
         val output = Surface(helper.surfaceTexture)
         surface = output
         val configured = object : CameraCaptureSession.StateCallback() {

@@ -20,7 +20,8 @@ class XftpCheckpoint {
 
   static XftpCheckpoint? read(Object? data, String peer, XftpPart part) {
     if (data is! Map || data['peer'] != peer || data['group'] != part.group ||
-        data['name'] != part.name || data['total'] != part.total) {
+        data['name'] != part.name || data['total'] != part.total ||
+        (data['unit'] ?? XftpPart.bytes) != part.unit) {
       return null;
     }
     final attempted = data['attempted'], digest = data['digest'];
@@ -37,7 +38,8 @@ class XftpCheckpoint {
     }
     return {
       'peer': peer, 'group': first.group, 'name': first.name,
-      'total': first.total, 'digest': digest, 'attempted': count,
+      'total': first.total, if (first.unit != XftpPart.bytes) 'unit': first.unit,
+      'digest': digest, 'attempted': count,
     };
   }
 
@@ -72,7 +74,7 @@ class XftpCheckpoint {
 class XftpSeriesStatus {
   final XftpPart first;
   final bool outgoing;
-  final Map<int, ({int percent, bool complete, bool delivered,
+  final Map<int, ({int percent, int speed, bool complete, bool delivered,
       bool broken, bool unknown, bool resumable})> _pieces = {};
 
   XftpSeriesStatus(XftpPart part, this.outgoing) : first = part.at(0);
@@ -83,6 +85,17 @@ class XftpSeriesStatus {
   bool get unknown => _pieces.values.any((s) => s.unknown);
   bool get resumable => outgoing && !broken && known < first.count &&
       _pieces.values.any((s) => s.resumable);
+  int? get remainingSeconds {
+    if (broken || unknown || complete == first.count) return null;
+    var left = first.total * 100;
+    var rate = 0;
+    for (final entry in _pieces.entries) {
+      left -= first.at(entry.key).size * entry.value.percent;
+      rate += entry.value.speed;
+    }
+    return rate > 0 && left > 0 ? (left / (100 * rate)).ceil() : null;
+  }
+
   int get percent {
     var bytes = 0;
     for (final entry in _pieces.entries) {
@@ -94,10 +107,10 @@ class XftpSeriesStatus {
   XftpSeriesStatus copy() =>
       XftpSeriesStatus(first, outgoing).._pieces.addAll(_pieces);
 
-  void add(Map row, String peer, {int percent = 0}) {
+  void add(Map row, String peer, {int percent = 0, int speed = 0}) {
     final part = XftpPart.fromRow(row);
     if (part == null || part.group != first.group || part.total != first.total ||
-        part.name != first.name || row['chatId'] != peer ||
+        part.unit != first.unit || part.name != first.name || row['chatId'] != peer ||
         row['from'] != (outgoing ? 'me' : peer)) {
       return;
     }
@@ -108,6 +121,7 @@ class XftpSeriesStatus {
         (row['xfDetached'] == true && row['xfSaved'] != true) ||
         row['status'] == 'xftpFailed';
     _pieces[part.index] = (
+      speed: complete || broken ? 0 : max(0, speed),
       complete: complete && !broken,
       percent: broken ? 0 : complete ? 100 : max(0, min(percent, 99)),
       delivered: row['status'] == 'delivered',

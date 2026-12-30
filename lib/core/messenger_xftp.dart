@@ -25,46 +25,50 @@ class XftpInvitationChecks {
 class XftpPart {
   static const bytes = 512 * 1024 * 1024;
   static const maxSize = 16 * bytes;
-  static int countFor(int size) =>
-      size <= xftpLimit ? 1 : (size + bytes - 1) ~/ bytes;
+  static const slice = bytes ~/ 8;
+  static int countFor(int size, {int unit = bytes}) =>
+      size <= xftpLimit ? 1 : (size + unit - 1) ~/ unit;
 
   final String group, name;
-  final int total, index;
-  XftpPart._(this.group, this.name, this.total, this.index);
+  final int total, index, unit;
+  XftpPart._(this.group, this.name, this.total, this.index, this.unit);
 
-  static XftpPart first(String name, int size) {
+  static XftpPart first(String name, int size, {bool sliced = false}) {
     if (size <= xftpLimit || size > maxSize) {
       throw const SxException('xftpLimit');
     }
-    return XftpPart._(hex(random(16)), documentName(name), size, 0);
+    return XftpPart._(hex(random(16)), documentName(name), size, 0, sliced ? slice : bytes);
   }
 
-  int get count => countFor(total);
-  int get offset => index * bytes;
-  int get size => min(bytes, total - offset);
+  int get count => countFor(total, unit: unit);
+  int get offset => index * unit;
+  int get size => min(unit, total - offset);
   String get id => c.sha256.convert(utf8('xftp-parts-v1/$group/$index'))
       .toString().substring(0, 32);
   String get label => documentName(
       '$name.part${(index + 1).toString().padLeft(2, '0')}-of-${count.toString().padLeft(2, '0')}');
   Map<String, Object?> get metadata =>
-      {'group': group, 'name': name, 'total': total, 'index': index};
+      {'group': group, 'name': name, 'total': total, 'index': index,
+        if (unit != bytes) 'unit': unit};
 
   XftpPart at(int i) {
     RangeError.checkValidRange(i, i + 1, count);
-    return XftpPart._(group, name, total, i);
+    return XftpPart._(group, name, total, i, unit);
   }
 
   static XftpPart? parse(Object? raw, String id, Object? label, Object? size) {
     if (raw is! Map) return null;
     final group = raw['group'], name = raw['name'];
     final total = raw['total'], index = raw['index'];
+    final unit = raw.containsKey('unit') ? raw['unit'] : bytes;
+    if (unit is! int || (unit != bytes && unit != slice)) return null;
     if (group is! String || !xftpId.hasMatch(group) ||
         name is! String || name.length > 200 || documentName(name) != name ||
         total is! int || total <= xftpLimit || total > maxSize ||
-        index is! int || index < 0 || index >= countFor(total)) {
+        index is! int || index < 0 || index >= countFor(total, unit: unit)) {
       return null;
     }
-    final part = XftpPart._(group, name, total, index);
+    final part = XftpPart._(group, name, total, index, unit);
     return part.id == id && part.size == size && part.label == label ? part : null;
   }
 
@@ -87,6 +91,7 @@ class XftpPart {
     final att = row['att'], data = row['xfPart'];
     return data is Map && data['group'] == group && data['index'] == index &&
         data['name'] == name && data['total'] == total &&
+        (data.containsKey('unit') ? data['unit'] : bytes) == unit &&
         row['chatId'] == peer && row['from'] == (outgoing ? 'me' : peer) &&
         row['id'] == (outgoing ? id : '$peer.$id') &&
         row['deliveryRoute'] == 'xftp' && row['unsent'] != true &&
@@ -101,37 +106,51 @@ class XftpPart {
 class XftpQueue {
   final bool Function() current;
   final void Function() changed;
-  final int total;
+  int total;
   XftpQueue(this.total, this.current, this.changed);
   int started = 0;
   Completer<void>? _barrier;
   bool _stopped = false;
   void Function()? onStop;
+  void Function(bool)? onPause;
+  bool cancelled = false;
+  void cancel() {
+    cancelled = true;
+    stop();
+  }
   bool verifying = false;
   bool get stopped => _stopped;
   bool get paused => _barrier != null;
   bool get active => !stopped && current();
 
   set paused(bool value) {
-    if (value && !stopped) {
+    if (value == paused || stopped) return;
+    if (value) {
       _barrier ??= Completer<void>();
     } else {
       _barrier?.complete();
       _barrier = null;
     }
+    onPause?.call(value);
   }
 
   void stop() {
     if (_stopped) return;
     _stopped = true;
-    paused = false;
+    _barrier?.complete();
+    _barrier = null;
     onStop?.call();
   }
 
-  Future<void> startNext() async {
+  Future<void> barrier() async {
     while (active && paused) {
       await _barrier!.future;
     }
+    if (!active) throw const SxException('xftpError');
+  }
+
+  Future<void> startNext() async {
+    if (paused) await barrier();
     if (!active || started >= total) throw const SxException('xftpError');
     started++;
     changed();
@@ -206,6 +225,22 @@ class XftpTransfers {
 
   final _preparing = <String>{};
   final _series = <String, XftpQueue>{};
+  final _slicePeers = <String, String>{};
+  bool Function()? foregroundUnlocked;
+  XftpQueue? _automatic;
+  bool _checkingSources = false;
+  Set<String>? _remainingSources;
+  int _nextSourceCheck = 0;
+  void checkVisibility() {
+    if (_automatic != null && !_canRestart) _automatic?.stop();
+  }
+  bool _sliced(String peer) => _slicePeers[peer] != null &&
+      _slicePeers[peer] == _core.contactOf(peer)?.ik;
+  int partCount(String peer, int size, {Msg? resume}) =>
+      (resume == null ? null : XftpPart.fromRow(resume)?.count) ??
+      XftpPart.countFor(size, unit: _sliced(peer) ? XftpPart.slice : XftpPart.bytes);
+
+  XftpQueue? sending(XftpPart part) => _series[XftpCheckpoint.key(part)];
   final _changes = <void Function()>{};
 
   // A transfer is still live between polls. Offline bookkeeping and
@@ -409,16 +444,19 @@ class XftpTransfers {
   }
 
   Future<void> send(String peer, String name, int size, String token,
-      {XftpQueue? queue, Msg? resume}) async {
+      {XftpQueue? queue, Msg? resume, bool retain = false,
+      bool automatic = false, int? counted}) async {
     final session = _core._delivery;
     final chat = _core.chatOf(peer);
     final contact = _core.contactOf(peer);
     final db = _core.db;
-    final work = queue ?? XftpQueue(XftpPart.countFor(size), () => true, () {});
+    final work = queue ?? XftpQueue(partCount(peer, size, resume: resume), () => true, () {});
     bool current() => !session.closed && work.active && resume?.unsent != true &&
         identical(chat, _core.chatOf(peer)) &&
         identical(contact, _core.contactOf(peer));
     String? owner;
+    String? source;
+    var recorded = resume != null;
     try {
       if (size < 1 || size > XftpPart.maxSize) {
         throw const SxException('xftpLimit');
@@ -431,7 +469,7 @@ class XftpTransfers {
         throw const SxException('xftpWrongSource');
       }
       final first = original?.at(0) ??
-          (size > xftpLimit ? XftpPart.first(name, size) : null);
+          (size > xftpLimit ? XftpPart.first(name, size, sliced: _sliced(peer)) : null);
       XftpCheckpoint? plan;
       var start = 0;
       if (first != null) {
@@ -439,7 +477,12 @@ class XftpTransfers {
         if (_series.containsKey(key)) throw const SxException('xftpError');
         owner = key;
         _series[key] = work;
+        if (counted != null) work.total += first.count - counted;
+        source = first.id;
+        _remainingSources?.remove(first.id);
+        work.onPause = (paused) => fire(_pauseSource(first.id, token, paused));
         work.onStop = () {
+          if (work.cancelled) fire(_forgetSource(first.id));
           fire(_core.documents.discard(token));
           _wakeSeries();
         };
@@ -451,21 +494,30 @@ class XftpTransfers {
           if (start == first.count) return;
           work.started = start;
         }
+        await work.barrier();
+        if (!current()) throw const SxException('xftpOffline');
         final space = await documentChannel.invokeMethod<bool>('xftpCapacity', {
-          'size': size, 'multipart': true, 'offset': start * XftpPart.bytes,
+          'size': size, 'multipart': true, 'offset': start * first.unit, 'unit': first.unit,
         });
         if (space != true || !current()) throw const SxException('xftpError');
         work.verifying = true;
         work.changed();
         final hashes = await documentChannel.invokeMethod<Uint8List>('xftpPlan', {
-          'token': token, 'size': size,
+          'token': token, 'size': size, 'unit': first.unit,
         });
         work.verifying = false;
         if (!current() || hashes == null) throw const SxException('xftpError');
         if (plan != null && !plan.matches(hashes)) {
           throw const SxException('xftpWrongSource');
         }
+        await work.barrier();
+        if (!current()) throw const SxException('xftpOffline');
         plan ??= XftpCheckpoint.create(peer, first, hashes);
+        if (!automatic) {
+          if (original != null) await _forgetSource(first.id);
+          if (retain && current()) await _retainSource(peer, first.id, token, current);
+          if (work.paused) await _pauseSource(first.id, token, true);
+        }
       }
       final count = first?.count ?? 1;
       for (var i = start; i < count; i++) {
@@ -473,7 +525,8 @@ class XftpTransfers {
         if (!current()) throw const SxException('xftpError');
         final part = first?.at(i);
         final row = await _sendPart(peer, part?.label ?? name,
-            part?.size ?? size, token, part, current, plan);
+            part?.size ?? size, token, part, current, plan, work);
+        if (row != null) recorded = true;
         if (i == count - 1) {
           if (owner != null && row != null && !session.closed) {
             // The final item has its own durable SDK intent. There is no
@@ -481,6 +534,7 @@ class XftpTransfers {
             // The final SDK command already owns its durable identity.
             // Housekeeping cannot turn it into a failed send.
             try {
+              if (source != null) await _forgetSource(source);
               await db.del('kv', owner);
             } catch (_) {
               // A leftover checkpoint still excludes every attempted part.
@@ -493,14 +547,20 @@ class XftpTransfers {
       }
     } finally {
       work.onStop = null;
+      work.onPause = null;
       work.verifying = false;
-      if (owner != null && identical(_series[owner], work)) _series.remove(owner);
+      if (owner != null && identical(_series[owner], work)) {
+        _series.remove(owner);
+        if (source != null && !session.closed && !recorded && retain) {
+          await _forgetSource(source);
+        }
+      }
       await _core.documents.discard(token);
     }
   }
 
   Future<Msg?> _sendPart(String peer, String name, int size, String token,
-      XftpPart? part, bool Function() authorized, XftpCheckpoint? plan) async {
+      XftpPart? part, bool Function() authorized, XftpCheckpoint? plan, XftpQueue work) async {
     final session = _core._delivery;
     final c = _core.contactOf(peer);
     final chat = _core.chatOf(peer);
@@ -544,6 +604,7 @@ class XftpTransfers {
         'path': path,
       });
       file = File(path);
+      await work.barrier();
       if (!current() || key == null || key.length != 32) {
         throw const SxException('xftpError');
       }
@@ -558,6 +619,8 @@ class XftpTransfers {
         if (part != null) 'partsV1': part.metadata,
       }, true);
       if (!current()) throw const SxException('xftpError');
+      await work.barrier();
+      if (!current()) throw const SxException('xftpOffline');
       final lane = _mobile._routes(peer).first;
       final caption = 'X1.${b64(decodePacket(packet).payload)}';
       bool ready() => current() && identical(engine, _engine) &&
@@ -1213,6 +1276,7 @@ class XftpTransfers {
         }
         await _waitPiece(item, valid);
       }
+      await work.barrier();
       if (!valid()) return false;
       return await saveParts(anchor, valid);
     } finally {
@@ -1336,6 +1400,7 @@ class XftpTransfers {
       _series[key]?.stop();
       if (outgoing) {
         try {
+          await _forgetSource(part.at(0).id);
           await _core.db.del('kv', key);
         } catch (_) {
           // A missing series row also blocks future reconciliation.
@@ -1376,6 +1441,10 @@ class XftpTransfers {
     }
     _wakeSeries();
     _series.clear();
+    _slicePeers.clear();
+    _remainingSources = null;
+    _nextSourceCheck = 0;
+    _automatic = null;
     _wake?.cancel();
     _wake = null;
     _preparing.clear();

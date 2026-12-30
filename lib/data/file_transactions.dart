@@ -25,15 +25,23 @@ extension _MemoryFileTransaction on MemoryRawStore {
         entries[item.key] = (idx: item.idx, value: Uint8List.fromList(bytes));
       }
     }
+    final applied = <(_FileMutation, Uint8List?)>[];
     for (final item in changes) {
+      // Read-only preconditions (including absent transfer markers) are
+      // checked above, but must never become writes or rollback targets.
+      if (identical(item.before, item.after)) continue;
       apply(item, item.after);
+      applied.add((item, _s(item.store)[item.key]?.value));
     }
     try {
       await changed();
       return true;
     } catch (_) {
-      for (final item in changes) {
-        apply(item, item.before);
+      for (final (item, value) in applied) {
+        // A later client may have saved a new value while changed() waited.
+        if (identical(_s(item.store)[item.key]?.value, value)) {
+          apply(item, item.before);
+        }
       }
       rethrow;
     }

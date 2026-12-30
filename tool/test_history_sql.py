@@ -31,8 +31,11 @@ class HistorySQL(unittest.TestCase):
         chunk = re.search(r"const val CHUNK = (\d+)", src)[1]
         cols = re.search(r'const val COLS = "([^"]+)"', src)[1].replace("$CHUNK", chunk)
         select = re.search(r'fun messagePage\(.*?"(SELECT [^"]+)"', src, re.S)[1]
-        self.query = (select.replace("$COLS", cols)
-                      .replace("${HistoryPage.LIMIT + 1}", str(self.limit + 1)))
+        filters = re.search(r'val filter = if \(idx == null\) "([^"]+)" else "([^"]+)"', src)
+        template = (select.replace("$COLS", cols)
+                    .replace("${HistoryPage.LIMIT + 1}", str(self.limit + 1)))
+        self.recovery = template.replace("$filter", filters[1])
+        self.query = template.replace("$filter", filters[2])
         self.upsert = re.search(r'const val INSERT = "([^"]+)"', src)[1]
         self.db = sqlite3.connect(":memory:")
         self.addCleanup(self.db.close)
@@ -131,6 +134,22 @@ class HistorySQL(unittest.TestCase):
             self.db.execute(self.upsert, ("messages", after, "A", b"new", b"m"))
         self.assertEqual(calls, 157)
         self.assertListEqual(found, sorted(keys))
+
+    def test_recovery_scan_includes_every_chat_and_orphan_across_pages(self):
+        keys = [token(i) for i in range(3 * self.limit + 1)]
+        for i, key in enumerate(keys):
+            idx = ("visible", "hidden", None)[i % 3]
+            self.db.execute(self.upsert, ("messages", key, idx, b"value", b"meta"))
+            self.db.execute(self.upsert, ("blobs", key, None, b"private", b"meta"))
+        found = []
+        for _ in range(4):
+            after = found[-1] if found else ""
+            rows = self.db.execute(self.recovery, ("messages", after)).fetchall()
+            self.assertLessEqual(len(rows), self.limit + 1)
+            self.assertTrue(all(r[2] == b"value" for r in rows))
+            found.extend(r[0] for r in rows[:self.limit])
+        self.assertListEqual(found, sorted(keys))
+        self.assertEqual(self.db.execute(self.recovery, ("messages", found[-1])).fetchall(), [])
 
     def test_blob_preview_and_empty_conversation(self):
         value = bytes(1024 * 1024 + 1)

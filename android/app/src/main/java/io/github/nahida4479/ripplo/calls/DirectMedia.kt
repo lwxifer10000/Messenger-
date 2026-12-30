@@ -1,6 +1,7 @@
 package io.github.nahida4479.ripplo.calls
 
 import android.content.Context
+import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.SystemClock
@@ -13,6 +14,7 @@ internal class DirectCamera(
     private val egl: EglBase.Context,
     private val allowed: () -> Boolean,
     private val dispatch: (() -> Unit) -> Unit,
+    private val allowFull: () -> Boolean,
     private val fail: () -> Unit,
 ) {
     private var observer: CapturerObserver? = null
@@ -24,10 +26,12 @@ internal class DirectCamera(
         else Camera1Enumerator(true)
     }
     private data class Lens(val name: String, val fps: Int, val fast: android.util.Range<Int>?,
-                            val reduced: android.util.Range<Int>?)
+                            val reduced: android.util.Range<Int>?, val full: Boolean)
     private val names = mutableMapOf<Boolean, Lens>()
     private val pressure = HdCapturePressure()
     @Volatile var captureFps = 0
+        private set
+    @Volatile var fullCapture = false
         private set
     private val conservative = mutableSetOf<Boolean>()
     private var requestedFront = true
@@ -40,13 +44,15 @@ internal class DirectCamera(
     private fun lens(front: Boolean): Lens? {
         names[front]?.let { return it }
         var best: Lens? = null
+        val seekFull = enumerator is Camera2Enumerator && allowFull()
         for (name in enumerator.deviceNames) {
-            val max = runCatching {
+            val formats = runCatching {
                 val matches = if (front) enumerator.isFrontFacing(name) else enumerator.isBackFacing(name)
                 if (!matches) return@runCatching null
-                enumerator.getSupportedFormats(name)?.filter { HdProfile.supports(it.width, it.height) }
-                    ?.maxOfOrNull { it.framerate.max }
+                enumerator.getSupportedFormats(name)
             }.getOrNull() ?: continue
+            val max = formats.filter { HdProfile.supports(it.width, it.height) }
+                .maxOfOrNull { it.framerate.max } ?: continue
             val ranges = if (enumerator !is Camera2Enumerator) null else runCatching {
                 context.getSystemService(CameraManager::class.java).getCameraCharacteristics(name)
                     .get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
@@ -56,13 +62,25 @@ internal class DirectCamera(
                 ranges?.maxOfOrNull { HdProfile.normalRate(it.second) } ?: HdProfile.BASE_FPS
             val fps = HdProfile.captureRate(max, normal)
             val chosen = HdProfile.fastRange(fps, ranges.orEmpty())
-            if (best == null || fps > best.fps) {
-                val lower = chosen?.let { HdProfile.reducedRange(it, ranges.orEmpty()) }
+            val lower = chosen?.let { HdProfile.reducedRange(it, ranges.orEmpty()) }
+            // Require a genuine ordinary SurfaceTexture stream, not a sensor
+            // maximum advertised only in constrained high-speed mode.
+            val full = seekFull && lower != null && runCatching {
+                val f = formats.firstOrNull {
+                    it.width == HdDefinition.WIDTH && it.height == HdDefinition.HEIGHT
+                } ?: return@runCatching false
+                val map = context.getSystemService(CameraManager::class.java).getCameraCharacteristics(name)
+                    .get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return@runCatching false
+                val size = android.util.Size(f.width, f.height)
+                val nanos = map.getOutputMinFrameDuration(SurfaceTexture::class.java, size)
+                HdDefinition.sensor60(nanos, f.framerate.max)
+            }.getOrDefault(false)
+            if (best == null || fps > best.fps || full) {
                 best = Lens(name, fps,
                     chosen?.let { android.util.Range(it.first, it.second) },
-                    lower?.let { android.util.Range(it.first, it.second) })
+                    lower?.let { android.util.Range(it.first, it.second) }, full)
             }
-            if (fps == HdProfile.FPS) break
+            if (full || (!seekFull && fps == HdProfile.FPS)) break
         }
         if (best != null) names[front] = best
         return best
@@ -87,7 +105,7 @@ internal class DirectCamera(
     // Retry once at 30 without renegotiating or stopping the voice track.
     private fun recover(id: Int) = dispatch {
         if (id == ticket && allowed()) {
-            if (captureFps > HdProfile.BASE_FPS && conservative.add(currentFront)) {
+            if ((fullCapture || captureFps > HdProfile.BASE_FPS) && conservative.add(currentFront)) {
                 setEnabled(false)
                 if (allowed()) runCatching { setEnabled(true) }.onFailure { fail() }
             } else fail()
@@ -129,6 +147,7 @@ internal class DirectCamera(
             ticket++
             switching = false
             pressure.pause()
+            fullCapture = false
             captureFps = 0
             fast?.close()
             fast = null
@@ -152,7 +171,8 @@ internal class DirectCamera(
             try {
                 val startRange = if (pressure.reduced) chosen.reduced ?: chosen.fast else chosen.fast
                 captureFps = HdProfile.normalRate(startRange.upper)
-                val session = FastCamera(context, chosen.name, currentFront, startRange,
+                fullCapture = chosen.full && !pressure.reduced && allowFull()
+                val session = FastCamera(context, chosen.name, currentFront, fullCapture, startRange,
                     helper, requireNotNull(observer)) { recover(id) }
                 fast = session
                 session.start()
@@ -179,8 +199,8 @@ internal class DirectCamera(
     }
 }
 
-/** Fixed HD output surfaces. A change in the remote encoder's bandwidth
- * allocation must not reallocate Flutter's buffer or move the picture. */
+/** Keep the same Flutter texture. Only explicit HD and Full HD sizes
+ * are exposed even when WebRTC scales down individual frames. */
 internal class DirectSink(
     private val surface: Surface,
     private val self: Boolean,
@@ -189,7 +209,7 @@ internal class DirectSink(
     private val renderer = EglRenderer(if (self) "DirectPreview" else "DirectRemote")
     private val timing = HdPlayout()
     private var gate: HdSwapGate? = null
-    @Volatile private var portrait: Boolean? = null
+    @Volatile private var size: Pair<Int, Int>? = null
     @Volatile private var enabled = false
     @Volatile private var paused = false
 
@@ -204,6 +224,7 @@ internal class DirectSink(
     }
 
     fun resume() {
+        size = null
         resetTiming()
         paused = false
     }
@@ -225,11 +246,9 @@ internal class DirectSink(
         renderer.addRenderListener {
             if (enabled && !paused) {
                 gate?.swapped()
-                val vertical = portrait == true
-                val fps = timing.rendered(SystemClock.elapsedRealtime(), vertical)
-                if (fps >= 0) report(
-                    if (vertical) HdProfile.HEIGHT else HdProfile.WIDTH,
-                    if (vertical) HdProfile.WIDTH else HdProfile.HEIGHT, fps)
+                val current = size ?: return@addRenderListener
+                val fps = timing.rendered(SystemClock.elapsedRealtime(), current.second > current.first)
+                if (fps >= 0) report(current.first, current.second, fps)
             }
         }
         renderer.createEglSurface(surface)
@@ -249,12 +268,16 @@ internal class DirectSink(
         if (w <= 0 || h <= 0) return
         val vertical = h > w
         if (self && !timing.submitPreview(SystemClock.elapsedRealtime(), vertical)) return
-        if (portrait != vertical) {
-            val width = if (vertical) HdProfile.HEIGHT else HdProfile.WIDTH
-            val height = if (vertical) HdProfile.WIDTH else HdProfile.HEIGHT
+        val full = maxOf(w, h) == HdDefinition.WIDTH && minOf(w, h) == HdDefinition.HEIGHT
+        val wide = if (full) HdDefinition.WIDTH else HdProfile.WIDTH
+        val short = if (full) HdDefinition.HEIGHT else HdProfile.HEIGHT
+        val width = if (vertical) short else wide
+        val height = if (vertical) wide else short
+        val current = size
+        if (current == null || current.first != width || current.second != height) {
             renderer.setLayoutAspectRatio(width.toFloat() / height)
             report(width, height, null)
-            portrait = vertical
+            size = width to height
         }
         // EglRenderer applies rotation once and replaces pending stale frames.
         renderer.onFrame(frame)

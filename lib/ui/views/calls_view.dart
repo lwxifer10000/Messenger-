@@ -11,6 +11,54 @@ import '../components/call_controls.dart';
 import '../shared_widgets.dart';
 import '../ui_request_state.dart';
 
+// Legacy rows have no quality field. Never interpolate arbitrary data
+// from a restored history entry into the diagnostics panel.
+String callQualityDetails(Object? raw) {
+  if (raw is! Map) return '';
+  int? read(String key, int limit) {
+    final n = raw[key];
+    return n is int && n >= 0 && n <= limit ? n : null;
+  }
+
+  final averages = [
+    if (read('rtt', 30000) case final int ms) t('callRoundTrip', {'ms': ms}),
+    if (read('jitter', 30000) case final int ms) t('callVoiceJitter', {'ms': ms}),
+    if (read('loss', 100) case final int n) t('loss210', {'n': n}),
+  ];
+  final events = [
+    if (read('interruptions', 9999) case final int n)
+      t('callInterruptions', {'n': n}),
+    if (raw['stall'] == 1) t('callMediaStalled'),
+    if (raw['ice'] == 1) t('callIceInterrupted'),
+    if (raw['torVideoLost'] == 1) t('callOnionInterrupted'),
+    if (raw['camera'] == 1) t('callCameraInterrupted'),
+    if (raw['upload'] == 1) t('callUploadLimited'),
+    if (raw['power'] == 1) t('callVideoDevice'),
+  ];
+  final cause = switch (read('cause', 5)) {
+    1 => 'callPeerLost',
+    2 => 'callTimeoutLost',
+    3 => 'callTransportLost',
+    4 => 'callSetupLost',
+    5 => 'callInviteLost',
+    _ => null,
+  };
+  final height = read('height', 1080), fps = read('fps', 60);
+  final routes = [
+    if (raw['webrtc'] == 1) 'WebRTC',
+    if (raw['tor'] == 1) 'Tor',
+  ];
+  return [
+    if (routes.isNotEmpty) routes.join(' · '),
+    if (cause != null) t(cause),
+    if (averages.isNotEmpty) [t('callAverage'), ...averages].join(' · '),
+    if (read('peakLoss', 100) case final int n) t('callPeakLoss', {'n': n}),
+    if (height != null && fps != null)
+      t('callPeakVideo', {'h': height, 'fps': fps}),
+    if (events.isNotEmpty) events.join(' · '),
+  ].join('\n');
+}
+
 class CallsView extends StatefulWidget {
   const CallsView({
     super.key,
@@ -302,11 +350,13 @@ class _CallsViewState extends State<CallsView> {
             .whereType<String>(),
     };
     final access = group ? null : core.callAccess(id);
+    final revision = storage.callRevision.value;
+    final state = widget.state;
     final action = await showGeneralDialog<String>(
       context: context,
       pageBuilder: (ctx, _, _) {
         void done(String key) => Navigator.pop(ctx, key);
-        return RSheet(
+        final sheet = RSheet(
           label: name,
           onDismiss: () => Navigator.pop(ctx),
           children: [
@@ -376,6 +426,28 @@ class _CallsViewState extends State<CallsView> {
             ),
           ],
         );
+        // A modal lives above the list. Retire its snapshot as soon as the
+        // source is hidden, locked, deleted or replaced.
+        return ListenableBuilder(
+          listenable: Listenable.merge([state, storage.callRevision]),
+          child: sheet,
+          builder: (context, child) {
+            if (mounted &&
+                identical(storage, core.dbOrNull) &&
+                identical(storage, db) &&
+                revision == storage.callRevision.value &&
+                !state.lockedCall &&
+                !state.hidesChat(id)) {
+              return child!;
+            }
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
+                Navigator.pop(context);
+              }
+            });
+            return const SizedBox.shrink();
+          },
+        );
       },
     );
     if (!mounted ||
@@ -395,13 +467,15 @@ class _CallsViewState extends State<CallsView> {
 
   String describe(HistoryRow r) {
     final call = r['callRecord'] as Map;
-    return [
+    final quality = callQualityDetails(call['quality']);
+    final description = [
       t(call['dir'] == 'in' ? 'callsIn' : 'callsOut'),
       t(call['video'] == true ? 'videoCall' : 'audioCall'),
       if (call['reason'] != 'ended') t('call_${call['reason']}'),
       fmtDur(call['ms'] as int),
       if (call['route'] != null) call['route'],
     ].join(' · ');
+    return quality.isEmpty ? description : '$description\n$quality';
   }
 
   Widget row(List<HistoryRow> rows, String id, String name, Contact? peer) {

@@ -1792,13 +1792,13 @@ class ChatViewState extends State<ChatView> {
     _xfHosts.clear();
     _xfCards.clear();
     if (!widget.live || isGroup || _selected.isNotEmpty) return;
-    final groups = <(String, String, String, int), List<Msg>>{};
+    final groups = <(String, String, String, int, int), List<Msg>>{};
     for (final m in rows) {
       final part = XftpPart.fromRow(m);
       if (part == null || m.chatId != id || _reactions.containsKey(m.id)) {
         continue;
       }
-      (groups[(m.from, part.group, part.name, part.total)] ??= []).add(m);
+      (groups[(m.from, part.group, part.name, part.total, part.unit)] ??= []).add(m);
     }
     for (final group in groups.values) {
       final host = group.last.id;
@@ -1841,12 +1841,16 @@ class ChatViewState extends State<ChatView> {
           if (info is! Map || info['group'] != part.group || item.from != anchor.from) {
             continue;
           }
-          status.add(item, id, percent: api.core.xftp.progress(item)?.percent ?? 0);
+          final rate = api.core.xftp.progress(item);
+          status.add(item, id, percent: rate?.percent ?? 0, speed: rate?.speed ?? 0);
           if (item.status == 'xftpUnknown') unknown = item;
         }
         final pending = unknown;
         final ready = status.complete == part.count;
-        final resume = status.resumable && !_preparingXftp &&
+        final sending = outgoing ? api.core.xftp.sending(part) : null;
+        final paused = (sending ?? _xfQueue)?.paused == true;
+        final eta = paused ? null : status.remainingSeconds;
+        final resume = status.resumable && !_preparingXftp && sending == null &&
             data.connectionState != ConnectionState.waiting;
         final missing = status.known < part.count;
         final action = status.broken ? 'xftpIncomplete'
@@ -1865,7 +1869,7 @@ class ChatViewState extends State<ChatView> {
             fire(_openXftp(anchor, combine: part, download: !ready));
           }
         }
-        final disabled = status.broken || _preparingXftp ||
+        final disabled = status.broken || _preparingXftp || sending != null ||
             (!ready && !resume && pending == null && (outgoing || missing));
         final label = Att(st.map({
           'kind': 'file', 'name': part.name, 'size': part.total,
@@ -1889,6 +1893,11 @@ class ChatViewState extends State<ChatView> {
             const SizedBox(height: 4),
             Text('XFTP · ${status.percent}% · ${status.complete}/${part.count}',
                 style: _s(context, 12, fg)),
+            if (eta != null)
+              Text(t('streamEta', {'time': transferTime(eta)}),
+                  style: _s(context, 12, fg)),
+            if (sending != null && !identical(sending, _xfQueue))
+              SizedBox(width: 230, child: _xftpProgress(sending)),
             if (outgoing && ready)
               Text(t(status.allDelivered ? 'status_delivered' : 'status_xftpSent'),
                   style: _s(context, 12, fg)),
@@ -1915,6 +1924,7 @@ class ChatViewState extends State<ChatView> {
   }
 
   bool _preparingXftp = false;
+  bool _retainXftp = true;
   XftpQueue? _xfQueue;
   Msg? _xfResumeAnchor;
   final _xfPending = <({String peer, String token, String name, int size})>[];
@@ -1927,15 +1937,15 @@ class ChatViewState extends State<ChatView> {
     _xfPending.clear();
   }
 
-  Widget _xftpProgress() {
-    final queue = _xfQueue;
+  Widget _xftpProgress([XftpQueue? automatic]) {
+    final queue = automatic ?? _xfQueue;
     if (queue == null || queue.total < 2) return Text(t('xftpPreparing'));
     return Row(children: [
       Expanded(child: Text(
         'XFTP ${queue.started}/${queue.total} · '
-        '${t(queue.verifying ? 'xftpVerifying' : queue.paused ? 'xftpPaused' : 'xftpQueue')}',
+        '${t(queue.paused ? 'xftpPaused' : queue.verifying ? 'xftpVerifying' : 'xftpQueue')}',
       )),
-      if (queue.started < queue.total && !queue.stopped) ...[
+      if (!queue.stopped && (queue.started < queue.total || queue.onPause != null || queue.paused)) ...[
         RIconBtn(
           icon: queue.paused ? LucideIcons.play : LucideIcons.pause,
           label: t(queue.paused ? 'xftpResume' : 'xftpPause'),
@@ -1944,7 +1954,7 @@ class ChatViewState extends State<ChatView> {
         RIconBtn(
           icon: LucideIcons.x,
           label: t('xftpStop'),
-          onTap: () => setState(queue.stop),
+          onTap: () => setState(queue.cancel),
         ),
       ],
     ]);
@@ -1969,8 +1979,11 @@ class ChatViewState extends State<ChatView> {
         mounted && id == peer && identical(api.core, core) &&
         !mediaLocked && widget.lock?.locked != true && st.call == null;
     final peer = batch.first.peer;
+    final counts = {
+      for (final pick in batch) pick.token: core.xftp.partCount(peer, pick.size, resume: resume),
+    };
     final queue = XftpQueue(
-      batch.fold<int>(0, (n, pick) => n + XftpPart.countFor(pick.size)),
+      counts.values.fold<int>(0, (n, count) => n + count),
       () => canContinue(peer),
       () => setState(() {}),
     );
@@ -1991,7 +2004,7 @@ class ChatViewState extends State<ChatView> {
         }
         batch.removeAt(0);
         await core.xftp.send(pick.peer, pick.name, pick.size, pick.token,
-            queue: queue, resume: resume);
+            queue: queue, resume: resume, retain: _retainXftp, counted: counts[pick.token]);
       }
     } catch (error) {
       if (!queue.stopped && mounted && widget.live && !mediaLocked) {
@@ -2988,13 +3001,20 @@ class ChatViewState extends State<ChatView> {
                 for (final pick in _xfPending)
                   Text(
                     '${pick.name} · ${fileSizeLabel(pick.size)}'
-                    '${pick.size > xftpLimit ? ' · ${t('xftpParts', {'n': XftpPart.countFor(pick.size)})}' : ''}',
+                    '${pick.size > xftpLimit ? ' · ${t('xftpParts', {'n': api.core.xftp.partCount(pick.peer, pick.size, resume: _xfResumeAnchor)})}' : ''}',
                     style: _s(context, 15, c.text),
                   ),
                 Text(t('xftpHint'), style: _s(context, 14, c.text2)),
-                if (_xfPending.any((pick) => pick.size > xftpLimit))
+                if (_xfPending.any((pick) => pick.size > xftpLimit)) ...[
                   Text(t(_xfResumeAnchor == null ? 'xftpPartsHint' : 'xftpResumeHint'),
                       style: _s(context, 14, c.text2)),
+                  Row(children: [
+                    Expanded(child: Text(t('xftpAuto231'), style: _s(context, 14, c.text))),
+                    RSwitch(value: _retainXftp, label: t('xftpAuto231'),
+                        onChanged: (v) => setState(() => _retainXftp = v)),
+                  ]),
+                  Text(t('xftpAutoHint231'), style: _s(context, 13, c.text2)),
+                ],
                 const SizedBox(height: 12),
                 RSheetActions(
                   children: [

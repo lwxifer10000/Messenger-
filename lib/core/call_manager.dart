@@ -11,6 +11,7 @@ import '../crypto/contact_card_codec.dart';
 import '../util/byte_encoding.dart';
 import '../util/js_compat.dart' as js;
 import 'call_audio_engine.dart';
+import 'call_diagnostics.dart';
 import 'app_state.dart';
 import 'call_video.dart';
 import 'direct_call.dart';
@@ -132,6 +133,7 @@ class _Call {
   bool alertBlocked = false;
   int lastSeq = -1;
   final timing = VoiceTiming();
+  final diagnostics = CallDiagnostics();
   int reordered = 0;
   int missed = 0;
   Timer? reorderTimer;
@@ -235,6 +237,12 @@ class Calls {
   final void Function(String peer, String reason, int ms) log;
   final Map<String, int> _t;
   _Call? _cur;
+  // Read only synchronously from log(), before this call is retired.
+  Map<String, int>? get finishedQuality {
+    final c = _cur;
+    return c != null && c.done ? c.diagnostics.snapshot() : null;
+  }
+
   Object? _micRequest;
   final Future<bool> Function(String peer, String id)? beforeMedia;
   final void Function(String peer, String id)? onFinished;
@@ -413,6 +421,8 @@ class Calls {
   static Future<void> _noMic() async {}
 
   void _set(Map<String, Object?> patch) {
+    final c = _cur;
+    if (c != null && c.live && !c.done) c.diagnostics.update(patch);
     final current = state.call;
     if (current != null &&
         patch.entries.every(
@@ -442,8 +452,10 @@ class Calls {
     }
   }
 
-  void _finish(_Call c, String reason, String? tell) {
+  void _finish(_Call c, String reason, String? tell, {bool timeout = false}) {
     if (c.done) return;
+    c.diagnostics.route(state.call?['reserveRoute']);
+    c.diagnostics.finish(reason, lastStage, peer: tell == null, timeout: timeout);
     c.done = true;
     c.retryOffer?.cancel();
     c.progressRetry?.cancel();
@@ -552,6 +564,7 @@ class Calls {
     if (c.role == 1) unawaited(_callCue(c, connected: true));
     if (c.preferRelayUntil > 0) c.preferRelayUntil = _elapsed + 6000;
     final route = state.call?['reserveRoute'];
+    c.diagnostics.route(route);
     if (route != null || state.call?['frameTransport'] == true) {
       c.directCapable = false;
     }
@@ -700,6 +713,12 @@ class Calls {
             sample[name] = value;
           }
         }
+        // Even identical reports are distinct samples for the average.
+        c.diagnostics.voice(
+          rtt: sample['roundTripMs'],
+          jitter: sample['voiceJitterMs'],
+          loss: sample['lossPercent'],
+        );
         if (!mapEquals(state.call?.stats, sample)) {
           _set({'stats': sample});
         }
@@ -719,6 +738,7 @@ class Calls {
       case 'cameraOff':
         c.video?.stop();
       case 'mediaStall':
+        if (c.nativeMedia) c.diagnostics.stalled();
         // Preserve the call if the authenticated recovery route is unavailable.
         final now = _elapsed;
         final last = c.lastStallRepair;
@@ -751,6 +771,7 @@ class Calls {
         final old = c.media;
         final wasStarted = old?.started == true;
         final wasConnected = old?.connected == true;
+        if (wasConnected && data == 'ice') c.diagnostics.failedIce();
         if (wasConnected &&
             data == 'ice' &&
             (wifiRole(c.peer, c.idB64) != null ||
@@ -984,6 +1005,7 @@ class Calls {
   void _tick(_Call c) {
     if (!c.live || c.done || !identical(c, _cur)) return;
     final now = _elapsed;
+    c.diagnostics.route(state.call?['reserveRoute']);
     // A LAN neighbor can disappear briefly during network selection. Restore
     // the control when a permitted route returns, without starting capture.
     if (c.reopenVideo &&
@@ -1033,7 +1055,7 @@ class Calls {
       // Bound repair by the original disconnect time, just as for Opus.
       if (c.mediaDisconnectedAt != null &&
           now - c.mediaDisconnectedAt! >= _t['recovery']!) {
-        _finish(c, 'lost', 'end');
+        _finish(c, 'lost', 'end', timeout: true);
         return;
       }
       c.video?.tick(3);
@@ -1059,7 +1081,7 @@ class Calls {
                 ? _t['silence']!
                 : _t['first']!) ||
         !awaitingMedia && c.goneAt != 0 && now - c.goneAt >= _t['gone']!) {
-      _finish(c, 'lost', 'end');
+      _finish(c, 'lost', 'end', timeout: true);
       return;
     }
     if (!present || c.heard && now - c.lastRx >= 2000) {
@@ -1131,6 +1153,14 @@ class Calls {
         ? 'none'
         : '';
     final link = path?.call(c.peer, c.node);
+    c.diagnostics.voice(
+      rtt: link != null && link.rttMs > 0 &&
+          (state.call?['reserveRoute'] == null || isInternetCall(link))
+          ? link.rttMs
+          : null,
+      jitter: samples == 0 ? null : c.timing.jitterMs,
+      loss: loss,
+    );
     _set({
       'stats': {...st, 'reordered': c.reordered, 'missed': c.missed,
         'lossPercent': ?loss, 'voiceJitterMs': ?c.timing.jitterMs},

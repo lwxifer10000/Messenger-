@@ -50,6 +50,7 @@ import io.github.nahida4479.ripplo.data.BackupEngine
 import io.github.nahida4479.ripplo.data.BackupRotation
 import io.github.nahida4479.ripplo.data.BackupFormat
 import io.github.nahida4479.ripplo.data.Inbox
+import io.github.nahida4479.ripplo.data.BackupInspection
 import io.github.nahida4479.ripplo.data.NativeStore
 import io.github.nahida4479.ripplo.mesh.MeshEngine
 import io.github.nahida4479.ripplo.mesh.MeshService
@@ -195,11 +196,14 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         "dbGet" to ::dbGet,
         "dbHas" to ::dbHas,
         "dbRestoreBlob" to ::dbRestoreBlob,
+        "dbRestoreBlobs" to ::dbRestoreBlobs,
+        "dbRecoveryPage" to ::dbRecoveryPage,
         "dbXftpIntent" to ::dbXftpIntent,
         "dbDel" to ::dbDel,
         "dbKeys" to ::dbKeys,
         "dbAll" to ::dbAll,
         "dbByIdx" to ::dbByIdx,
+        "dbFileVersions" to ::dbFileVersions,
         "dbCount" to ::dbCount,
         "authAvailable" to ::authAvailable,
         "authenticate" to ::authenticate,
@@ -1668,6 +1672,33 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         }
     }
 
+    private fun dbRecoveryPage(call: Call) {
+        run(storeExec, call) {
+            val (rows, next) = db().messagePage(null, call.getString("after"))
+            rowsResult(rows).apply { if (next != null) put("next", next) }
+        }
+    }
+
+    private fun dbRestoreBlobs(call: Call) {
+        run(storeExec, call) {
+            val files = call.getArray("rows") ?: throw IllegalArgumentException("bad_args")
+            require(files.length() in 1..BackupInspection.MAX_FILES)
+            var remaining = BackupInspection.MAX_BYTES
+            val rows = List(files.length()) { i ->
+                val row = files.getJSONObject(i)
+                val encoded = row.getString("value")
+                require(encoded.length <= ((remaining + 28 + 2) / 3) * 4)
+                val value = Base64.decode(encoded, Base64.NO_WRAP)
+                require(value.size in 29..(remaining + 28))
+                remaining -= value.size - 28
+                NativeStore.RecoveryRow(row.getString("key"), value, row.getString("id"),
+                    row.getString("peer"), Base64.decode(row.getString("expected"), Base64.NO_WRAP),
+                    if (row.isNull("message")) null else Base64.decode(row.getString("message"), Base64.NO_WRAP))
+            }
+            JSONObject().put("inserted", db().restoreMissingBlobs(rows))
+        }
+    }
+
     private fun dbXftpIntent(call: Call) {
         run(storeExec, call) {
             fun bytes(key: String) = Base64.decode(need(call, key), Base64.NO_WRAP)
@@ -1712,6 +1743,15 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
 
     private fun dbAll(call: Call) {
         run(storeExec, call) { rowsResult(db().all(need(call, "store"))) }
+    }
+
+    private fun dbFileVersions(call: Call) {
+        run(storeExec, call) {
+            val ids = call.getArray("ids") ?: throw IllegalArgumentException("bad_args")
+            require(ids.length() in 1..64)
+            val versions = db().fileVersions(need(call, "peer"), List(ids.length()) { ids.getString(it) })
+            JSONObject().put("versions", JSONArray(versions))
+        }
     }
 
     private fun dbByIdx(call: Call) {

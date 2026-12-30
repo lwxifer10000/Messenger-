@@ -1,4 +1,15 @@
-# Messenger 0.66.230 · stabilizare Android ARM64
+# Messenger 0.66.231 · Android ARM64
+
+Pachetul este `org.meshchat.messenger.stable` (6831). Compilarea de verificare produce un APK nesemnat.
+
+- **Fișiere mari.** La confirmare poți dezactiva reluarea automată. Dacă Android acordă acces persistent la citire, Messenger poate continua o serie XFTP începută după repornirea aplicației, în prim-plan, după deblocare. Verifică profilul, identitatea contactului, toate părțile deja trimise și conținutul întregului fișier. La un rezultat incert, trimiterea nu se repetă. Accesul expiră pentru reluare după șapte zile, iar permisiunile expirate se curăță la pornire. Rămâne disponibilă reselectarea manuală. Referințele de acces nu intră în copia de siguranță.
+- **Pauză și progres.** Verificarea și criptarea locală se pot opri între blocuri de 256 KiB. SimpleX termină operația de rețea deja predată. După confirmarea compatibilității prin mesajele criptate existente, seriile noi folosesc părți de 64 MiB în loc de 512 MiB. Seriile începute își păstrează formatul. Estimarea pentru întregul fișier se afișează cât timp există o viteză recentă.
+- **Apeluri.** Apelul video direct încearcă 1080p la 60 de cadre pe secundă numai dacă ambele telefoane, camera, codecurile, temperatura și rețeaua permit. La deteriorarea condițiilor, calitatea video scade pentru a păstra sunetul. Istoricul local criptat al apelului include măsurători disponibile, reconectări, limitări și motivul observat la întrerupere. Mesajele online rămân pe SimpleX prin Tor.
+- **Galerie.** Indexul local criptat compară în loturi versiunile mesajelor și recitește paginile schimbate. Se poate reconstrui din istoric și este exclus din arhivă.
+- **Restaurare.** Pentru același cont și același seif se pot alege până la 32 de atașamente interne lipsă, cel mult 20 MiB cumulat. Verificarea arhivei precedă confirmarea. Restaurarea este atomică și se oprește dacă datele s-au schimbat. Fișierele externe și transferurile XFTP sunt excluse.
+- **Verificare pe dispozitive.** Sunt necesare două telefoane pentru a măsura apelurile lungi, schimbarea rețelei și a ieșirii audio, funcționarea cu ecranul blocat, consumul și temperatura. Pentru transferuri de 1–8 GiB trebuie încercate inclusiv repornirea, revocarea accesului și modificarea sursei.
+
+## Istoric 0.66.230
 
 Pachetul este `org.meshchat.messenger.stable` (6830). Compilarea de verificare produce un APK nesemnat.
 

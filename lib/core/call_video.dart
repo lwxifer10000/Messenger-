@@ -326,8 +326,9 @@ class CallVideo {
     if (self && (!_enabled || !_requested)) return;
     final w = data['width'], h = data['height'];
     final fps = data['fps'], id = data['texture'];
-    final portrait = w == 720 && h == 1280;
-    if (!portrait && !(w == 1280 && h == 720) ||
+    final portrait = (w == 720 && h == 1280) || (w == 1080 && h == 1920);
+    final landscape = (w == 1280 && h == 720) || (w == 1920 && h == 1080);
+    if (!portrait && !landscape ||
         fps is! int ||
         fps < 0 ||
         id is! int ||

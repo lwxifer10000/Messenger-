@@ -5,6 +5,7 @@ import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/ui/views/calls_view.dart';
 import 'package:ripplo/translations.dart';
 import 'package:ripplo/core/messenger_core.dart';
+import 'package:ripplo/core/call_diagnostics.dart';
 import 'package:ripplo/ui/ui_request_state.dart';
 import 'package:ripplo/ui/shared_widgets.dart';
 import 'package:ripplo/util/byte_encoding.dart' show b64, random;
@@ -27,6 +28,62 @@ HistoryRow entry(String peer, int i) => {
 };
 
 void main() {
+  test('quality stays with its encrypted row and only uses bounded fields', () async {
+    final raw = MemoryRawStore();
+    Db open() => Db(raw, Vault(List.filled(32, 7)));
+    final db = open();
+    final quality = CallDiagnostics()
+      ..voice(rtt: 150, jitter: 10, loss: 0)
+      ..voice(rtt: 250, jitter: 20, loss: 20)
+      ..voice(rtt: 'private', jitter: -2, loss: 101)
+      ..route('Tor · Onion Audio')
+      ..update({'directRtc': true, 'reconnecting': true})
+      ..update({'reconnecting': true, 'videoProblem': 'callTorVideoLost'})
+      ..update({
+        'reconnecting': false,
+        'videoStats': {
+          'width': 1080, 'height': 1920, 'fps': 58,
+          'deviceLimited': true, 'id': 'private',
+        },
+      })
+      ..update({'videoStats': {'width': 1280, 'height': 720, 'fps': 60}})
+      ..update({'reconnecting': true, 'peer': 'private'})
+      ..finish('lost', 'private', peer: true);
+    expect(quality.snapshot(), {
+      'rtt': 200, 'jitter': 15, 'loss': 10, 'peakLoss': 20, 'interruptions': 2,
+      'tor': 1, 'webrtc': 1, 'torVideoLost': 1, 'power': 1,
+      'height': 1080, 'fps': 58, 'cause': 1,
+    });
+    final record = entry('peer', 2);
+    (record['callRecord'] as Map)['quality'] = quality.snapshot();
+    await db.putMsg(record);
+    final bytes = (await raw.all('messages')).single.$2;
+    expect(String.fromCharCodes(bytes), isNot(contains('peakLoss')));
+    final next = open();
+    final restored = (await next.recentCalls()).single['callRecord'] as Map;
+    expect(restored['quality'], quality.snapshot());
+    final details = callQualityDetails(restored['quality']);
+    expect(details, contains(t('callPeerLost')));
+    expect(details, contains(t('callOnionInterrupted')));
+    expect(details, contains(t('callPeakVideo', {'h': 1080, 'fps': 58})));
+    expect(details, contains(t('callVoiceJitter', {'ms': 15})));
+    expect(details, isNot(contains('private')));
+    await next.delMsg('record2');
+    expect(await open().recentCalls(), isEmpty);
+    expect(await raw.all('messages'), isEmpty);
+  });
+
+  test('missed calls, invalid historical reports and unrelated errors stay empty', () {
+    final diagnostics = CallDiagnostics()..finish('missed', 'ice');
+    expect(diagnostics.snapshot(), isNull);
+    expect(callQualityDetails(null), isEmpty);
+    expect(callQualityDetails({'loss': 105, 'cause': 'private', 'rtt': -1}), isEmpty);
+    diagnostics.finish('unreachable', 'ice');
+    expect(callQualityDetails(diagnostics.snapshot()), t('callSetupLost'));
+    diagnostics.finish('unreachable', 'sendFailed');
+    expect(callQualityDetails(diagnostics.snapshot()), t('callInviteLost'));
+  });
+
   test(
     'encrypted recent calls survive reopening, concurrent writes, deletion and repeats',
     () async {
@@ -147,7 +204,9 @@ void main() {
         await a.core.addContactFromLink(b.link);
         final db = a.core.db;
         await db.putMsg(entry(b.id, 1));
-        await db.putMsg(entry(b.id, 2));
+        final video = entry(b.id, 2);
+        (video['callRecord'] as Map)['quality'] = {'jitter': 37};
+        await db.putMsg(video);
         String? opened;
         await pumpScreen(
           tester,
@@ -159,8 +218,14 @@ void main() {
           theme: brightness,
         );
         await tester.pumpAndSettle();
+        final jitter = t('callVoiceJitter', {'ms': 37});
+        expect(find.textContaining(jitter), findsNothing);
+        await tester.tap(find.textContaining('1:05'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining(jitter), findsOneWidget);
         a.core.chatOf(b.id)!['vaultHidden'] = true;
         await tester.pumpAndSettle();
+        expect(find.textContaining(jitter), findsNothing);
         expect(find.text('Dan'), findsNothing);
         expect(find.textContaining('1:05'), findsNothing);
         a.core.chatOf(b.id)!.remove('vaultHidden');

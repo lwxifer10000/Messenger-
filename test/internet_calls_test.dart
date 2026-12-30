@@ -1040,6 +1040,12 @@ void main() {
           a.core.hangUp();
           await waitFor(() => proxy.removed == 2);
           expect(a.core.rtc.torReport!['onionOpened'], true);
+          await a.core.db.waitForMessage(a.state.msgs(b.id)!.last.id);
+          final row = (await a.core.db.recentCalls()).first;
+          final quality = (row['callRecord'] as Map)['quality'] as Map;
+          expect(quality['tor'], 1);
+          expect(quality.values, everyElement(isA<int>()));
+          expect(quality.toString(), isNot(contains(b.id)));
           return;
         }
         await waitFor(() => replacementA.opened && replacementB.opened, 8000);

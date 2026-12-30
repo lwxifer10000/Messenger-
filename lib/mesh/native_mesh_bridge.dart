@@ -9,6 +9,11 @@ import 'meshtastic.dart';
 
 typedef Unsub = void Function();
 
+typedef RecoveryWrite = ({
+  String key, Uint8List sealed, String id, String peer,
+  Uint8List expected, Uint8List? updated,
+});
+
 sealed class InboxItem {
   const InboxItem();
 }
@@ -632,6 +637,16 @@ class MeshBridge
         'expected': b64(expected), if (updated != null) 'message': b64(updated),
       }))['inserted'] == true;
 
+  Future<bool> dbRestoreBlobs(List<RecoveryWrite> rows) async =>
+      _map(await _call('dbRestoreBlobs', {
+        'rows': [
+          for (final row in rows) {
+            'key': row.key, 'value': b64(row.sealed), 'id': row.id, 'peer': row.peer,
+            'expected': b64(row.expected), if (row.updated != null) 'message': b64(row.updated!),
+          },
+        ],
+      }))['inserted'] == true;
+
   Future<bool> dbXftpIntent(String id, String peer, Uint8List message,
       Uint8List marker, String key, Uint8List? previous, Uint8List next,
       {required bool undo}) async =>
@@ -1102,17 +1117,33 @@ class MeshBridge
   Future<List<(String, Uint8List)>> dbAll(String store) async =>
       _rows(_map(await _call('dbAll', {'store': store}))['rows']);
 
+  Future<List<String>> dbFileVersions(String peer, List<String> ids) async {
+    final result = _map(await _call('dbFileVersions', {'peer': peer, 'ids': ids}));
+    final versions = List<String>.from(result['versions'] as List);
+    if (versions.length != ids.length ||
+        versions.any((v) => v.isNotEmpty && (v.length != 44 || unb64(v).length != 32))) {
+      throw const FormatException('Invalid file versions');
+    }
+    return versions;
+  }
+
   // Only resume with an opaque index token from this query. The database
   // uses SQLite BINARY order on unpadded base64url HMACs.
   @override
-  Stream<List<(String, Uint8List)>> messagePages(String chatId) async* {
+  Stream<List<(String, Uint8List)>> messagePages(String chatId) => _messagePages(chatId);
+
+  Stream<List<(String, Uint8List)>> recoveryPages() => _messagePages(null);
+
+  Stream<List<(String, Uint8List)>> _messagePages(String? chatId) async* {
     String? cursor;
     do {
       final result = _map(
-        await _call('dbByIdx', {
-          'store': 'messages',
-          'idx': chatId,
-          'paged': true,
+        await _call(chatId == null ? 'dbRecoveryPage' : 'dbByIdx', {
+          if (chatId != null) ...{
+            'store': 'messages',
+            'idx': chatId,
+            'paged': true,
+          },
           'after': ?cursor,
         }),
       );

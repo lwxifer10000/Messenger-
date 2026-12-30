@@ -66,6 +66,44 @@ void main() {
     expect(args(), {'key': 'b', 'value': enc, 'id': 'm', 'peer': 'p', 'expected': enc});
   });
 
+  test('231 ownership scan pages every chat and rejects a repeated cursor', () async {
+    final token = 'A' * 43;
+    respond((_) => {
+      'rows': [{'key': 'm', 'value': enc}],
+      'next': token,
+    });
+    await expectLater(bridge.recoveryPages().toList(), throwsFormatException);
+    expect(calls.map((c) => c.method), ['dbRecoveryPage', 'dbRecoveryPage']);
+    expect(calls.first.arguments, isEmpty);
+    expect(calls.last.arguments, {'after': token});
+  });
+
+  test('231 one archive check and one conditional database write for a selection', () async {
+    const selection = {
+      'identity': 'current',
+      'files': [
+        {'id': 'a', 'peer': 'p', 'blob': 'x', 'size': 3},
+        {'id': 'b', 'peer': 'q', 'blob': 'y', 'size': 3},
+      ],
+    };
+    respond((_) => {'verified': true, 'sealedBlobs': {'a': enc}});
+    final report = await bridge.inspectArchive('code', attachment: selection);
+    expect(report['sealedBlobs'], {'a': enc});
+    expect(calls.single.method, 'backupRestore');
+    expect(args(), {'code': 'code', 'attachment': selection, 'verifyOnly': true});
+    calls.clear();
+    respond((_) => {'inserted': true});
+    expect(await bridge.dbRestoreBlobs([
+      (key: 'x', sealed: bytes, id: 'a', peer: 'p', expected: bytes, updated: null),
+      (key: 'y', sealed: bytes, id: 'b', peer: 'q', expected: bytes, updated: bytes),
+    ]), isTrue);
+    expect(calls.single.method, 'dbRestoreBlobs');
+    expect(args()['rows'], [
+      {'key': 'x', 'value': enc, 'id': 'a', 'peer': 'p', 'expected': enc},
+      {'key': 'y', 'value': enc, 'id': 'b', 'peer': 'q', 'expected': enc, 'message': enc},
+    ]);
+  });
+
   test('230 file transactions carry the exact preconditions in one bridge call', () async {
     respond((_) => {'inserted': true});
     final updated = Uint8List.fromList([0, 1, 2]);

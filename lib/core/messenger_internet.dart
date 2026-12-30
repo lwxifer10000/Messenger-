@@ -197,6 +197,16 @@ extension _Internet on _Base {
           (decoded['t'] != 'smpReceipt' || decoded['id'] != onionReceipt)) {
         return;
       }
+      if (lane != null && privateRoute == null && xfile == null && enabled() &&
+          const {'msg', 'smpReceipt', 'smpCheck209', 'smpProof209'}.contains(decoded['t']) &&
+          decoded['g'] == null && mobile._known(id)) {
+        final identity = contactOf(id)?.ik;
+        if (decoded['xfSlice231'] == true && identity != null) {
+          xftp._slicePeers[id] = identity;
+        } else if (decoded['t'] != 'msg') {
+          xftp._slicePeers.remove(id);
+        }
+      }
       if (enabled() &&
           state.settings.torOnion &&
           (decoded['t'] == 'msg' || decoded['t'] == 'smpReceipt')) {
