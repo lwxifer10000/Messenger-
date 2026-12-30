@@ -162,7 +162,8 @@ class ReserveCamera implements FrameCamera {
   @override
   Future<void> start(bool front, {required bool hd}) async {
     _epoch++;
-    if (await _channel.invokeMethod<bool>('reserveStart', front) != true) {
+    if (await _channel.invokeMethod<bool>('reserveStart', front)
+        .timeout(const Duration(seconds: 5)) != true) {
       throw StateError('camera');
     }
   }
@@ -225,7 +226,8 @@ class AndroidCallCamera implements CallCamera {
 
   @override
   Future<bool> permission() async =>
-      await _channel.invokeMethod<bool>('permission') == true;
+      await _channel.invokeMethod<bool>('permission')
+          .timeout(const Duration(seconds: 45), onTimeout: () => false) == true;
 
   // Keep the encrypted bytes binary across Flutter's platform boundary.
   static Future<bool> transmit(String node, Uint8List bytes) async {

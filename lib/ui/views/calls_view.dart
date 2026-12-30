@@ -147,12 +147,14 @@ class _CallsViewState extends State<CallsView> {
     final storage = db;
     if (core == null ||
         dialing ||
+        widget.state.lockedCall ||
         storage == null ||
         widget.state.hidesChat(peer)) {
       return;
     }
     bool valid() =>
         mounted &&
+        !widget.state.lockedCall &&
         !widget.state.hidesChat(peer) &&
         identical(storage, core.dbOrNull) &&
         ModalRoute.of(context)?.isCurrent != false;
@@ -378,6 +380,7 @@ class _CallsViewState extends State<CallsView> {
     );
     if (!mounted ||
         action == null ||
+        widget.state.lockedCall ||
         !identical(storage, core.dbOrNull) ||
         widget.state.hidesChat(id)) {
       return;
@@ -664,6 +667,7 @@ class _CallsViewState extends State<CallsView> {
       key: ObjectKey(db),
       future: records,
       builder: (context, snapshot) {
+        if (widget.state.lockedCall) return const SizedBox.shrink();
         final chats = {for (final c in widget.state.chats) c.id: c};
         final hidden = {
           for (final c in widget.state.chats)

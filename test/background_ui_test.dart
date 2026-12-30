@@ -38,7 +38,7 @@ void main() {
     expect(reads(), 3);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     mesh.notifyNeighbors();
-    await tester.pump(const Duration(seconds: 32));
+    await tester.pump(const Duration(hours: 24));
     expect(reads(), 3);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();

@@ -605,6 +605,9 @@ class _PeopleViewState extends State<PeopleView> {
 
   Widget _contact(Contact p) {
     final colors = context.rc;
+    final route = widget.live && !p.conflict && identical(_state, api.state) &&
+        _state.ready && !_state.lockedCall && api.core.mobile.supported &&
+        api.core.mobile.selected(p.id) ? api.core.mobile.monitorRoute(p.id) : null;
     final enabled =
         _state.call == null &&
         !p.conflict &&
@@ -653,6 +656,15 @@ class _PeopleViewState extends State<PeopleView> {
                         semanticLabel: p.conflict
                             ? _tr('Conflict de identitate', 'Identity conflict')
                             : t('verified'),
+                      ),
+                    ],
+                    if (route != null && route != 'monitorOff') ...[
+                      const SizedBox(width: 4),
+                      Tooltip(
+                        message: 'SimpleX · ${t(route)}',
+                        child: Lucide(LucideIcons.radioTower, size: 15,
+                            color: route == 'connected' ? colors.ok : colors.text2,
+                            semanticLabel: 'SimpleX · ${t(route)}'),
                       ),
                     ],
                   ],

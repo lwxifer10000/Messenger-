@@ -31,6 +31,9 @@ Future<void> groupDialog(
 }) async {
   final self = core.me.id;
   final admin = g['owner'] == self;
+  final storage = core.dbOrNull;
+  final originalRole = g.role(self);
+  final targetKey = core.contactOf(target)?.ik;
   final revision = g.revision;
   final ticket = g.handoff?['ticket'];
   final phase = g.handoff?['phase'];
@@ -45,12 +48,14 @@ Future<void> groupDialog(
       if (action == 'invite' &&
           g.members?.contains(id) == false &&
           id != self &&
+          !core.state.hidesChat(id) &&
           !g.banned(id))
         if (core.contactOf(id) case final c?
             when c.request == null && !c.conflict && c.card != null)
           c,
   ]..sort((a, b) => a.name.compareTo(b.name));
 
+  final keys = {for (final c in candidates) c.id: c.ik};
   String? error;
   await showDialog<void>(
     context: context,
@@ -62,7 +67,14 @@ Future<void> groupDialog(
             if (busy) return;
             update(() => busy = true);
             try {
-              if (g.revision != revision || core.chatOf(g.id) != g) {
+              if (core.state.lockedCall || !identical(storage, core.dbOrNull) ||
+                  g.revision != revision || !identical(core.chatOf(g.id), g) ||
+                  g.excluded || g.role(self) != originalRole ||
+                  core.contactOf(target)?.ik != targetKey ||
+                  (op == 'add' && (selected == null ||
+                      core.state.hidesChat(selected!) || !keys.containsKey(selected) ||
+                      core.contactOf(selected!)?.ik != keys[selected] ||
+                      core.contactOf(selected!)?.conflict != false))) {
                 throw StateError('changed');
               }
               await core.moderate(

@@ -8,8 +8,14 @@ extension FileCatalog on Db {
   Future<void> _addReference(String peer, String id) {
     final key = _catalogKey(peer);
     return _record('catalog', key, () async {
-      final ids = await get('kv', key);
-      if (ids is List && !ids.contains(id)) await put('kv', key, [...ids, id]);
+      try {
+        final ids = await get('kv', key);
+        if (ids is List && !ids.contains(id)) await put('kv', key, [...ids, id]);
+      } catch (_) {
+        // The derived catalog must not become a prerequisite for delivery.
+        // Invalidate it before committing a message it could otherwise miss.
+        await del('kv', key);
+      }
     });
   }
 
@@ -17,7 +23,13 @@ extension FileCatalog on Db {
     await Future.wait(_writes.values.toList());
     final revision = _catalogRevision;
     final key = _catalogKey(peer);
-    final indexed = await get('kv', key);
+    Object? indexed;
+    try {
+      indexed = await get('kv', key);
+    } catch (_) {
+      // Only a complete scan of authenticated history can replace this cache.
+      indexed = null;
+    }
     if (!current()) return;
     if (indexed is List && indexed.every((v) => v is String)) {
       for (var start = 0; start < indexed.length; start += 24) {

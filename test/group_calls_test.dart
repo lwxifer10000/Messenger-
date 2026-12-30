@@ -53,6 +53,7 @@ class SlowMesh extends FakeMesh {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('regression 137 audio isolation', () async {
+    var denied = true;
     const size = 3;
     nodes.clear();
     final users = <User>[];
@@ -68,7 +69,9 @@ void main() {
         notifier: (_) {},
         audio: CoreAudio(
           supported: () => true,
-          ensureMic: () async {},
+          ensureMic: () async {
+            if (denied) throw StateError('permission');
+          },
           create: () async => voice,
         ),
       );
@@ -100,6 +103,10 @@ void main() {
       ),
     );
 
+    await x.start(team.id, ids, false);
+    expect(rooms.every((room) => !room.busy), isTrue);
+    expect(voices.every((voice) => !voice.started), isTrue);
+    denied = false;
     await x.start(team.id, ids, false);
     await waitFor(() => y.incoming && z.incoming);
 

@@ -318,6 +318,8 @@ class XftpTransfers {
       if (session.closed) return;
       final peer = row['chatId'];
       if (peer is! String || _core.chatOf(peer)?.type != 'direct' ||
+          row['att'] is! Map || row['id'] is! String ||
+          !xftpId.hasMatch((row['id'] as String).split('.').last) ||
           _core.contactOf(peer) == null || row['xfFile'] is! int ||
           row['xfLane'] is! int || row['xfItem'] is! int) {
         continue;

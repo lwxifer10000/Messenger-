@@ -329,8 +329,7 @@ class _TransferCenterState extends State<TransferCenter> {
       }
       final chats = {for (final c in state.chats) if (!c.vaultHidden && !c.excluded) c.id: c};
       final active = core.documents.current;
-      final queued = state.outbox.values.where((m) =>
-          !m.unsent && chats.containsKey(m.chatId)).length;
+      final queued = state.visibleOutbox.length;
       final files = core.xftp.pending.where((m) => chats.containsKey(m.chatId) &&
           !hidden(chats[m.chatId]!, m.id)).toList();
       final totals = summaries.entries.where((e) => chats.containsKey(e.key)).toList()

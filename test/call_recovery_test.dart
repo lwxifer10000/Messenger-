@@ -259,6 +259,42 @@ void main() {
     });
   }
 
+  for (final video in [false, true]) {
+    testWidgets('220 one virtual hour of two-way audio, camera=$video', (tester) async {
+      await a.connect(b);
+      if (video) a.calls.video!.toggle();
+      // One synthetic voice sample per second per peer. This exercises the
+      // session clock, media counters and watchdogs, not real-time throughput.
+      for (var second = 0; second < 3600; second++) {
+        a.voice.speak();
+        b.voice.speak();
+        await tester.pump();
+        for (final packet in a.sent.toList()) {
+          await b.calls.onMedia(packet, 'a');
+        }
+        for (final packet in b.sent.toList()) {
+          await a.calls.onMedia(packet, 'b');
+        }
+        a.sent.clear();
+        b.sent.clear();
+        await tick(tester);
+        if (second % 60 == 59) {
+          expect(a.state.call?.status, 'active');
+          expect(b.state.call?.status, 'active');
+        }
+      }
+      expect(a.voice.played, 3600);
+      expect(b.voice.played, 3600);
+      if (video) {
+        expect(b.calls.video!.usedVideo, isTrue);
+        expect(a.camera.starts, hasLength(1));
+        expect(b.camera.starts, isEmpty);
+      }
+      await end(tester);
+      expect(a.voice.stopped && b.voice.stopped, isTrue);
+    }, timeout: const Timeout(Duration(minutes: 3)));
+  }
+
   testWidgets('220 outgoing microphone timeout releases the dial guard', (tester) async {
     final permission = Completer<void>();
     final phone = _Phone(microphone: () => permission.future);
