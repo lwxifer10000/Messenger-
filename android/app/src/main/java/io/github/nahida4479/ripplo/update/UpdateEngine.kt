@@ -15,7 +15,6 @@ import io.github.nahida4479.ripplo.platform.Notifier
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -182,32 +181,47 @@ internal object UpdateEngine {
         return null
     }
 
+    private class Deferred : Exception()
+
+    private fun requireIdle(ctx: Context) {
+        if (!autoEnabled(ctx) || !RipploMeshPlugin.idleForUpdate()) throw Deferred()
+    }
+
     fun apply(ctx: Context, url: String?, sha: String?, progress: Progress?, call: Call?) {
-        val apk = File(ctx.cacheDir, "update.apk")
+        ReleaseSource.validate(url)
+        if (sha == null || !sha.matches(SHA256)) throw IllegalArgumentException("invalid_update")
+        val source = requireNotNull(url)
+        val apk = ReleaseDownload.target(ctx.cacheDir, sha)
+        ReleaseDownload.fetch(apk, sha, MAX_APK, { offset -> openApk(source, offset) }) {
+            progress?.on(it)
+        }
+        var deferred = false
         try {
-            ReleaseSource.validate(url)
-            if (sha == null || !sha.matches(SHA256)) throw IllegalArgumentException("invalid_update")
-            download(ctx, url, apk, sha, progress)
-            verifyCerts(ctx, apk, url!!)
+            verifyCerts(ctx, apk, source)
             progress?.on(1.0)
-            if (call == null && RipploMeshPlugin.foreground) throw Exception("foreground")
+            if (call == null) requireIdle(ctx)
             install(ctx, apk, call)
+        } catch (e: Deferred) {
+            deferred = true
+            throw e
         } finally {
-            apk.delete()
+            if (!deferred) apk.delete()
         }
     }
 
-    private fun openApk(url: String): HttpURLConnection {
+    private fun openApk(url: String, offset: Long): HttpURLConnection {
         var next = URL(url)
         for (hop in 0..3) {
             val c = next.openConnection() as HttpURLConnection
             c.connectTimeout = 15000
             c.readTimeout = 30000
             c.instanceFollowRedirects = false
+            c.setRequestProperty("Accept-Encoding", "identity")
+            if (offset > 0) c.setRequestProperty("Range", "bytes=$offset-")
             var accepted = false
             try {
                 when (c.responseCode) {
-                    200 -> {
+                    200, 206, 416 -> {
                         accepted = true
                         return c
                     }
@@ -223,40 +237,6 @@ internal object UpdateEngine {
             }
         }
         throw Exception("download failed")
-    }
-
-    private fun download(ctx: Context, url: String?, out: File, sha: String?, progress: Progress?) {
-        val c = openApk(requireNotNull(url))
-        try {
-            val total = c.contentLengthLong
-            if (total > MAX_APK) throw Exception("too large")
-            val md = MessageDigest.getInstance("SHA-256")
-            var got = 0L
-            var lastPct = -1
-            c.inputStream.use { input ->
-                FileOutputStream(out).use { os ->
-                    val buf = ByteArray(65536)
-                    var n: Int
-                    while (input.read(buf).also { n = it } > 0) {
-                        md.update(buf, 0, n)
-                        os.write(buf, 0, n)
-                        got += n
-                        if (got > MAX_APK) throw Exception("too large")
-                        if (total > 0 && progress != null) {
-                            val pct = (got * 100 / total).toInt().coerceAtMost(99)
-                            if (pct != lastPct) {
-                                lastPct = pct
-                                progress.on(pct / 100.0)
-                            }
-                        }
-                    }
-                }
-            }
-            if (got == 0L || (total > 0 && got != total)) throw Exception("download failed")
-            if (SignalCore.hex(md.digest()) != sha) throw Exception("hash mismatch")
-        } finally {
-            c.disconnect()
-        }
     }
 
     @Suppress("DEPRECATION")
@@ -301,6 +281,8 @@ internal object UpdateEngine {
                 val i = Intent(ctx, InstallReceiver::class.java).setAction(ACTION_INSTALL)
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
                 val pending = PendingIntent.getBroadcast(ctx, id, i, flags)
+                // A call may have started while copying the APK into the session.
+                if (call == null) requireIdle(ctx)
                 session.commit(pending.intentSender)
             }
         } catch (e: Exception) {
@@ -315,6 +297,7 @@ internal object UpdateEngine {
         val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         var tag: String? = null
         try {
+            requireIdle(ctx)
             val r = latest(ctx)
             val fresh = r != null && (if (isDev(ctx)) r.build > installedBuild(ctx) else newer(r.tag, installedVersion(ctx)!!))
             if (r == null || !fresh || r.tag == sp.getString("attempted", "")) return
@@ -328,10 +311,11 @@ internal object UpdateEngine {
                 }
                 return
             }
+            requireIdle(ctx)
             apply(ctx, r.apkUrl, r.sha, null, null)
             sp.edit { putString("attempted", tag) }
         } catch (e: Exception) {
-            if (tag != null && e.message != "foreground") {
+            if (tag != null && e !is Deferred) {
                 val fails = if (tag == sp.getString("failTag", "")) sp.getInt("fails", 0) + 1 else 1
                 sp.edit { putString("failTag", tag).putInt("fails", fails) }
             }

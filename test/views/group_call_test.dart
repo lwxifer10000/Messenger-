@@ -155,6 +155,27 @@ void main() {
         await tester.pumpAndSettle();
         expect(callInPip.value, false);
         expect(calls.live, true);
+        final session = calls.sessionId;
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        calls.stepOut();
+        expect(calls.away, isTrue);
+        for (final stage in [
+          AppLifecycleState.inactive, AppLifecycleState.hidden,
+          AppLifecycleState.paused, AppLifecycleState.hidden,
+          AppLifecycleState.inactive, AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(stage);
+        }
+        await tester.pumpAndSettle();
+        expect(calls.sessionId, session);
+        expect(calls.away, isTrue);
+        expect(calls.muted, isTrue);
+        expect(calls.cameraOn, isFalse);
+        await tester.tap(find.text('Reintră în apel'));
+        await tester.pumpAndSettle();
+        expect(calls.live, isTrue);
+        expect(calls.away, isFalse);
+        expect(calls.muted, isTrue);
         void vote(String a) =>
             calls.signal(b.id, {...next, 'a': a, 'days': 7, 'vote': 'a' * 32});
         vote('ask');

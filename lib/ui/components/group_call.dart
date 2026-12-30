@@ -195,7 +195,9 @@ class _GroupOverlayState extends State<GroupOverlay> {
     groupPipAction = action;
     life = AppLifecycleListener(
       onPause: () {
-        if (calls.group != null && mini == null) calls.leave();
+        // An explicit break has its own two-minute deadline. Keep the mic
+        // muted and the camera off until a manual rejoin.
+        if (calls.group != null && mini == null && !calls.away) calls.leave();
       },
     );
     calls.addListener(changed);

@@ -1770,14 +1770,14 @@ class GroupCalls extends ChangeNotifier {
 
   CallAudioOutputs outputs() {
     final room = _room;
+    final mic = room?.audio;
     return CallAudioOutputs(() {
-      final mic = room?.audio;
       if (room == null || !identical(room, _room) || !room.live || away ||
-          mic is! OpusCallAudio) {
+          mic is! OpusCallAudio || !identical(mic, room.audio)) {
         return null;
       }
       return mic.activeVoiceToken;
-    }, () => routeAudio());
+    }, () => routeAudio(), outputChanges: mic is OpusCallAudio ? mic.outputChanges : null);
   }
 
   Future<void> routeAudio([bool? on]) async {

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show Listenable, ValueNotifier;
 import 'package:flutter/services.dart';
 import 'package:opus_dart/opus_dart.dart';
 import 'package:opus_flutter_android/opus_flutter_android.dart';
@@ -202,6 +203,8 @@ class MethodChannelCallAudio implements CallAudioBackend {
   final EventChannel _e;
   final _session = hex(random(16));
   void Function()? onSystemEnd, onRouteChanged;
+  final _outputRevision = ValueNotifier(0);
+  Listenable get outputChanges => _outputRevision;
   bool _listening = false;
 
   @override
@@ -212,14 +215,13 @@ class MethodChannelCallAudio implements CallAudioBackend {
   Future<void> start({required bool raw}) async {
     _listening = true;
     _m.setMethodCallHandler((call) async {
-      if (_listening &&
-          call.method == 'audioRouteChanged' &&
-          call.arguments == _session) {
-        onRouteChanged?.call();
+      if (!_listening || call.arguments != _session) return;
+      if (call.method == 'audioRouteChanged' || call.method == 'audioOutputsChanged') {
+        // The output may change even if both devices report speaker=false.
+        _outputRevision.value++;
+        if (call.method == 'audioRouteChanged') onRouteChanged?.call();
       }
-      if (_listening &&
-          call.method == 'audioEnded' &&
-          call.arguments == _session) {
+      if (call.method == 'audioEnded') {
         final end = onSystemEnd;
         onSystemEnd = null;
         end?.call();
@@ -296,6 +298,11 @@ class OpusCallAudio implements CallAudio, AdaptiveAudio, LossConcealment {
   }
 
   final CallAudioBackend _backend;
+  Listenable? get outputChanges {
+    final backend = _backend;
+    return backend is MethodChannelCallAudio ? backend.outputChanges : null;
+  }
+
   String? get activeVoiceToken {
     final backend = _backend;
     return !_stopped && _started && backend is MethodChannelCallAudio

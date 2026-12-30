@@ -1886,6 +1886,24 @@ class ChatViewState extends State<ChatView> {
     }
   }
 
+  void _draftFileRequest(Msg m) {
+    if (!widget.live || mediaLocked || m.unsent || id != m.chatId ||
+        m.from != id || widget.lock?.locked == true) return;
+    if (text.text.isNotEmpty || staged.isNotEmpty || replyTo != null) {
+      toast(locale.value == 'ro'
+          ? 'Finalizează mai întâi mesajul început.'
+          : 'Finish your current message first.');
+      return;
+    }
+    // A reply binds the request to this file without copying an untrusted
+    // filename into the message. Sending still requires the user's action.
+    replyToMessage(m);
+    text.text = locale.value == 'ro'
+        ? 'Poți să îmi retrimiți acest fișier, te rog?'
+        : 'Could you please send this file again?';
+    focus.requestFocus();
+  }
+
   Future<void> _openXftp(Msg m) async {
     if (exporting || mediaLocked || !widget.live || m.unsent) return;
     exporting = true;
@@ -3842,6 +3860,14 @@ class ChatViewState extends State<ChatView> {
     } else if (att != null &&
         att.kind == 'file' &&
         (m['deliveryRoute'] == 'xftp' || m['localFile'] != null)) {
+      final invalid = m['xfInvalid'] == true;
+      final missing = invalid || (m['xfDetached'] == true &&
+          m['xfSaved'] != true && m['localFile'] == null);
+      final request = missing && m.from == id && widget.live && !m.unsent;
+      final ro = locale.value == 'ro';
+      final unavailable = invalid
+          ? (ro ? 'Copie deteriorată' : 'Damaged copy')
+          : (ro ? 'Indisponibil după restaurare' : 'Unavailable after restore');
       final action = m.status == 'xftpUnknown'
           ? 'retry'
           : m.from == 'me' || m['xfSaved'] == true
@@ -3855,8 +3881,12 @@ class ChatViewState extends State<ChatView> {
         DocumentBubble(
           att,
           fg,
-          () => fire(_openXftp(m)),
-          actionLabel: m['localFile'] != null
+          request ? () => _draftFileRequest(m)
+              : missing ? null : () => fire(_openXftp(m)),
+          actionLabel: request
+              ? '$unavailable · ${ro ? "Cere retrimiterea" : "Request resend"}'
+              : missing ? unavailable
+              : m['localFile'] != null
               ? t('documentSave')
               : 'XFTP · ${t(action)}',
         ),
@@ -3872,7 +3902,7 @@ class ChatViewState extends State<ChatView> {
           ].join(' · '), style: _s(context, 12, fg)));
         }
       }
-      if (m.from == 'me' && m.status != 'delivered') {
+      if (!missing && m.from == 'me' && m.status != 'delivered') {
         kids.add(Text(t('status_${m.status}'), style: _s(context, 12, fg)));
       }
     } else if (att != null && att.kind == 'file') {

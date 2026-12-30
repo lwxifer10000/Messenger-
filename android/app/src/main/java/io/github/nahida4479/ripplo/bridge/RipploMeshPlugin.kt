@@ -113,6 +113,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     private var activity: Activity? = null
     private var binding: ActivityPluginBinding? = null
     private var methods: MethodChannel? = null
+    private var updateIdle: MethodChannel? = null
     private var proximity: BluetoothProximity? = null
     private var events: EventChannel? = null
     private var callAudio: CallAudio? = null
@@ -244,6 +245,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         privacy.shield = context.getSharedPreferences("window", Context.MODE_PRIVATE)
             .getBoolean("shield", false)
         backupExec.execute { synchronized(backupGate) { BackupJobService.sync(context) } }
+        updateIdle = MethodChannel(binding.binaryMessenger, "messenger/update-idle")
         live = this
         Shared.onSessionChanged = { tag ->
             emit("signalSessionChanged", JSONObject().put("tag", tag))
@@ -301,6 +303,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         proximity = null
         methods?.setMethodCallHandler(null)
         methods = null
+        updateIdle = null
         events?.setStreamHandler(null)
         events = null
         sink = null
@@ -2392,6 +2395,39 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
 
         @Volatile
         private var live: RipploMeshPlugin? = null
+        // Called only on the background update thread. Never wait on the
+        // main thread. A detached, busy or unresponsive engine defers the job.
+        internal fun idleForUpdate(): Boolean {
+            if (foreground || installCall != null || Looper.myLooper() == Looper.getMainLooper()) return false
+            val plugin = live ?: return !MeshService.active
+            val result = java.util.concurrent.CompletableFuture<Boolean>()
+            plugin.alertHandler.post {
+                fun free() = plugin === live && !foreground && installCall == null &&
+                    !plugin.voiceActive && !plugin.visiblePip && plugin.relayOffer == null &&
+                    !plugin.engine.transferring()
+                val channel = plugin.updateIdle
+                if (channel == null || !free() || result.isDone) {
+                    result.complete(false)
+                    return@post
+                }
+                try {
+                    channel.invokeMethod("canInstall", null, object : MethodChannel.Result {
+                        override fun success(value: Any?) { result.complete(value == true && free()) }
+                        override fun error(code: String, message: String?, details: Any?) { result.complete(false) }
+                        override fun notImplemented() { result.complete(false) }
+                    })
+                } catch (_: RuntimeException) {
+                    result.complete(false)
+                }
+            }
+            return try {
+                result.get(2, java.util.concurrent.TimeUnit.SECONDS) && live === plugin && !foreground
+            } catch (_: Exception) {
+                result.cancel(false)
+                false
+            }
+        }
+
         private val checkingDevice = java.util.concurrent.atomic.AtomicBoolean()
         private val deviceExec = Executors.newSingleThreadExecutor()
         private val shareExec = Executors.newSingleThreadExecutor()

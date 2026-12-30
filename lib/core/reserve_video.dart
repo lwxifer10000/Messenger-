@@ -14,6 +14,63 @@ extension _ReserveVideo on SimplexCalls {
     s.probeAnchor = s.trialClock.elapsedMilliseconds;
     s.probeAttempts = 0;
     if (s.onion == null) return;
+    _openVisual(s);
+    final early = s.earlyVideo;
+    s.earlyVideo = null;
+    if (early != null) _enhancedSignal(s, early);
+  }
+
+  // Only the original recipient publishes a replacement. A revision is
+  // scoped to this audio connection and never restarts the camera or ICE.
+  static const _videoBackoff = [1, 4];
+
+  void _detachVisual(_RtcSession s) {
+    s.videoDeadline?.cancel();
+    s.visual?.close();
+    s.visual = null;
+    s.visualReady = false;
+    s.window.reset(preserveAudio: true);
+    _routeLabel(s, 'Tor · Onion Audio');
+    final video = _core.calls.video;
+    video?.directRemoteOff();
+    video?.stop(problem: 'callTorVideoLost');
+  }
+
+  void _lostVisual(_RtcSession s) {
+    if (!_usingReserve(s) || s.visual == null) return;
+    _detachVisual(s);
+    final revision = s.visualRevision;
+    if (revision >= _videoBackoff.length) {
+      s.visualExhausted = true;
+      return;
+    }
+    final audio = s.onion;
+    bool waiting() => audio != null && identical(audio, s.onion) &&
+        s.visual == null && _usingReserve(s);
+    if (s.caller) {
+      // The host may not have noticed the broken stream yet. If it did,
+      // this request is already stale and cannot tear down the new stream.
+      s.videoDeadline = Timer(const Duration(seconds: 45), () {
+        if (!waiting()) return;
+        s.visualExhausted = true;
+        _core.calls.video?.stop(problem: 'callTorVideoLost');
+      });
+      fire(_post(s.peer, {
+        'id': s.id, 'k': 'video193', 'attempt': s.attempt,
+        'videoRetry': revision,
+      }, needed: () => waiting() && !s.visualExhausted));
+    } else {
+      s.visualRevision++;
+      s.videoDeadline = Timer(Duration(seconds: _videoBackoff[revision]), () {
+        if (waiting()) _openVisual(s);
+      });
+    }
+  }
+
+  void _openVisual(_RtcSession s) {
+    if (!_usingReserve(s) || s.onion == null || s.visual != null) return;
+    s.videoDeadline?.cancel();
+    s.visualExhausted = false;
     late final OnionAudio channel;
     bool current() => identical(s.visual, channel) && _usingReserve(s);
     void ready() {
@@ -23,11 +80,7 @@ extension _ReserveVideo on SimplexCalls {
       _routeLabel(s, 'Tor · Onion Video');
     }
     void lost() {
-      if (!current()) return;
-      s.visualReady = false;
-      s.visual?.close();
-      _routeLabel(s, 'Tor · Onion Audio');
-      _core.calls.video?.stop(problem: 'callVideoNetwork');
+      if (current()) _lostVisual(s);
     }
     channel = s.visual = OnionAudio(audioControl ?? NativeAudioControl(),
         current, ready, (data) => _onionPacket(s, data, true),
@@ -36,13 +89,11 @@ extension _ReserveVideo on SimplexCalls {
     if (!s.caller) {
       fire(channel.host((id, key) async {
         if (!current()) return;
-        await _post(s.peer, {'id': s.id, 'k': 'video193', 'onion': id, 'token': key},
-            needed: current);
+        await _post(s.peer, {
+          'id': s.id, 'k': 'video193', 'onion': id, 'token': key,
+          'attempt': s.attempt, 'videoRev': s.visualRevision,
+        }, needed: current);
       }));
-    } else {
-      final early = s.earlyVideo;
-      s.earlyVideo = null;
-      if (early != null) fire(channel.dial(early['onion'], early['token']));
     }
   }
 
@@ -109,13 +160,36 @@ extension _ReserveVideo on SimplexCalls {
     if (!s.enhanced || !s.reserve || !_eligible(s)) return;
     final kind = msg['k'];
     if (kind == 'video193') {
-      if (!s.caller || s.onion == null || s.visualReady) return;
-      final visual = s.visual;
-      if (visual == null) {
-        s.earlyVideo ??= msg;
-      } else {
-        fire(visual.dial(msg['onion'], msg['token']));
+      if (s.onion == null) return;
+      final attempt = msg['attempt'];
+      if (attempt != null && (attempt is! int || attempt != s.attempt)) return;
+      if (!s.caller) {
+        final retry = msg['videoRetry'];
+        if (attempt != null && retry is int && retry == s.visualRevision &&
+            retry < _videoBackoff.length) {
+          _lostVisual(s);
+        }
+        return;
       }
+      // An older peer can still announce its original, unversioned route.
+      final revision = msg['videoRev'] ?? 0;
+      if (revision is! int || revision < s.visualRevision ||
+          revision > _videoBackoff.length ||
+          (revision != 0 && attempt == null) ||
+          !OnionAudio.validOffer(msg['onion'], msg['token'])) return;
+      if (!s.connected) {
+        if (revision >= (s.earlyVideo?['videoRev'] ?? 0)) s.earlyVideo = msg;
+        return;
+      }
+      if (revision > s.visualRevision) {
+        // A fresh offer may arrive before the previous socket reports EOF.
+        if (s.visual != null) _detachVisual(s);
+        s.visualRevision = revision;
+        _openVisual(s);
+      }
+      final visual = s.visual;
+      if (s.visualReady || visual == null) return;
+      fire(visual.dial(msg['onion'], msg['token']));
       return;
     }
     final id = msg['trial'], sdp = msg['sdp'];

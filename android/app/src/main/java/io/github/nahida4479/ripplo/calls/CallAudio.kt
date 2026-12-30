@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -58,6 +59,7 @@ internal class CallAudio(
     private var playoutLimit = VoicePlayout.MAX_FRAMES
     private var restartedOutput = false
     private var routeObserver: AudioManager.OnCommunicationDeviceChangedListener? = null
+    private var outputObserver: AudioDeviceCallback? = null
     private var session: String? = null
     internal var onVoiceStop: (() -> Unit)? = null
     internal var onDirectMute: ((Boolean) -> Unit)? = null
@@ -213,6 +215,8 @@ internal class CallAudio(
                 "audioOutputs" -> {
                     val options = runCatching {
                         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                        watchOutputs(am)
+                        val activeId = am.communicationDevice?.id
                         am.availableCommunicationDevices.mapNotNull { device ->
                             val kind = when (device.type) {
                                 AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "speaker"
@@ -224,7 +228,7 @@ internal class CallAudio(
                                 else -> return@mapNotNull null
                             }
                             mapOf("id" to device.id, "kind" to kind,
-                                "active" to (am.communicationDevice?.id == device.id))
+                                "active" to (activeId == device.id))
                         }
                     }
                     result.success(options.getOrNull())
@@ -277,6 +281,28 @@ internal class CallAudio(
         } catch (e: Exception) {
             stopAll()
             result.error("audio_failed", e.message ?: "audio_failed", null)
+        }
+    }
+
+    // A headset can appear or disappear without changing communicationDevice.
+    // Listen only after the first picker request in this voice session.
+    private fun watchOutputs(am: AudioManager) {
+        if (outputObserver != null) return
+        val token = session ?: return
+        val observer = object : AudioDeviceCallback() {
+            private fun changed(devices: Array<out AudioDeviceInfo>) {
+                if (session == token && outputObserver === this && devices.any { it.isSink }) {
+                    methods?.invokeMethod("audioOutputsChanged", token)
+                }
+            }
+
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = changed(addedDevices)
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = changed(removedDevices)
+        }
+        runCatching {
+            // A null handler delivers callbacks on the main looper.
+            am.registerAudioDeviceCallback(observer, null)
+            outputObserver = observer
         }
     }
 
@@ -585,6 +611,10 @@ internal class CallAudio(
     private fun stopAll() {
         val token = session
         session = null
+        outputObserver?.let { listener ->
+            runCatching { ctx.getSystemService(AudioManager::class.java)?.unregisterAudioDeviceCallback(listener) }
+            outputObserver = null
+        }
         routeObserver?.let { listener ->
             runCatching { ctx.getSystemService(AudioManager::class.java)?.removeOnCommunicationDeviceChangedListener(listener) }
             routeObserver = null

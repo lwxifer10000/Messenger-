@@ -88,7 +88,9 @@ extension SimplexFiles on SimplexChat {
     filesReady = true;
   }
 
-  Future<SxFile> sendFile(int lane, String name, String caption) async {
+  Future<SxFile> sendFile(int lane, String name, String caption, {
+    Future<void> Function()? beforeSubmit,
+  }) async {
     if (!running ||
         !filesReady ||
         lane <= 0 ||
@@ -112,6 +114,9 @@ extension SimplexFiles on SimplexChat {
         'msgContent': {'type': 'file', 'text': caption},
       },
     ]);
+    // The durable intent must be written after local validation and before
+    // the first SDK command. A missing command reply is ambiguous.
+    if (beforeSubmit != null) await beforeSubmit();
     final result = await _ask(
       '/_send @$lane live=off ttl=default sign=off json $msg',
       {'newChatItems'},
@@ -121,6 +126,36 @@ extension SimplexFiles on SimplexChat {
       throw const SxException('sxRequestFailed');
     }
     return f;
+  }
+
+  // Recover a missing send reply from the same native contact only. Bound
+  // each pass and never advance the incoming message cursor or resend.
+  Future<SxFile?> findSentFile(
+    int lane, String name, int size, {
+    required bool Function(String) matchesCaption,
+    required bool Function() current,
+  }) async {
+    if (lane <= 0 || !running || !filesReady) return null;
+    int? before;
+    for (var page = 0; page < 3; page++) {
+      if (!current()) return null;
+      final range = before == null ? '' : 'before=$before ';
+      final result = await _ask('/_get chat @$lane ${range}count=100', {'apiChat'});
+      if (!current()) return null;
+      final items = result['chat']['chatItems'] as List;
+      for (final item in items.reversed) {
+        final f = SxFile.parse(item);
+        if (f != null && f.outgoing && f.name == name &&
+            f.size == size && matchesCaption(f.caption)) {
+          return f;
+        }
+      }
+      if (items.length != 100) break;
+      final first = items.first['meta']?['itemId'];
+      if (first is! int || first <= 0 || (before != null && first >= before)) break;
+      before = first;
+    }
+    return null;
   }
 
   Future<SxFile?> fileInfo(int lane, int item) async {

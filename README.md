@@ -1,4 +1,16 @@
-# Messenger 0.66.226 · candidat Android ARM64
+# Messenger 0.66.227 · candidat Android ARM64
+
+Pachetul este `org.meshchat.messenger.stable` (6827). Compilarea de verificare produce un APK nesemnat.
+
+- Mesaje prin SimpleX și Tor. O coadă locală plină amână verificarea livrării fără a consuma una dintre cele cinci încercări. Sincronizarea grupează verificările pe destinatar într-o singură parcurgere a cozii.
+- Dacă se întrerupe doar canalul video Tor, apelul audio continuă. Canalul video are două încercări de reconectare, iar camera rămâne oprită până când utilizatorul o repornește. Pauza de două minute din apelul de grup continuă în fundal.
+- Selectorul audio se actualizează la schimbarea ieșirii active și la conectarea sau deconectarea căștilor.
+- XFTP salvează intenția de trimitere înaintea expedierii. Dacă lipsește răspunsul, verifică ultimele 300 de elemente de pe aceeași legătură fără a retrimite fișierul. Pentru copiile deteriorate sau indisponibile după restaurare, utilizatorul poate pregăti o cerere de retrimitere.
+- Galeria reutilizează până la 2.048 de rezultate ordonate între pagini. Selecția continuă între pagini și numără o singură dată referințele la aceeași copie. Nu șterge atașamente.
+- Instalarea automată se amână în timpul apelurilor și transferurilor active. Descărcările APK se pot relua din memoria cache în cel mult 24 de ore, dacă serverul acceptă reluarea. Se verifică întregul fișier și certificatul înainte de instalare.
+- Verificările cu două telefoane reale rămân separate pentru Bluetooth și USB, ecran blocat, schimbarea rețelei, Doze și consumul bateriei.
+
+## Istoric 0.66.226
 
 Pachetul este `org.meshchat.messenger.stable` (6826). Compilarea de verificare produce un APK nesemnat.
 

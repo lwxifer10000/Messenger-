@@ -43,6 +43,29 @@ void main() {
     }
   });
 
+  test('227 late conversations fill the merged batch and cursor without gaps', () async {
+    final db = Db(MemoryRawStore(), Vault(List.filled(32, 9)));
+    addTearDown(db.close);
+    for (var n = 0; n < 100; n++) {
+      await db.putMsg({...document(n), 'chatId': n < 50 ? 'first' : 'last'});
+    }
+    (int, String)? cursor;
+    final ids = <String>[];
+    for (var i = 0; i < 3; i++) {
+      final batch = AttachmentWindow(48);
+      for (final peer in ['first', 'last']) {
+        final summary = await db.fileSummary(peer, current: () => true,
+            hidden: (id) => false, limit: 0, after: cursor, merged: batch);
+        expect(summary!.recent, isEmpty);
+        expect(summary.count, 50);
+      }
+      final items = batch.ordered;
+      ids.addAll(items.map((item) => item.id));
+      cursor = (items.last.ts, items.last.id);
+    }
+    expect(ids, [for (var n = 99; n >= 0; n--) 'doc$n']);
+  });
+
   test('223 size cursor preserves ties and skips hidden attachments', () async {
     final db = Db(MemoryRawStore(), Vault(List.filled(32, 4)));
     addTearDown(db.close);

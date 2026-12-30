@@ -933,6 +933,7 @@ const Map<String, String> _en = {
   'callCameraOff': 'Turn camera off',
   'callCameraSwitch': 'Switch camera',
   'callVideoNetwork': 'Video needs stable Wi-Fi or an enabled internet call.',
+  'callTorVideoLost': 'Video over Tor is unavailable. Audio continues.',
   'callVideoChecking': 'Checking Wi-Fi for video… Tap again to cancel.',
   'callDirectConnecting': 'Connecting WebRTC… Tap again to cancel video.',
   'callDirectUnavailable': 'WebRTC unavailable. The call continues with audio.',
@@ -2622,6 +2623,7 @@ const Map<String, String> _ro = {
   'callCameraSwitch': 'Schimbă camera',
   'callVideoNetwork':
       'Pentru video ai nevoie de Wi-Fi stabil sau de un apel prin internet.',
+  'callTorVideoLost': 'Video prin Tor indisponibil. Apelul audio continuă.',
   'callVideoChecking':
       'Verific conexiunea Wi-Fi pentru video… Apasă din nou pentru a anula.',
   'callDirectConnecting':

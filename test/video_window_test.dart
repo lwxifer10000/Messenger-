@@ -4,6 +4,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/simplex/video_window.dart';
 
 void main() {
+  test('227 replacing video drops stale frames but keeps audio priority', () {
+    var time = 0;
+    final window = VideoWindow(clock: () => time);
+    for (var i = 0; i < 3; i++) {
+      expect(window.admit(Uint8List(500)..last = i), isTrue);
+    }
+    window.congested(audio: true);
+    window.reset(preserveAudio: true);
+    expect(window.previewOnly, isTrue);
+    time = 1801;
+    expect(window.previewOnly, isFalse);
+    for (var i = 3; i < 6; i++) {
+      expect(window.admit(Uint8List(500)..last = i), isTrue);
+    }
+  });
+
   test('225 a feedback outage allows a single probe until its own ACK', () {
     var time = 0;
     final window = VideoWindow(clock: () => time);

@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/call_manager.dart' show CallAudioOutputs;
@@ -24,6 +26,7 @@ class _OutputRequest {
   final CallAudioOutputs audio;
   final Listenable changes;
   final bool Function() allowed;
+  bool reading = false, dirty = false, selecting = false;
   bool get valid => allowed() && audio.current;
 }
 
@@ -34,6 +37,7 @@ class CallOutputPickerState extends State<CallOutputPicker> {
 
   void _detach() {
     _request?.changes.removeListener(_check);
+    _request?.audio.outputChanges?.removeListener(_outputsChanged);
     _life?.dispose();
     _life = null;
     _request = null;
@@ -67,21 +71,54 @@ class CallOutputPickerState extends State<CallOutputPicker> {
     final request = _OutputRequest(audio, changes, allowed);
     _request = request;
     changes.addListener(_check);
+    audio.outputChanges?.addListener(_outputsChanged);
     _life = AppLifecycleListener(onStateChange: (state) {
       if (state != AppLifecycleState.resumed) _close(request);
     });
-    final options = await audio.devices();
-    if (!identical(_request, request)) return;
-    if (!request.valid || options.isEmpty) {
-      if (request.valid) toast(t('callRouteError'));
-      _close(request);
-      return;
-    }
-    setState(() => _options = options);
+    await _readOutputs(request);
   }
 
-  Future<void> _select(_OutputRequest request, int id) async {
-    if (!identical(_request, request) || _options.isEmpty || !request.valid) return;
+  void _outputsChanged() {
+    final request = _request;
+    if (request == null || request.selecting) return;
+    if (!request.valid) {
+      _close(request);
+    } else if (request.reading) {
+      // A single handoff can trigger several callbacks. Discard the
+      // in-flight snapshot and read the final device list once.
+      request.dirty = true;
+    } else {
+      unawaited(_readOutputs(request));
+    }
+  }
+
+  Future<void> _readOutputs(_OutputRequest request) async {
+    request.reading = true;
+    do {
+      request.dirty = false;
+      final options = await request.audio.devices();
+      if (!identical(_request, request)) return;
+      if (!request.valid) {
+        _close(request);
+        return;
+      }
+      if (request.dirty) continue;
+      if (options.isEmpty) {
+        toast(t('callRouteError'));
+        _close(request);
+        return;
+      }
+      request.reading = false;
+      setState(() => _options = options);
+    } while (request.dirty);
+  }
+
+  Future<void> _select(_OutputRequest request, int id, Object snapshot) async {
+    if (!identical(_request, request) || !identical(snapshot, _options) ||
+        request.reading || request.selecting || !request.valid) {
+      return;
+    }
+    request.selecting = true;
     // Consume this tap before yielding. The Android request owns the slot
     // until it returns, unless this call ends or the app is hidden.
     setState(() => _options = const []);
@@ -94,7 +131,8 @@ class CallOutputPickerState extends State<CallOutputPicker> {
   @override
   Widget build(BuildContext context) {
     final request = _request;
-    if (request == null || _options.isEmpty || !request.valid) return const SizedBox.shrink();
+    final options = _options;
+    if (request == null || options.isEmpty || !request.valid) return const SizedBox.shrink();
     final ro = locale.value == 'ro';
     final title = ro ? 'Ieșire audio' : 'Audio output';
     String label(String kind) => switch (kind) {
@@ -110,9 +148,10 @@ class CallOutputPickerState extends State<CallOutputPicker> {
         onDismiss: () => _close(request),
         children: [
           RSheetTitle(title),
-          for (final device in _options)
-            RBtn(text: '${device.active ? "✓ " : ""}${label(device.kind)}',
-                onTap: () => _select(request, device.id)),
+          for (final device in options)
+            RBtn(key: ValueKey(device.id),
+                text: '${device.active ? "✓ " : ""}${label(device.kind)}',
+                onTap: () => _select(request, device.id, options)),
           RBtn(text: t('cancel'), kind: RBtnKind.ghost, onTap: () => _close(request)),
         ],
       ),

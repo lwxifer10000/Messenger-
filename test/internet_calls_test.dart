@@ -725,7 +725,7 @@ void main() {
     a.core.hangUp();
   }, timeout: const Timeout(Duration(seconds: 65)));
 
-  for (final mode in ['allow', 'decline', 'tls', 'hot', 'hotOneSided', 'onion', 'onionAckLoss', 'forced', 'forcedOffline']) {
+  for (final mode in ['allow', 'decline', 'tls', 'hot', 'hotOneSided', 'onion', 'onionAckLoss', 'forced', 'forcedOffline', '227 video recovery']) {
   test(
     'direct 190 Maximum Tor signaling and isolated chat: $mode',
     () async {
@@ -795,7 +795,8 @@ void main() {
           throwsStateError,
         );
       }
-      final proxy = AudioProxy(allowReset: mode == 'onionAckLoss');
+      final recoverVideo = mode == '227 video recovery';
+      final proxy = AudioProxy(allowReset: mode == 'onionAckLoss' || recoverVideo);
       await proxy.start();
       addTearDown(proxy.close);
       a.core.rtc.audioControl = b.core.rtc.audioControl = proxy;
@@ -810,9 +811,9 @@ void main() {
         expect(proxy.polls, 0);
         return;
       }
-      if (mode == 'forced') a.core.rtc.armTorTest(true);
+      if (mode == 'forced' || recoverVideo) a.core.rtc.armTorTest(true);
       if (mode == 'onion' || mode.startsWith('hot') || mode == 'forced' ||
-          mode == 'onionAckLoss') {
+          mode == 'onionAckLoss' || recoverVideo) {
         right.reject = mode == 'onion' || mode == 'onionAckLoss';
         if (mode == 'onionAckLoss') {
           var dropped = false;
@@ -851,6 +852,49 @@ void main() {
         voiceA.say(7);
         voiceB.say(8);
         await waitFor(() => voiceB.played.contains(7) && voiceA.played.contains(8));
+        if (recoverVideo) {
+          final session = a.state.call!.id;
+          final speaking = Timer.periodic(const Duration(milliseconds: 250), (_) {
+            voiceA.say(10);
+            voiceB.say(11);
+          });
+          addTearDown(speaking.cancel);
+          for (var loss = 1; loss <= 3; loss++) {
+            // The first loopback tunnel carries audio. Cut only the most
+            // recent video tunnel, including both ends of the proxy.
+            final pair = proxy.sockets.reversed.take(2).toList();
+            for (final socket in pair) { socket.destroy(); }
+            await waitFor(() => cameraA.stops == loss &&
+                cameraB.stops == loss && proxy.removed == loss, 4000);
+            for (final u in [a, b]) {
+              expect(u.state.call?.id, session);
+              expect(u.state.call?['reserveRoute'], 'Tor · Onion Audio');
+              expect(u.core.calls.video!.remote.value, isNull);
+            }
+            final heard = voiceB.played.length;
+            await waitFor(() => voiceB.played.length > heard);
+            if (loss == 3) break;
+            await waitFor(() => a.state.call?['reserveRoute'] == 'Tor · Onion Video' &&
+                b.state.call?['reserveRoute'] == 'Tor · Onion Video', 8000);
+            expect(cameraA.starts, loss);
+            expect(cameraB.starts, loss);
+            a.core.calls.video!.toggle();
+            b.core.calls.video!.toggle();
+            await waitFor(() => a.core.calls.video!.remote.value != null &&
+                b.core.calls.video!.remote.value != null, 4000);
+          }
+          speaking.cancel();
+          a.core.calls.video!.toggle();
+          await pause(150);
+          expect(a.state.call?['cameraPending'], false);
+          expect(a.state.call?['videoProblem'], 'callTorVideoLost');
+          expect(cameraA.starts, 3);
+          expect(a.core.rtc.torReport!['torConnections'], 1);
+          expect([left, right, replacementA, replacementB].any((l) => l.started), false);
+          a.core.hangUp();
+          await waitFor(() => proxy.removed == 4);
+          return;
+        }
         final note = await a.core.sendText(b.id, 'private fallback');
         await waitFor(() => note.status == 'delivered', 10000);
         expect(note['deliveredViaTor'], true);

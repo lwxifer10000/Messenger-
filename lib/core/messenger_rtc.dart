@@ -32,6 +32,8 @@ class _RtcSession {
   final rescueClock = Stopwatch();
   OnionAudio? onion, visual;
   bool enhanced = false, visualReady = false;
+  int visualRevision = 0;
+  bool visualExhausted = false;
   Map<String, dynamic>? earlyVideo;
   final window = VideoWindow();
   Timer? trialTimeout, videoDeadline;

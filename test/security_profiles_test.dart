@@ -17,6 +17,23 @@ class _BrokenDiscovery extends StableMesh {
 
 void main() {
   setUp(nodes.clear);
+  test('227 automatic updates wait for calls, readiness and opt-in', () async {
+    final a = await user('Ana');
+    addTearDown(a.core.close);
+    a.state.settings.autoUpdate = true;
+    expect(a.core.canAutoUpdate, isTrue);
+    for (final status in ['ringing', 'connecting', 'active']) {
+      a.state.call = {'id': 'test', 'status': status};
+      expect(a.core.canAutoUpdate, isFalse);
+    }
+    a.state.call = null;
+    expect(a.core.canAutoUpdate, isTrue);
+    a.state.ready = false;
+    expect(a.core.canAutoUpdate, isFalse);
+    a.state.ready = true;
+    a.state.settings.autoUpdate = false;
+    expect(a.core.canAutoUpdate, isFalse);
+  });
   test(
     'failed discovery shutdown blocks sending until the same profile is successfully reapplied',
     () async {

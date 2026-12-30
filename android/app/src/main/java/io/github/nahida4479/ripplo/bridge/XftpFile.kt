@@ -82,6 +82,21 @@ internal object XftpFile {
     fun open(source: InputStream, target: OutputStream?, key: ByteArray, size: Long) =
         transform(source, target, key, size, false)
 
+    // A storage or provider error is still retryable. Only a completed
+    // copy with the wrong length or failed authentication is invalid.
+    fun verifiedCopy(file: File, key: ByteArray, size: Long): Boolean {
+        require(size in 1..MAX && key.size == 32)
+        return file.inputStream().use { input ->
+            if (input.channel.size() != wireSize(size)) return@use false
+            try {
+                open(input, null, key, size)
+                true
+            } catch (_: javax.crypto.BadPaddingException) {
+                false
+            }
+        }
+    }
+
     // Re-check the stored file before opening the public destination.
     // Rewind the same descriptor and authenticate each block again on export.
     // A digest is released only after every record and EOF authenticate.

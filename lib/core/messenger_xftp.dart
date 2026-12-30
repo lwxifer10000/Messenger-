@@ -86,6 +86,20 @@ class XftpTransfers {
     }
   }
 
+  final _preparing = <String>{};
+
+  // A transfer is still live between polls. Offline bookkeeping and
+  // receipt-only retries do not delay updates indefinitely.
+  bool get busyForUpdate =>
+      _preparing.isNotEmpty ||
+      _active.values.any((m) => !m.unsent && m['xfSaved'] != true &&
+          m.status != 'delivered' && !_parked.containsKey(m.id)) ||
+      _timers.values.any((entry) {
+        final m = entry.$2;
+        return !m.unsent && m['xfSaved'] != true &&
+            (m.status == 'xftpSending' || m['xfDownloading'] == true);
+      });
+
   final _parked = <String, Msg>{};
   final _active = <String, Msg>{};
   final _timers = <String, (int, Msg)>{};
@@ -168,6 +182,14 @@ class XftpTransfers {
     return current() && digest?.length == 32 ? hex(digest!) : null;
   }
 
+  static String _captionId(String caption) =>
+      c.sha256.convert(utf8(caption)).toString();
+
+  static bool _pendingIntent(Map row) =>
+      row['from'] == 'me' &&
+      row['xfItem'] == null && row['xfFile'] == null &&
+      row['xfIntent'] is String && (row['xfIntent'] as String).length == 64;
+
   Future<void> send(String peer, String name, int size, String token) async {
     final session = _core._delivery;
     final c = _core.contactOf(peer);
@@ -180,8 +202,10 @@ class XftpTransfers {
     final id = hex(random(16));
     final engine = _engine;
     File? file;
-    SxFile? sent;
     Msg? row;
+    var submitted = false;
+    final db = _core.db;
+    _preparing.add(id);
     try {
       if (size < 1 || size > xftpLimit) throw const SxException('xftpLimit');
       if (c == null || chat == null || engine == null || !current()) {
@@ -209,35 +233,60 @@ class XftpTransfers {
       if (!current()) throw const SxException('xftpError');
       final lane = _mobile._routes(peer).first;
       final caption = 'X1.${b64(decodePacket(packet).payload)}';
-      sent = await _mobile._submitControl<SxFile>(
-        peer, lane, () => engine.sendFile(lane, '$id.mxf', caption), (f) => f.item,
+      bool ready() => current() && identical(engine, _engine) &&
+          _mobile._routes(peer).contains(lane);
+      final sent = await _mobile._submitControl<SxFile>(
+        peer, lane, () => engine.sendFile(lane, '$id.mxf', caption,
+          beforeSubmit: () async {
+            if (!ready()) throw const SxException('xftpOffline');
+            final m = _core.addMsg({
+              'id': id,
+              'chatId': peer,
+              'ts': now(),
+              'from': 'me',
+              'status': 'xftpSending',
+              if (askRead) 'askRead': true,
+              'total': 1,
+              'delivered': 0,
+              'undelivered': [peer],
+              'xfIntent': _captionId(caption),
+              ..._fields(lane, null, name, size, b64(key)),
+            });
+            row = m;
+            _active[id] = m;
+            await db.waitForMessage(id);
+            if (!ready() || m.unsent || !identical(_active[id], m)) {
+              throw const SxException('xftpOffline');
+            }
+            submitted = true;
+          },
+        ), (f) => f.item,
       );
-      if (!current() || sent.size != xftpWireSize(size)) {
-        throw const SxException('xftpError');
+      final m = row!;
+      if (session.closed) return;
+      if (m.unsent || !identical(_active[id], m)) {
+        if (identical(engine, _engine)) fire(engine.cancelFile(sent.file));
+        return;
       }
-      final m = _core.addMsg({
-        'id': id,
-        'chatId': peer,
-        'ts': now(),
-        'from': 'me',
-        'status': 'xftpSending',
-        if (askRead) 'askRead': true,
-        'total': 1,
-        'delivered': 0,
-        'undelivered': [peer],
-        ..._fields(lane, sent, name, size, b64(key)),
-      });
-      row = m;
-      await _core.db.waitForMessage(id);
-      if (session.closed || m.unsent) return;
-      _core.touchChat(peer, documentName(name), m.ts, 0, 'file');
-      _schedule(m);
+      if (sent.size != xftpWireSize(size)) throw const SxException('xftpError');
+      m['xfItem'] = sent.item;
+      m['xfFile'] = sent.file;
+      m.remove('xfIntent');
+      await _core.persistMsg(m);
     } catch (_) {
-      if (row != null) {
-        row.unsent = true;
-        _core.state.msgs(peer)?.removeWhere((m) => m.id == id);
+      if (submitted) {
+        // A timeout may follow acceptance. Keep the original encrypted
+        // source and its durable identity. Only read the SDK history.
+        return;
       }
-      if (sent != null && engine != null) fire(engine.cancelFile(sent.file));
+      final m = row;
+      if (m != null && !session.closed && identical(_active[id], m)) {
+        m.unsent = true;
+        _core.state.msgs(peer)?.removeWhere((item) => item.id == id);
+        try {
+          await db.delMsg(id);
+        } catch (_) {}
+      }
       if (file != null) {
         try {
           await file.delete();
@@ -245,13 +294,23 @@ class XftpTransfers {
       }
       rethrow;
     } finally {
+      _preparing.remove(id);
+      final m = row;
+      if (m != null && identical(_active[id], m)) {
+        _active.remove(id);
+        if (submitted && !session.closed && !m.unsent &&
+            identical(chat, _core.chatOf(peer))) {
+          _core.touchChat(peer, documentName(name), m.ts, 0, 'file');
+          if (m.status == 'xftpSending') _schedule(m);
+        }
+      }
       fire(_core.documents.discard(token));
     }
   }
 
   Map<String, Object?> _fields(
     int lane,
-    SxFile f,
+    SxFile? f,
     String name,
     int size,
     String key,
@@ -259,8 +318,8 @@ class XftpTransfers {
     'deliveryRoute': 'xftp',
     'xfKey': key,
     'xfLane': lane,
-    'xfItem': f.item,
-    'xfFile': f.file,
+    if (f != null) 'xfItem': f.item,
+    if (f != null) 'xfFile': f.file,
     'att': {
       'kind': 'file',
       'name': documentName(name),
@@ -321,10 +380,29 @@ class XftpTransfers {
     return true;
   }
 
-  Future<SxFile> _info(Msg m) async {
+  Future<SxFile> _info(Msg m, bool Function() valid) async {
     final lane = m['xfLane'] as int;
     if (!available(m.chatId) || !_mobile._routes(m.chatId).contains(lane)) {
       throw const SxException('xftpOffline');
+    }
+    if (_pendingIntent(m)) {
+      final engine = _engine!;
+      bool current() => valid() && m.status == 'xftpSending' &&
+          identical(engine, _engine) && available(m.chatId) &&
+          _mobile._routes(m.chatId).contains(lane);
+      final f = await engine.findSentFile(
+        lane, '${_id(m)}.mxf', xftpWireSize(m.att!.size),
+        matchesCaption: (caption) => _captionId(caption) == m['xfIntent'],
+        current: current,
+      );
+      if (!current()) throw const SxException('xftpOffline');
+      if (f == null) throw const SxException('xftpUnknown');
+      m['xfItem'] = f.item;
+      m['xfFile'] = f.file;
+      m.remove('xfIntent');
+      (_mobile._controls[m.chatId] ??= {})[(lane, f.item)] = now();
+      await _core.persistMsg(m);
+      return f;
     }
     final f = await _engine!.fileInfo(lane, m['xfItem'] as int);
     if (f == null) throw const SxException('xftpPendingInfo');
@@ -436,8 +514,9 @@ class XftpTransfers {
       if (peer is! String || _core.chatOf(peer)?.type != 'direct' ||
           row['att'] is! Map || row['id'] is! String ||
           !xftpId.hasMatch((row['id'] as String).split('.').last) ||
-          _core.contactOf(peer) == null || row['xfFile'] is! int ||
-          row['xfLane'] is! int || row['xfItem'] is! int) {
+          _core.contactOf(peer) == null || row['xfLane'] is! int ||
+          (!_pendingIntent(row) &&
+              (row['xfFile'] is! int || row['xfItem'] is! int))) {
         continue;
       }
       final state = _core.state;
@@ -534,7 +613,8 @@ class XftpTransfers {
     bool accept = false,
     bool automatic = false,
   }) async {
-    if (m.unsent || _active.containsKey(m.id) || m.status == 'delivered' ||
+    if (m.unsent || m['xfInvalid'] == true || m['xfDetached'] == true ||
+        _active.containsKey(m.id) || m.status == 'delivered' ||
         (m['xfSaved'] == true && m['xfReceiptPending'] != true)) {
       return;
     }
@@ -558,7 +638,7 @@ class XftpTransfers {
         return;
       }
       readingStatus = true;
-      final f = await _info(m);
+      final f = await _info(m, valid);
       readingStatus = false;
       if (!valid() || m.status == 'delivered') return;
       if (f.status != 'rcvComplete') {
@@ -586,11 +666,29 @@ class XftpTransfers {
         return;
       }
       if (f.status == 'rcvComplete' && f.path == f.name) {
-        final ok = await documentChannel.invokeMethod<bool>(
-          'xftpCheck',
-          _args(m),
-        );
+        final args = _args(m);
+        final ok = await documentChannel.invokeMethod<bool>('xftpCheck', args);
         if (!valid()) return;
+        if (ok == false) {
+          // The SDK already considers this item complete. Re-accepting it
+          // cannot restore its contents. Keep the chat entry, not bad bytes.
+          m.remove('xfDownloading');
+          m['xfFailed'] = true;
+          m['xfInvalid'] = true;
+          m['attachmentMissing'] = true;
+          _cancelCheck(m.id);
+          _parked.remove(m.id);
+          _failures.remove(m.id);
+          await _core.persistMsg(m);
+          if (valid()) {
+            try {
+              await File(args['path'] as String).delete();
+            } on FileSystemException {
+              // Also retry cleanup when the message is deleted.
+            }
+          }
+          return;
+        }
         if (ok != true) throw const SxException('xftpError');
         committing = true;
         await _commitReceived(m, valid);
@@ -691,7 +789,7 @@ class XftpTransfers {
   }
 
   Future<bool> open(Msg m) async {
-    if (m.unsent) return false;
+    if (m.unsent || m['xfInvalid'] == true) return false;
     if (m['localFile'] is String && m['localKey'] is String) {
       return await documentChannel.invokeMethod<bool>('xftpSave', {
             'localId': m['localFile'],
@@ -748,6 +846,7 @@ class XftpTransfers {
     _parked.remove(m.id);
     _cancelCheck(m.id);
     _failures.remove(m.id);
+    m.remove('xfIntent');
     m.status = 'delivered';
     m.delivered = 1;
     m.undelivered = [];
@@ -768,8 +867,10 @@ class XftpTransfers {
     _parked.remove(id);
     _cancelCheck(id);
     _failures.remove(id);
+    if (row['xfDetached'] == true && row['xfSaved'] != true) return;
     if (row['from'] != 'me' &&
         row['xfSaved'] != true &&
+        row['xfInvalid'] != true &&
         row['xfDownloading'] != true) {
       return;
     }
@@ -792,6 +893,7 @@ class XftpTransfers {
   void _close() {
     _wake?.cancel();
     _wake = null;
+    _preparing.clear();
     _parked.clear();
     _active.clear();
     _rates.clear();

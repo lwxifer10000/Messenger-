@@ -43,6 +43,7 @@ bool isCallBluetooth(String? medium) => medium == 'ble' || medium == 'l2cap';
 
 const videoRouteErrors = {
   'callVideoNetwork',
+  'callTorVideoLost',
   'callVideoBluetooth',
   'callVideoWeakWifi',
 };
@@ -264,6 +265,7 @@ class CallVideo {
     this.internet,
     this.rttMs,
     this.reserveHeight,
+    this.reserveVideoExhausted,
     this.videoRtt,
     this.previewOnly,
     this.waitForHandover,
@@ -359,6 +361,7 @@ class CallVideo {
   final String? Function()? internet;
   final int Function()? rttMs;
   final int Function()? reserveHeight, videoRtt;
+  final bool Function()? reserveVideoExhausted;
   final bool Function()? previewOnly;
   int _sentBytes = 0, _receivedBytes = 0;
   int _txWidth = 0, _txHeight = 0;
@@ -654,11 +657,12 @@ class CallVideo {
     try {
       final connecting = Stopwatch()..start();
       while (reserveHeight?.call() == 0) {
-        if (connecting.elapsedMilliseconds > 45000 && token == generation) {
-          stop(problem: 'callVideoNetwork');
+        if (token != generation || _closed || _audioOnly) return;
+        if (reserveVideoExhausted?.call() == true ||
+            connecting.elapsedMilliseconds > 45000) {
+          stop(problem: 'callTorVideoLost');
           return;
         }
-        if (token != generation || _closed || _audioOnly) return;
         await _delay(120);
       }
       if (token != generation || _closed || _audioOnly) return;

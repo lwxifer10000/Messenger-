@@ -495,6 +495,7 @@ abstract class _Base {
         if (s == null || !s.reserve || s.onion == null) return 720;
         return s.visualReady ? s.window.height : 0;
       },
+      reserveVideoExhausted: () => rtc._session?.visualExhausted == true,
       videoRtt: () {
         final s = rtc._session;
         return s != null && s.reserve && s.visualReady ? s.window.rtt : 0;
@@ -3370,6 +3371,12 @@ abstract class _Base {
   bool _profileIncomplete = false;
   bool get profileIncomplete => _profileIncomplete;
   bool get _suspendTraffic => _changingProfile || _profileIncomplete;
+  // Requested only by the scheduled Android job. A transfer can still be
+  // running inside the SDK between two progress polls.
+  bool get canAutoUpdate =>
+      state.ready && state.settings.autoUpdate && !_delivery.closed &&
+      !_suspendTraffic && !profileBusy && !xftp.busyForUpdate;
+
   bool get profileBusy =>
       mobile._submitting.isNotEmpty ||
       mobile._autoChanging ||

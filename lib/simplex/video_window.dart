@@ -13,13 +13,15 @@ class VideoWindow {
   final int Function() _now;
   String? _stalled;
   bool _probing = false;
-  void reset() {
+  void reset({bool preserveAudio = false}) {
     _inFlight.clear();
     _stalled = null;
     _probing = false;
-    _tier = 1;
-    _good = _pause = _rtt = 0;
+    _tier = preserveAudio && _tier == 0 ? 0 : 1;
+    _good = _rtt = 0;
     _last = -10000;
+    if (preserveAudio) return;
+    _pause = 0;
     _slowAudio = 0;
     _lastSlowAudio = null;
   }

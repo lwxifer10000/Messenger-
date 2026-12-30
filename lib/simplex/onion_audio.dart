@@ -98,6 +98,18 @@ class OnionAudio {
   final void Function() opened, lost;
   final void Function(Uint8List) packet;
   static final _id = RegExp(r'^[a-z2-7]{56}$');
+  static bool validOffer(Object? id, Object? key) =>
+      id is String && _id.hasMatch(id) && _token(key) != null;
+
+  static Uint8List? _token(Object? key) {
+    if (key is! String || key.length != 44) return null;
+    try {
+      final token = base64Decode(key);
+      return token.length == 32 ? token : null;
+    } on FormatException {
+      return null;
+    }
+  }
   ServerSocket? _server;
   final _sockets = <Socket>{};
   String? _published;
@@ -141,13 +153,10 @@ class OnionAudio {
   }
 
   Future<void> dial(Object? id, Object? key) async {
-    if (_started || !_live || id is! String || !_id.hasMatch(id) ||
-        key is! String || key.length != 44) {
-      return;
-    }
+    if (_started || !_live || id is! String || !_id.hasMatch(id)) return;
+    final token = _token(key);
+    if (token == null) return;
     try {
-      final token = base64Decode(key);
-      if (token.length != 32) return;
       _started = true;
       for (var i = 0; i < 12 && _live && _wire == null; i++) {
         // Tor can restart on a different SOCKS port during a handover.

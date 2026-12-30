@@ -2378,6 +2378,39 @@ void main() {
     },
   );
 
+  test('a full local SMP queue preserves receipt checks until it drains', () async {
+    final x = Mailbox(), y = Mailbox();
+    final (a, b) = await cellular(x, y);
+    y.hold = true;
+    a.core.timing['smpReceiptCheck'] = 250;
+    final m = await a.core.sendText(b.id, 'confirmare după eliberarea cozii');
+    await waitFor(() => (m['smpItems'] as Map?)?[b.id] == 0);
+    // The original upload alone fills the local quota. Advance past five
+    // separate probe deadlines while keeping the message inside its window.
+    x.pendingLimit = 1;
+    final previous = clock.now;
+    var advance = 0;
+    try {
+      clock.now = () => previous() + advance;
+      for (var i = 0; i < 5; i++) {
+        advance += 4000;
+        await a.core.mobile.sync();
+      }
+      expect(a.core.mobile.deliveryReport(), contains('proofChecks=0'));
+      expect(y.frames, hasLength(1));
+      expect(m.status, isNot('delivered'));
+      y.hold = false;
+      x.pendingLimit = 128;
+      advance += 4000;
+      await a.core.mobile.sync();
+      await waitFor(() => m.status == 'delivered', 5500);
+      expect(a.core.mobile.deliveryReport(), isNot(contains('proofChecks=0')));
+      expect(b.state.msgs(a.id)!.where((row) => row.text == m.text), hasLength(1));
+    } finally {
+      clock.now = previous;
+    }
+  });
+
   test(
     'clock rollback rechecks a submitted message without replaying text',
     () async {

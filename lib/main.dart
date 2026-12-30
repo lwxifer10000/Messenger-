@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -52,6 +53,10 @@ Future<void> _launch({required bool service}) async {
   mesh = MeshBridge();
 
   final state = api.state;
+  // Also serve the headless inbox, before waiting for a visible activity.
+  const MethodChannel('messenger/update-idle').setMethodCallHandler(
+    (call) async => call.method == 'canInstall' && api.core.canAutoUpdate,
+  );
   final router = RipploRouter();
   final lock = AppLock(
     mesh: mesh,

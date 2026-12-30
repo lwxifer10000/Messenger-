@@ -3,7 +3,7 @@ import 'dart:math' show min, max;
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show MethodChannel;
-import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter/foundation.dart' show Listenable, mapEquals;
 import 'package:cryptography/cryptography.dart';
 
 import '../crypto/call_frame_encryption.dart';
@@ -41,10 +41,11 @@ Uint8List? _decode(Object? s, int len) {
 /// Keep the same Android audio session throughout discovery and selection.
 /// A late result must never switch the output of a replacement call.
 class CallAudioOutputs {
-  CallAudioOutputs(String? Function() session, this._refresh)
+  CallAudioOutputs(String? Function() session, this._refresh, {this.outputChanges})
       : _current = session, _session = session();
 
   static const _channel = MethodChannel('ripplo/audio');
+  final Listenable? outputChanges;
   final String? Function() _current;
   final Future<void> Function() _refresh;
   final String? _session;
@@ -172,6 +173,7 @@ class Calls {
     this.elapsedMs,
     this.beforeMedia,
     this.reserveHeight,
+    this.reserveVideoExhausted,
     this.videoRtt,
     this.previewOnly,
     this.recoverRtc,
@@ -185,6 +187,7 @@ class Calls {
   }) : _t = {..._defaultTiming, ...timing};
 
   final int Function()? reserveHeight, videoRtt;
+  final bool Function()? reserveVideoExhausted;
   final bool Function()? previewOnly;
   final String Function()? network;
   final DirectConfig? Function(String peer, String? node)? directConfig;
@@ -597,6 +600,7 @@ class Calls {
         (image, token) => _sendVideo(c, image, token),
         () => _quality(c).level,
         reserveHeight: adaptive ? height : null,
+        reserveVideoExhausted: adaptive ? reserveVideoExhausted : null,
         videoRtt: adaptive ? videoRtt : null,
         previewOnly: adaptive ? previewOnly : null,
         hd: c.media != null || c.hd,
@@ -843,7 +847,9 @@ class Calls {
     final route = {
       'internetPath': isInternetCall(link) ? link!.medium : null,
       'callMedium': link?.medium,
-      if (q.level > 0 && videoRouteErrors.contains(state.call?['videoProblem']))
+      if (q.level > 0 && videoRouteErrors.contains(state.call?['videoProblem']) &&
+          (state.call?['videoProblem'] != 'callTorVideoLost' ||
+              reserveHeight?.call() != 0))
         'videoProblem': null,
     };
     // Step down immediately. Wait for three healthy samples before stepping up.
@@ -875,10 +881,14 @@ class Calls {
     return audio.activeVoiceToken;
   }
 
-  CallAudioOutputs outputs(String id) => CallAudioOutputs(
-    () => _outputSession(id),
-    () async { await speaker(); },
-  );
+  CallAudioOutputs outputs(String id) {
+    final audio = _cur?.audio;
+    return CallAudioOutputs(
+      () => _outputSession(id),
+      () async { await speaker(); },
+      outputChanges: audio is OpusCallAudio ? audio.outputChanges : null,
+    );
+  }
 
   Future<bool> speaker([bool? on]) async {
     final c = _cur;

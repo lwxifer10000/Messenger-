@@ -29,6 +29,8 @@ extension _ReserveCalls on SimplexCalls {
     s.visual?.close();
     s.visual = null;
     s.visualReady = false;
+    s.visualRevision = 0;
+    s.visualExhausted = false;
     if (s.onion != null) {
       s.onion!.close();
       // Leave shared message circuits and existing bootstrap ownership alone.

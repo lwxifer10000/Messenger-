@@ -1,5 +1,6 @@
 package io.github.nahida4479.ripplo.data
 
+import io.github.nahida4479.ripplo.update.ReleaseDownload
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -12,20 +13,20 @@ internal object TemporaryCache {
     private const val DAY = 86_400_000L
 
     fun prune(cache: File, updateBusy: AtomicBoolean, now: Long = System.currentTimeMillis()) {
-        // Both manual and background updates hold this guard until the installer has a copy.
-        val apk = File(cache, "update.apk")
-        if (apk.exists() && updateBusy.compareAndSet(false, true)) {
-            try {
-                remove(apk)
-            } finally {
-                updateBusy.set(false)
-            }
-        }
         // A share may arrive while the activity is starting.
         for ((dir, pattern) in listOf(cache to backup, File(cache, "share") to share)) {
             if (!Files.isDirectory(dir.toPath(), LinkOption.NOFOLLOW_LINKS)) continue
             for (file in dir.listFiles() ?: continue) {
-                if (pattern.matches(file.name) && file.lastModified() in 1..(now - DAY)) {
+                if (dir == cache && (file.name == "update.apk" || ReleaseDownload.cacheName.matches(file.name))) {
+                    // Recheck age under the shared guard. An updater may have replaced this path.
+                    if (updateBusy.compareAndSet(false, true)) {
+                        try {
+                            if (file.name == "update.apk" || file.lastModified() !in (now - DAY)..now) remove(file)
+                        } finally {
+                            updateBusy.set(false)
+                        }
+                    }
+                } else if (pattern.matches(file.name) && file.lastModified() in 1..(now - DAY)) {
                     remove(file)
                 }
             }

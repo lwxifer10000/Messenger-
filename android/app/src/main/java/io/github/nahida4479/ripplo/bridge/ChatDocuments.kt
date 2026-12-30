@@ -484,10 +484,8 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                             throw e
                         }
                     } else {
-                        check(file.length() == XftpFile.wireSize(size))
                         val key = requireNotNull(call.argument<ByteArray>("key"))
-                        file.inputStream().use { XftpFile.open(it, null, key, size) }
-                        result.success(true)
+                        result.success(XftpFile.verifiedCopy(file, key, size))
                     }
                 } catch (_: Exception) {
                     result.error("failed", null, null)

@@ -252,7 +252,7 @@ class DocumentBubble extends StatelessWidget {
   });
   final Att att;
   final Color fg;
-  final VoidCallback save;
+  final VoidCallback? save;
   final VoidCallback? play;
   final String? actionLabel;
 

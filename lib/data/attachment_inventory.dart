@@ -50,6 +50,7 @@ extension AttachmentInventory on Db {
     String query = '',
     String? kind,
     int limit = 60,
+    AttachmentWindow? merged,
     Future<void> Function(AttachmentInfo)? visit,
     (int, String)? after,
     int minBytes = 0,
@@ -125,6 +126,10 @@ extension AttachmentInventory on Db {
           if (!current()) return null;
           await visit(item);
         }
+        // Merge directly into a single bounded catalog across conversations.
+        // A late chat can contribute the whole top page, even if prior
+        // conversations have already filled the window.
+        merged?.add(item);
         window.add(item);
       }
       await Future<void>.delayed(Duration.zero);

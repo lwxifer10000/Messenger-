@@ -95,9 +95,16 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
   int candidates = 0;
   (int, String) cursor(AttachmentInfo item) => (largest ? item.size : item.ts, item.id);
   String? phase;
-  final picked = <String>{};
+  // Persist only opaque references and lengths between pages. Names and
+  // thumbnails are always resolved in the current visible window.
+  final picked = <String, ({String peer, int size, String? blob})>{};
+  void pick(AttachmentInfo item) {
+    picked[item.id] = (peer: item.peer, size: item.size, blob: item.blob);
+  }
+
   final hashes = <String, String>{};
-  final pages = <(int, String)>[];
+  final pages = <({(int, String) after, int skipped})>[];
+  int get skipped => pages.lastOrNull?.skipped ?? 0;
   static const pageSize = 24;
   static const cacheLimit = 2048;
   int offset = 0, shown = pageSize, revision = -1;
@@ -108,7 +115,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
 
   final owners = <String, String>{};
   int sinceFilter = 0;
-  bool get reusable => completeIndex && sameSearch;
+  bool get reusable => !failed && sameSearch;
   bool get sameSearch => allowed && !running &&
       scannedQuery == search.text.trim() && revision == core.db.catalogRevision;
 
@@ -119,8 +126,6 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
     setState(() {
       offset = next;
       shown = pageSize;
-      picked.clear();
-      selecting = false;
     });
     revealResults(ticket);
     if (kind == 'image' && state.settings['hidePreviews'] != true) {
@@ -257,7 +262,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
     if (chat == null || !visible(chat) || hidden(chat, item.id)) return;
     if (selecting) {
       setState(() {
-        if (!picked.add(item.id)) picked.remove(item.id);
+        if (picked.remove(item.id) == null) pick(item);
       });
       return;
     }
@@ -356,9 +361,12 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
     if (chat != null && visible(chat)) Navigator.pop(context, id);
   }
 
-  void pickingReset({bool keepComparison = false}) {
-    confirmClean = selecting = false;
-    picked.clear();
+  void pickingReset({bool keepComparison = false, bool paging = false}) {
+    confirmClean = false;
+    if (!paging) {
+      selecting = false;
+      picked.clear();
+    }
     if (!keepComparison) {
       hashes.clear();
       owners.clear();
@@ -369,8 +377,9 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
     shown = pageSize;
   }
 
-  Future<void> scan({bool paging = false}) async {
+  Future<void> scan({bool paging = false, bool back = false}) async {
     if (!allowed || running) return;
+    if (!sameSearch) paging = back = false;
     final db = core.db;
     final ticket = ++generation;
     releaseImages();
@@ -383,49 +392,52 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
     final since = sinceFilter;
     bool current() => ticket == generation && allowed && identical(core.dbOrNull, db);
     setState(() {
-      traffic = null;
-      storage = null;
-      stale = 0;
-      pickingReset(keepComparison: keep);
+      if (!paging) {
+        traffic = null;
+        storage = null;
+        stale = 0;
+      }
+      pickingReset(keepComparison: keep, paging: paging);
       ordered = const [];
       summaries.clear();
       running = true;
       scanned = failed = false;
     });
     try {
-      try {
-        final data = await documentChannel.invokeMethod<Object?>('appTraffic')
-            .timeout(const Duration(seconds: 1));
-        if (!current()) return;
-        if (data case [int rx, int tx] when rx >= 0 && tx >= 0) {
-          setState(() => traffic = (rx, tx));
+      if (!paging) {
+        try {
+          final data = await documentChannel.invokeMethod<Object?>('appTraffic')
+              .timeout(const Duration(seconds: 1));
+          if (!current()) return;
+          if (data case [int rx, int tx] when rx >= 0 && tx >= 0) {
+            setState(() => traffic = (rx, tx));
+          }
+        } catch (_) {
+          // Traffic counters are optional and independent of file history.
         }
-      } catch (_) {
-        // Traffic counters are optional and independent of file history.
-      }
-      if (!current()) return;
-      try {
-        final data = await documentChannel.invokeMethod<Object?>('appStorage')
-            .timeout(const Duration(seconds: 2));
         if (!current()) return;
-        if (data case [int used, int cache, int free]) storage = (used, cache, free);
-      } catch (_) {
-        // Storage accounting is optional.
-      }
-      try {
+        try {
+          final data = await documentChannel.invokeMethod<Object?>('appStorage')
+              .timeout(const Duration(seconds: 2));
+          if (!current()) return;
+          if (data case [int used, int cache, int free]) storage = (used, cache, free);
+        } catch (_) {
+          // Storage accounting is optional.
+        }
+        try {
+          if (!current()) return;
+          final bytes = Platform.isAndroid ? await stalePlaybackBytes().timeout(const Duration(seconds: 1)) : 0;
+          if (!current()) return;
+          stale = bytes;
+        } catch (_) {
+          // Some platforms have no player cache.
+        }
         if (!current()) return;
-        final bytes = Platform.isAndroid ? await stalePlaybackBytes().timeout(const Duration(seconds: 1)) : 0;
-        if (!current()) return;
-        stale = bytes;
-      } catch (_) {
-        // Some platforms have no player cache.
       }
-      if (!current()) return;
       final chats = state.chats.toList();
-      final merged = AttachmentWindow(paging ? pageSize : cacheLimit,
+      final merged = AttachmentWindow(cacheLimit,
           largestFirst: largest, oldestFirst: oldest);
-      var remaining = paging ? pageSize : cacheLimit;
-      var complete = !paging;
+      var matches = 0;
       for (final chat in chats) {
         if (!current()) return;
         if (!visible(chat) || (selected != null && chat.id != selected)) continue;
@@ -433,24 +445,19 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
             current: () => current() && visible(chat),
             hidden: (id) => hidden(chat, id),
             query: query, kind: kind, oldestFirst: oldest, largestFirst: largest, transfer: phase,
-            since: since, minBytes: large ? 10485760 : 0, limit: remaining < pageSize ? pageSize : remaining,
-            after: pages.lastOrNull);
+            since: since, minBytes: large ? 10485760 : 0,
+            limit: 0, merged: merged, after: pages.lastOrNull?.after);
         if (!current()) return;
         if (data != null && data.count > 0 && visible(chat)) {
-          for (final item in data.recent) {
-            merged.add(item);
-          }
-          // Keep the totals, without retaining a page of filenames per chat.
-          data.recent.clear();
           summaries[chat.id] = data;
-          remaining -= data.matches;
-          if (remaining < 0) complete = false;
+          matches += data.matches;
         }
       }
       if (!current()) return;
-      completeIndex = complete && revision == db.catalogRevision;
+      completeIndex = pages.isEmpty && matches <= cacheLimit && revision == db.catalogRevision;
       ordered = merged.ordered;
-      final window = ordered.take(pageSize).toList();
+      if (back && ordered.isNotEmpty) offset = ((ordered.length - 1) ~/ 96) * 96;
+      final window = ordered.skip(offset).take(pageSize).toList();
       final sizes = <int, int>{};
       for (final item in window) {
         sizes[item.size] = (sizes[item.size] ?? 0) + 1;
@@ -525,9 +532,32 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
       ];
       final start = offset < recent.length ? offset : 0;
       final window = recent.skip(start).take(shown).toList();
-      final chosen = window.where((f) => picked.contains(f.id));
-      final sum = chosen.fold<int>(0, (n, f) => n + f.size);
-      final more = totals.fold<int>(0, (n, e) => n + e.value.matches) > start + shown;
+      final chosen = window.where((f) => picked.containsKey(f.id));
+      final blobs = <String>{};
+      var sum = 0, selectedCount = 0;
+      for (final entry in picked.entries) {
+        final item = entry.value;
+        final chat = chats[item.peer];
+        if (chat == null || hidden(chat, entry.key)) continue;
+        selectedCount++;
+        if (item.blob == null || blobs.add(item.blob!)) sum += item.size;
+      }
+      final cachedNext = reusable && start + window.length < recent.length;
+      final more = cachedNext || totals.fold<int>(0, (n, e) => n + e.value.matches) >
+          start + window.length;
+      void advance() {
+        if (running || window.isEmpty) return;
+        if (!sameSearch) {
+          unawaited(scan());
+        } else if (cachedNext && shown < 96) {
+          unawaited(extend(recent));
+        } else if (cachedNext) {
+          unawaited(moveWindow(recent, start + shown));
+        } else {
+          pages.add((after: cursor(window.last), skipped: skipped + start + window.length));
+          unawaited(scan(paging: true));
+        }
+      }
       final keepers = <String, String>{};
       final visibleIds = recent.where((item) => hashes.containsKey(item.id)).map((item) => item.id).toSet();
       if (compared && sameSearch) {
@@ -564,14 +594,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
             WidgetsBinding.instance.addPostFrameCallback((_) {
               pendingScroll = false;
               if (!mounted || ticket != generation || !sameSearch || selecting) return;
-              if (reusable && shown < 96) {
-                unawaited(extend(recent));
-              } else if (reusable) {
-                unawaited(moveWindow(recent, start + shown));
-              } else if (window.isNotEmpty) {
-                pages.add(cursor(window.last));
-                unawaited(scan(paging: true));
-              }
+              advance();
             });
           }
           return false;
@@ -685,13 +708,15 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
               RBtn(sm: true, text: _tr('Selectează copiile vizibile', 'Select visible copies'),
                 onTap: () => setState(() {
                   selecting = true;
-                  picked..clear()..addAll(copies.map((item) => item.id));
+                  for (final item in copies) {
+                    pick(item);
+                  }
                 })),
             if (selecting && chosen.isNotEmpty)
               RSheetText(chosen.map((item) => '${chats[item.peer]!.name} · ${item.name}').join('\n')),
             if (window.isNotEmpty)
               RBtn(sm: true, text: selecting
-                  ? '${_tr("Gata", "Done")} · ${chosen.length} · ${fileSizeLabel(sum)}'
+                  ? '${_tr("Gata", "Done")} · $selectedCount · ${fileSizeLabel(sum)}'
                   : _tr('Selectează mai multe', 'Select multiple'),
                 onTap: () => setState(() { selecting = !selecting; picked.clear(); })),
             if (thumbs.isNotEmpty && state.settings['hidePreviews'] != true)
@@ -704,14 +729,14 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
                           child: RawImage(image: image, width: 82, height: 82, fit: BoxFit.cover)))),
               ]),
             SizedBox(key: resultsAnchor, height: 1),
-            RSection('${_tr("Rezultate", "Matches")} · ${pages.isEmpty ? start + window.length : pages.length * pageSize + window.length}'),
+            RSection('${_tr("Rezultate", "Matches")} · ${skipped + start + window.length}'),
             if (!completeIndex && pages.isEmpty && recent.length >= cacheLimit)
               RSheetText(_tr('Compararea include toate paginile și poate dura.',
                   'Comparison covers all pages and may take some time.')),
             for (final item in window)
               REntry(item.kind == 'image' ? LucideIcons.picture : LucideIcons.folder,
                 item.name.isEmpty ? types[item.kind]! : item.name,
-                trailing: selecting ? RBadge(picked.contains(item.id) ? '✓' : '○') : null,
+                trailing: selecting ? RBadge(picked.containsKey(item.id) ? '✓' : '○') : null,
                 subtitle: RHint([
                   chats[item.peer]!.name, types[item.kind]!, fileSizeLabel(item.size),
                   if (item.ts > 0 && item.ts < 8640000000000000)
@@ -730,22 +755,12 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
                   return;
                 }
                 pages.removeLast();
-                unawaited(scan(paging: true));
+                unawaited(scan(paging: true, back: true));
               }),
             if (window.isNotEmpty && more)
-              RBtn(text: reusable && shown < 96
-                  ? _tr('Mai multe', 'Show more') : _tr('Pagina următoare', 'Next page'), onTap: running ? null : () {
-                if (reusable && shown < 96) {
-                  unawaited(extend(recent));
-                  return;
-                }
-                if (reusable) {
-                  unawaited(moveWindow(recent, start + shown));
-                  return;
-                }
-                pages.add(cursor(window.last));
-                unawaited(scan(paging: true));
-              }),
+              RBtn(text: cachedNext && shown < 96
+                  ? _tr('Mai multe', 'Show more') : _tr('Pagina următoare', 'Next page'),
+                  onTap: running ? null : advance),
           ],
           RBtn(text: t('close'), kind: RBtnKind.ghost, onTap: () => Navigator.pop(context)),
         ],

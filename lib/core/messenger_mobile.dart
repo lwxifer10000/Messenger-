@@ -3240,13 +3240,27 @@ class MobileFallback {
       }
       // Drain every inbox before querying uploads. Rotate both dimensions
       // when a slow native queue consumes the shared one-second budget.
+      // Index the outbox once after draining inbound receipts. Messages can
+      // still be removed or replaced while a different peer is being queried.
+      final uploads = <String, List<Msg>>{};
+      if (reviews.isNotEmpty) {
+        for (final m in _core.state.outbox.values) {
+          final times = m['smpAt'];
+          if (m.unsent || times is! Map) continue;
+          for (final id in times.keys.whereType<String>()) {
+            (uploads[id] ??= <Msg>[]).add(m);
+          }
+        }
+      }
       final deadline = _retryClock.elapsedMilliseconds + 1000;
       final start = reviews.indexWhere((r) => r.id == _lastQueryPeer) + 1;
       _lastQueryItem.removeWhere((peer, _) => !_slots.containsKey(peer));
       for (var i = 0; i < reviews.length; i++) {
         if (!current()) return;
         final r = reviews[(start + i) % reviews.length];
-        final retry = await _review(
+        final rows = uploads[r.id];
+        final retry = rows != null && await _review(
+          rows,
           r.id,
           r.contact,
           engine,
@@ -4053,6 +4067,7 @@ class MobileFallback {
   // Check only unresolved uploads for this peer. A SimpleX sndRcvd is still
   // not a Messenger receipt. Only the authenticated smpReceipt clears outbox.
   Future<bool> _review(
+    List<Msg> rows,
     String id,
     int contact,
     SimplexChat engine,
@@ -4062,14 +4077,15 @@ class MobileFallback {
   ) async {
     var retry = false;
     final epoch = _epoch;
-    final rows = _core.state.outbox.values.toList();
     final start = rows.indexWhere((m) => m.id == _lastQueryItem[id]) + 1;
     for (var i = 0; i < rows.length; i++) {
       if (!available(id) || epoch != _epoch) break;
       final m = rows[(start + i) % rows.length];
       // A held row may only query an existing upload on the verified proxy.
       bool reviewable() =>
-          _automatic(m) || (_drainingTorUploads && _pendingTorUpload(m, id));
+          identical(_core.state.outbox[m.id], m) &&
+          (m.undelivered?.contains(id) ?? false) &&
+          (_automatic(m) || (_drainingTorUploads && _pendingTorUpload(m, id)));
       if (!reviewable()) continue;
       var at = _value(m, 'smpAt', id);
       final item = _value(m, 'smpItems', id);
@@ -4083,10 +4099,8 @@ class MobileFallback {
         at = time;
         (m['smpAt'] as Map)[id] = time;
         await _core.persistMsg(m);
-        if (!available(id) ||
-            m.unsent ||
-            _value(m, 'smpItems', id) != item ||
-            !(m.undelivered?.contains(id) ?? false)) {
+        if (!available(id) || epoch != _epoch || !reviewable() ||
+            _value(m, 'smpItems', id) != item) {
           continue;
         }
       }
@@ -4399,12 +4413,27 @@ class MobileFallback {
       2 => 120000,
       _ => 600000,
     };
-    _retryChecks++;
-    if (tries == 1 && !confirmedRecently(id)) _stalled209(id);
+    // Reserve a short local backoff, but leave the attempt budget intact.
+    // The old challenge has expired and cannot authorize a repair.
+    _askedReceipt[key] = (tries: tries, next: time + 2000, proof: null);
+    if ((_quotaUntil[id] ?? 0) > time || !_roomFor(id, 'control/receipt')) {
+      _checking.remove(key);
+      if (_controls.containsKey(id)) fire(_reviewControls(id));
+      return;
+    }
     // Only a matching authenticated negative response to one of these two
     // probes can authorize a repair. Silence alone is not a request.
     final proof = tries == 1 || tries == 3 ? hex(random(16)) : null;
-    _askedReceipt[key] = (tries: tries + 1, next: time + delay, proof: proof);
+    var counted = false;
+    void attempting() {
+      // The final quota check happens after sealing. Count once even if a
+      // second lane is tried or the native result is lost.
+      if (counted) return;
+      counted = true;
+      _retryChecks++;
+      _askedReceipt[key] = (tries: tries + 1, next: now() + delay, proof: proof);
+      if (tries == 1 && !confirmedRecently(id)) _stalled209(id);
+    }
     final original = _value(m, 'smpVia', id);
     final alternate = _routes(
       id,
@@ -4423,6 +4452,7 @@ class MobileFallback {
       _post(
         id,
         {'t': 'smpReceiptCheck', 'id': m.id, 'challenge': ?proof},
+        attempting: attempting,
         lane: via,
         needed: needed,
       ).whenComplete(() => _checking.remove(key)),
@@ -4524,6 +4554,7 @@ class MobileFallback {
     Msg? message,
     bool Function()? needed,
     int? lane,
+    void Function()? attempting,
     void Function(int via, int item)? submitted,
   }) async {
     if ((_quotaUntil[id] ?? 0) > now()) {
@@ -4544,6 +4575,7 @@ class MobileFallback {
         message: message,
         needed: needed,
         lane: lane,
+        attempting: attempting,
         submitted: submitted,
       );
     } finally {
@@ -4561,6 +4593,7 @@ class MobileFallback {
     Msg? message,
     bool Function()? needed,
     int? lane,
+    void Function()? attempting,
     void Function(int via, int item)? submitted,
   }) async {
     final peer = _core.contactOf(id);
@@ -4662,7 +4695,10 @@ class MobileFallback {
               );
         final engine = _client!;
         final sending = message == null
-            ? _submitControl<int>(id, n, () => engine.send(n, frame), (i) => i)
+            ? _submitControl<int>(id, n, () {
+                attempting?.call();
+                return engine.send(n, frame);
+              }, (i) => i)
             : engine.send(n, frame);
         item = await sending.timeout(Duration(milliseconds: timeout));
         via = n;

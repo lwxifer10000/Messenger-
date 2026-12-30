@@ -6,6 +6,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class XftpFileTest {
+    @Test fun damagedCopyIsDistinctFromTemporaryReadFailure() {
+        val file = File.createTempFile("xftp-verify", ".mxf")
+        try {
+            val data = ByteArray(72) { it.toByte() }
+            val size = data.size.toLong()
+            val key = file.outputStream().use { XftpFile.seal(data.inputStream(), it, size) }
+            assertTrue(XftpFile.verifiedCopy(file, key, size))
+            val bytes = file.readBytes()
+            bytes[0] = bytes[0].inc()
+            file.writeBytes(bytes)
+            assertFalse(XftpFile.verifiedCopy(file, key, size))
+            file.writeBytes(bytes.copyOf(bytes.size - 1))
+            assertFalse(XftpFile.verifiedCopy(file, key, size))
+            check(file.delete())
+            assertThrows(java.io.IOException::class.java) {
+                XftpFile.verifiedCopy(file, key, size)
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test fun digestAcrossRecordsRequiresCompleteAuthentication() {
         val bytes = ByteArray(XftpFile.BLOCK * 2 + 17) { it.toByte() }
         val size = bytes.size.toLong()
