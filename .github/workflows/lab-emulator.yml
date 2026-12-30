@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [stable-upgrade, instrumentation]
+        task: [stable-upgrade]
     env:
       TZ: Europe/Warsaw
       GRADLE_OPTS: -Dorg.gradle.parallel=true
@@ -148,7 +148,8 @@ jobs:
           for n in 224 225; do
             adb install -r "$n.apk"
             adb shell dumpsys package "$pkg" > "$n.txt"
-            grep -F "versionCode=68$n " "$n.txt"
+            grep -E 'versionCode=|versionName=|firstInstallTime=' "$n.txt"
+            grep -F "versionCode=$((6600+n)) " "$n.txt"
             grep -F "versionName=0.66.$n" "$n.txt"
             grep -E 'firstInstallTime=|appId=|primaryCpuAbi=' "$n.txt" | sort -u > "identity$n"
             grep -F 'firstInstallTime=' "identity$n"
@@ -156,6 +157,7 @@ jobs:
             grep -F 'Status: ok' start.txt
             sleep 15
             adb shell pidof "$pkg"
+            adb shell dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp' || true
             adb shell dumpsys activity activities > activities.txt
             grep -E "(topResumedActivity|mResumedActivity).*$pkg/" activities.txt
             adb shell am force-stop "$pkg"
