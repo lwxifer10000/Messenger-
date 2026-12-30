@@ -437,12 +437,14 @@ class _GroupOverlayState extends State<GroupOverlay> {
                             Container(
                               width: peer == pinned ? b.maxWidth : (b.maxWidth - 8) / 2,
                               padding: const EdgeInsets.all(12),
+                              foregroundDecoration: calls.speaking(peer)
+                                  ? BoxDecoration(
+                                      border: Border.all(color: c.accent, width: 2),
+                                      borderRadius: BorderRadius.circular(kRadiusCard),
+                                    )
+                                  : null,
                               decoration: BoxDecoration(
                                 color: c.surface2,
-                                border: Border.all(
-                                  color: calls.speaking(peer) ? c.accent : c.surface2,
-                                  width: 2,
-                                ),
                                 borderRadius: BorderRadius.circular(
                                   kRadiusCard,
                                 ),

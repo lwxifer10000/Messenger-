@@ -98,12 +98,14 @@ class _PeopleViewState extends State<PeopleView> {
 
   Timer? _timer;
   Timer? _neighborBurst;
-  final _lastRead = Stopwatch();
+  Timer? _burstCooldown;
   Unsub? _offNeighbor;
 
   void _stopPolling() {
     _timer?.cancel();
     _timer = null;
+    _burstCooldown?.cancel();
+    _burstCooldown = null;
     _neighborBurst?.cancel();
     _neighborBurst = null;
     _offNeighbor?.call();
@@ -165,15 +167,21 @@ class _PeopleViewState extends State<PeopleView> {
       _stopPolling();
     } else if (_timer == null) {
       _timer = Timer.periodic(const Duration(seconds: 15), (_) {
-        if (!_lastRead.isRunning || _lastRead.elapsedMilliseconds >= 12000) _sync();
+        if (_neighborBurst == null && _burstCooldown == null) _sync();
       });
       _offNeighbor = mesh.on('neighbor', (_) {
         if (_timer == null || _neighborBurst != null) return;
-        final wait = _lastRead.isRunning
-            ? (1500 - _lastRead.elapsedMilliseconds).clamp(350, 1500) : 350;
-        _neighborBurst = Timer(Duration(milliseconds: wait), () {
+        // Deliver the first change promptly. Bound sustained discovery bursts
+        // without dropping the trailing refresh or polling while hidden.
+        final delay = _burstCooldown == null ? 350 : 1500;
+        _neighborBurst = Timer(Duration(milliseconds: delay), () {
           _neighborBurst = null;
-          if (mounted && _timer != null) _sync();
+          if (!mounted || _timer == null) return;
+          _burstCooldown?.cancel();
+          _burstCooldown = Timer(const Duration(milliseconds: 1500), () {
+            _burstCooldown = null;
+          });
+          _sync();
         });
       });
       _sync();
@@ -192,7 +200,6 @@ class _PeopleViewState extends State<PeopleView> {
   Future<void> _sync() async {
     if (_timer == null || _reading || _state.settings.maximum || _state.settings.nearbyOff) return;
     _reading = true;
-    _lastRead..reset()..start();
     final timer = _timer;
     try {
       final neighbors = await mesh.getNeighbors().timeout(const Duration(seconds: 8));
