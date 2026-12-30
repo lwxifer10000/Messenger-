@@ -172,7 +172,9 @@ extension AttachmentInventory on Db {
           // A blob may have been restored without a message rewrite.
           if (!file.recoverable || stored == null || await has('blobs', stored) ||
               await has('transfers', 'send/$id') || await has('transfers', 'xf219/$id') ||
-              await has('kv', 'outbox/$id')) continue;
+              await has('kv', 'outbox/$id')) {
+            continue;
+          }
           if (!current()) return null;
           if (deleting.contains(id) || hidden(id)) continue;
         }

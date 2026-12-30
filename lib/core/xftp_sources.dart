@@ -8,7 +8,9 @@ class XftpSource {
 
   static bool matches(Object? data, String self, String peer, String? identity, int time) {
     if (data is! Map || identity == null || identity.isEmpty || data['self'] != self ||
-        data['peer'] != peer || data['identity'] != identity) return false;
+        data['peer'] != peer || data['identity'] != identity) {
+      return false;
+    }
     final created = data['created'];
     return created is int && created > 0 && created <= time && time - created < lifetime;
   }
@@ -66,7 +68,9 @@ extension _SourceRecovery on XftpTransfers {
   void _tryRestart() {
     if (_checkingSources || _remainingSources?.isEmpty == true ||
         _clock.elapsedMilliseconds < _nextSourceCheck ||
-        !_canRestart || _series.isNotEmpty || _core.documents.busy) return;
+        !_canRestart || _series.isNotEmpty || _core.documents.busy) {
+      return;
+    }
     _checkingSources = true;
     _nextSourceCheck = _clock.elapsedMilliseconds + 15000;
     fire(_restartSources().whenComplete(() => _checkingSources = false));

@@ -28,7 +28,9 @@ class _GalleryFile {
   static _GalleryFile? project(HistoryRow row) {
     final att = row['att'];
     if (att is! Map || row['unsent'] == true || row['from'] == 'system' ||
-        row['reaction'] != null) return null;
+        row['reaction'] != null) {
+      return null;
+    }
     final size = att['size'];
     if (size is! int || size <= 0) return null;
     final type = switch (att['kind']) {
@@ -143,7 +145,9 @@ extension _GalleryIndex on Db {
         if (sealed == null || !current()) return null;
         final row = jsonDecode(unutf8(await _vault.open(sealed, _aad('messages', id))));
         if (row is! HistoryRow || row['id'] != id || row['chatId'] != peer ||
-            row['att'] is! Map) return null;
+            row['att'] is! Map) {
+          return null;
+        }
         return (id: id, version: _fileVersion(sealed), file: _GalleryFile.project(row));
       }));
       rows.addAll(batch.whereType<_FileRecord>());

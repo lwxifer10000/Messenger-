@@ -407,7 +407,9 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
   Future<void> recover(List<LocalAttachment> files) async {
     final platform = core.mesh;
     if (!sameSearch || phase != 'missing' || platform is! MeshBridge ||
-        !AttachmentRecovery.selectable(files)) return;
+        !AttachmentRecovery.selectable(files)) {
+      return;
+    }
     final added = await showGeneralDialog<int>(
       context: context,
       barrierDismissible: false,

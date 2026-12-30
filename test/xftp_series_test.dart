@@ -8,11 +8,14 @@ import 'package:ripplo/core/messenger_core.dart';
 import 'package:ripplo/crypto/database_vault.dart';
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/simplex/chat.dart';
-import 'simplex_test.dart' show Mailbox, phone;
+import 'core_msgs_test.dart' show nodes, waitFor;
+import 'simplex_test.dart' show Mailbox, pair, phone;
 
 class _SeriesMailbox extends Mailbox {
   @override
   String get filesFolder => '/test-xftp';
+  @override
+  bool get filesReady => true;
 }
 
 Map<String, Object?> _item(XftpPart part, {bool incoming = false}) => {
@@ -146,6 +149,67 @@ void main() {
     summary.add({...row, 'xfInvalid': true}, 'peer');
     expect(summary.broken, isTrue);
     expect(summary.percent, 0);
+  });
+
+  test('231 unlocked paired core rechecks a restored grant before sealing only the next piece', () async {
+    nodes.clear();
+    final x = _SeriesMailbox(), y = _SeriesMailbox();
+    x.other = y;
+    y.other = x;
+    final (a, b) = await pair(x, y);
+    final core = a.core;
+    final first = XftpPart.first('archive.dat', 2 * XftpPart.bytes + 1);
+    final changed = XftpPart.first(first.name, first.total);
+    final hashes = Uint8List(96);
+    final bridge = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final reopened = <String>[], sealed = <int>[], forgotten = <String>[];
+    final released = <String>[];
+    bridge.setMockMethodCallHandler(documentChannel, (call) async {
+      final args = call.arguments as Map;
+      switch (call.method) {
+        case 'xftpReopen':
+          reopened.add(args['id'] as String);
+          return 'picker-${args['id']}';
+        case 'xftpCapacity':
+          return true;
+        case 'xftpPlan':
+          return args['token'] == 'picker-${first.id}' ? hashes : (Uint8List(96)..[0] = 1);
+        case 'xftpSeal':
+          // Model a provider closing the stream. Never submit to an external SDK.
+          sealed.add(args['offset'] as int);
+          return null;
+        case 'xftpForget':
+          forgotten.add(args['id'] as String);
+          return true;
+        case 'discardPick':
+          released.add(args['token'] as String);
+          return null;
+        default:
+          throw UnsupportedError(call.method);
+      }
+    });
+    addTearDown(() => bridge.setMockMethodCallHandler(documentChannel, null));
+    var unlocked = false;
+    core.xftp.foregroundUnlocked = () => unlocked;
+    final time = DateTime.now().millisecondsSinceEpoch;
+    for (final part in [first, changed]) {
+      await core.db.putMsg({..._item(part), 'chatId': b.id, 'ts': time});
+      await core.db.put('kv', XftpCheckpoint.key(part),
+          XftpCheckpoint.create(b.id, part, hashes).record(1));
+      await core.db.put('kv', '${XftpSource.root}/${part.id}', {
+        'self': a.id, 'peer': b.id, 'identity': core.contactOf(b.id)!.ik, 'created': time,
+      });
+    }
+    await core.mobile.sync();
+    expect(reopened, isEmpty);
+    unlocked = true;
+    await core.mobile.sync();
+    await waitFor(() => released.length == 2 && forgotten.contains(changed.id));
+    expect(reopened, unorderedEquals([first.id, changed.id]));
+    expect(sealed, [XftpPart.bytes]);
+    expect(await core.db.get('messages', first.at(1).id), isNull);
+    expect(await core.db.get('kv', '${XftpSource.root}/${changed.id}'), isNull);
+    expect(await core.db.get('kv', XftpCheckpoint.key(first)), isNotNull);
   });
 
   test('231 slicer preserves the legacy wire shape and rejects mixed units', () {

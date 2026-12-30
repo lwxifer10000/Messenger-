@@ -46,7 +46,7 @@ class _Core extends Fake implements Core {
     ..profile = {'ripploId': 'current'}
     ..chats = [{'id': 'peer', 'name': 'Alice'}];
   @override
-  final mesh = _Device();
+  final _Device mesh = _Device();
   @override
   Set<String> unsent = {};
   @override
