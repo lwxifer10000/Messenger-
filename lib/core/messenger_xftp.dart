@@ -39,15 +39,20 @@ class XftpTransfers {
   }
 
   Iterable<Msg> get pending sync* {
+    yield* _parked.values.where((m) => !m.unsent && Db.tracksFile(m));
     for (final entry in _timers.values) {
       final m = entry.$2;
       if (!m.unsent && Db.tracksFile(m)) yield m;
     }
     for (final m in _inFlight.values) {
-      if (!_timers.containsKey(m.id) && !m.unsent && Db.tracksFile(m)) yield m;
+      if (!_timers.containsKey(m.id) && !_parked.containsKey(m.id) &&
+          !m.unsent && Db.tracksFile(m)) {
+        yield m;
+      }
     }
   }
 
+  final _parked = <String, Msg>{};
   final _inFlight = <String, Msg>{};
   final _active = <String>{};
   final _timers = <String, (Timer, Msg)>{};
@@ -248,9 +253,19 @@ class XftpTransfers {
 
   void _schedule(Msg m, [int seconds = 1]) {
     if (m.unsent || _core._delivery.closed || _timers.containsKey(m.id)) return;
+    if (_mobile.offline) {
+      _parked[m.id] = m;
+      return;
+    }
+    _parked.remove(m.id);
     _timers[m.id] = (Timer(Duration(seconds: seconds), () {
       _timers.remove(m.id);
-      if (!m.unsent && !_core._delivery.closed) fire(_poll(m));
+      if (m.unsent || _core._delivery.closed) return;
+      if (_mobile.offline) {
+        _parked[m.id] = m;
+      } else {
+        fire(_poll(m));
+      }
     }), m);
   }
 
@@ -258,6 +273,12 @@ class XftpTransfers {
   // Never send the attachment again or accept an invitation on a route event.
   void _routeRestored() {
     var slot = 0;
+    for (final m in _parked.values.toList()) {
+      _parked.remove(m.id);
+      if (!m.unsent && Db.tracksFile(m) && !_active.contains(m.id)) {
+        _schedule(m, 1 + (slot++ ~/ 4));
+      }
+    }
     for (final entry in _timers.entries.toList()) {
       final (timer, m) = entry.value;
       if (!_failures.containsKey(m.id) || _active.contains(m.id) ||
@@ -526,6 +547,7 @@ class XftpTransfers {
       return;
     }
     _rates.remove(m.id);
+    _parked.remove(m.id);
     _timers.remove(m.id)?.$1.cancel();
     _failures.remove(m.id);
     m.status = 'delivered';
@@ -544,6 +566,7 @@ class XftpTransfers {
     if (row['deliveryRoute'] != 'xftp') return;
     final id = row['id'] as String;
     _rates.remove(id);
+    _parked.remove(id);
     _timers.remove(id)?.$1.cancel();
     _failures.remove(id);
     if (row['from'] != 'me' &&
@@ -571,6 +594,7 @@ class XftpTransfers {
     for (final timer in _timers.values) {
       timer.$1.cancel();
     }
+    _parked.clear();
     _inFlight.clear();
     _rates.clear();
     _timers.clear();

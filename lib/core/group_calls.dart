@@ -615,12 +615,18 @@ class GroupCalls extends ChangeNotifier {
           peers.where((p) => r.configs[p]?.direct == true),
         );
       }
-      await (_core.audio.ensureMic ?? _core._ensureMic)();
+      await (_core.audio.ensureMic ?? _core._ensureMic)()
+          .timeout(const Duration(seconds: 45));
       if (_expired(r)) return;
       if (!_valid(r)) throw StateError('route');
-      final mic = await _core.audio.create();
+      final mic = await _core.audio.create().then((audio) {
+        if (!identical(_room, r)) audio.stop();
+        return audio;
+      }).timeout(const Duration(seconds: 12));
+      if (!identical(_room, r)) return;
       if (_expired(r) || !_valid(r)) {
         mic.stop();
+        if (_room == r) leave();
         return;
       }
       r.audio = mic;
@@ -633,9 +639,8 @@ class GroupCalls extends ChangeNotifier {
         if (!away && !r.muted && r.live && _valid(r)) {
           _broadcast(r, 0, packFrames(frames));
         }
-      });
+      }).timeout(const Duration(seconds: 12));
       if (_expired(r) || !_valid(r)) {
-        mic.stop();
         if (_room == r) leave();
         return;
       }
@@ -1793,7 +1798,11 @@ class GroupCalls extends ChangeNotifier {
       fire(_camera.stop());
       fire(r.player.close());
     }
-    r.audio?.stop();
+    try {
+      r.audio?.stop();
+    } catch (_) {
+      // Finish closing peer links even when the audio service has gone away.
+    }
     for (final link in r.links.values) {
       link.close();
     }

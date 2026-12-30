@@ -259,6 +259,34 @@ void main() {
     });
   }
 
+  testWidgets('220 outgoing microphone timeout releases the dial guard', (tester) async {
+    final permission = Completer<void>();
+    final phone = _Phone(microphone: () => permission.future);
+    final first = expectLater(phone.calls.start('b'), throwsA(anything));
+    await expectLater(phone.calls.start('b'), throwsA(anything));
+    await tester.pump(const Duration(seconds: 46));
+    await first;
+    permission.complete();
+    await tester.pump();
+    expect(phone.signals, isEmpty);
+    expect(phone.state.call, isNull);
+    await phone.calls.start('b');
+    expect(phone.state.call, isNotNull);
+    phone.calls.hangup();
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('220 cancelled microphone request cannot dial later', (tester) async {
+    final permission = Completer<void>();
+    final phone = _Phone(microphone: () => permission.future);
+    final start = phone.calls.start('b');
+    phone.calls.hangup();
+    permission.complete();
+    await start;
+    expect(phone.signals, isEmpty);
+    expect(phone.state.call, isNull);
+  });
+
   testWidgets('219 stalled microphone cannot activate after timeout', (tester) async {
     final permission = Completer<void>();
     final phone = _Phone(microphone: () => permission.future);

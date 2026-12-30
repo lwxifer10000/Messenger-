@@ -51,7 +51,7 @@ void main() {
           hasLength(1),
         );
         n++;
-      } while (timer.elapsed.inSeconds < seconds || n < 100);
+      } while (timer.elapsed.inSeconds < seconds || n < 1000);
       expect(a.state.outbox, isEmpty);
       expect(b.state.outbox, isEmpty);
       // ignore: avoid_print
@@ -59,7 +59,7 @@ void main() {
         'handover cycles=$n elapsed_ms=${timer.elapsedMilliseconds} queued=0',
       );
     },
-    timeout: Timeout(Duration(seconds: seconds + 60)),
+    timeout: Timeout(Duration(seconds: seconds + 600)),
   );
 
   test(

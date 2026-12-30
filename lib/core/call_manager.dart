@@ -155,6 +155,7 @@ class Calls {
   final void Function(String peer, String reason, int ms) log;
   final Map<String, int> _t;
   _Call? _cur;
+  Object? _micRequest;
   final Future<bool> Function(String peer, String id)? beforeMedia;
   final void Function(String peer, String id)? onFinished;
   final bool Function(String peer, String id, int silenceMs)? recoverRtc;
@@ -1006,10 +1007,17 @@ class Calls {
   Future<void> start(String peer, {bool video = false, bool torTest = false}) async {
     if (_cur != null) throw RipploError('call_busy');
     if (!supported()) throw RipploError('call_unsupported');
+    if (_micRequest != null) throw RipploError('call_busy');
+    final request = _micRequest = Object();
     try {
-      await ensureMic();
+      await ensureMic().timeout(const Duration(seconds: 45));
+      if (!identical(_micRequest, request)) return;
     } catch (_) {
+      if (!identical(_micRequest, request)) return;
+      lastStage = 'microphone';
       throw RipploError('call_mic');
+    } finally {
+      if (identical(_micRequest, request)) _micRequest = null;
     }
     if (_cur != null) throw RipploError('call_busy');
     if (!supported()) throw RipploError('call_unsupported');
@@ -1315,6 +1323,7 @@ class Calls {
   }
 
   void hangup() {
+    _micRequest = null;
     final c = _cur;
     if (c == null) return;
     final ringing = _ringing;

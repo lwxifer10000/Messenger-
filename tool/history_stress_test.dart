@@ -38,7 +38,7 @@ void main() {
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       final vault = _MeasuredVault();
       final db = Db(NativeRawStore(MeshBridge(channel: channel)), vault);
-      const count = 100000;
+      const count = 500000;
       var served = 0;
       var calls = 0;
       String? cursor;
@@ -58,7 +58,7 @@ void main() {
         final rows = <Map<String, String>>[];
         while (rows.length < 128 && served < count) {
           final i = count - 1 - served++;
-          final id = 'm${i.toString().padLeft(5, '0')}';
+          final id = 'm${i.toString().padLeft(6, '0')}';
           final sealed = await vault.seal(
             utf8.encode(jsonEncode({'id': id, 'chatId': 'test', 'ts': i ~/ 3})),
             utf8.encode('messages/$id'),
@@ -73,13 +73,13 @@ void main() {
       expect(calls, (count + 127) ~/ 128);
       expect(vault.peak, lessThanOrEqualTo(128));
       for (var i = 0; i < count; i++) {
-        if (messages[i]['id'] != 'm${i.toString().padLeft(5, '0')}') {
+        if (messages[i]['id'] != 'm${i.toString().padLeft(6, '0')}') {
           fail('missing, duplicated or incorrectly ordered row at $i');
         }
       }
       debugPrint('paged rows=$served requests=$calls peak=${vault.peak}');
     },
-    timeout: const Timeout(Duration(minutes: 2)),
+    timeout: const Timeout(Duration(minutes: 8)),
   );
 
   test(
@@ -113,6 +113,6 @@ void main() {
       expect(vault.peak, lessThanOrEqualTo(128));
       await db.close();
     },
-    timeout: const Timeout(Duration(minutes: 2)),
+    timeout: const Timeout(Duration(minutes: 8)),
   );
 }
