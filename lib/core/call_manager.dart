@@ -38,6 +38,48 @@ Uint8List? _decode(Object? s, int len) {
   }
 }
 
+/// Keep the same Android audio session throughout discovery and selection.
+/// A late result must never switch the output of a replacement call.
+class CallAudioOutputs {
+  CallAudioOutputs(String? Function() session, this._refresh)
+      : _current = session, _session = session();
+
+  static const _channel = MethodChannel('ripplo/audio');
+  final String? Function() _current;
+  final Future<void> Function() _refresh;
+  final String? _session;
+  bool get current => _session != null && _current() == _session;
+
+  Future<List<({int id, String kind, bool active})>> devices() async {
+    if (!current) return [];
+    try {
+      final rows = await _channel
+          .invokeListMethod<dynamic>('audioOutputs', {'session': _session})
+          .timeout(const Duration(seconds: 2));
+      if (rows == null || !current) return [];
+      return [
+        for (final row in rows)
+          (id: row['id'] as int, kind: row['kind'] as String, active: row['active'] == true),
+      ];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<bool> select(int device) async {
+    if (!current) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+          'audioSelect', {'session': _session, 'id': device}).timeout(const Duration(seconds: 3));
+      if (ok != true || !current) return false;
+      await _refresh();
+      return current;
+    } catch (_) {
+      return false;
+    }
+  }
+}
+
 class _Call {
   _Call(this.peer, this.role, this.id) : idB64 = b64(id);
 
@@ -825,36 +867,10 @@ class Calls {
     return audio.activeVoiceToken;
   }
 
-  Future<List<({int id, String kind, bool active})>> outputs(String id) async {
-    final session = _outputSession(id);
-    if (session == null) return [];
-    try {
-      final rows = await const MethodChannel('ripplo/audio')
-          .invokeListMethod<dynamic>('audioOutputs', {'session': session})
-          .timeout(const Duration(seconds: 2));
-      if (rows == null || _outputSession(id) != session) return [];
-      return [
-        for (final row in rows)
-          (id: row['id'] as int, kind: row['kind'] as String, active: row['active'] == true),
-      ];
-    } catch (_) {
-      return [];
-    }
-  }
-
-  Future<bool> selectOutput(String id, int device) async {
-    final session = _outputSession(id);
-    if (session == null) return false;
-    try {
-      final ok = await const MethodChannel('ripplo/audio').invokeMethod<bool>(
-          'audioSelect', {'session': session, 'id': device}).timeout(const Duration(seconds: 3));
-      if (ok != true || _outputSession(id) != session) return false;
-      await speaker();
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
+  CallAudioOutputs outputs(String id) => CallAudioOutputs(
+    () => _outputSession(id),
+    () async { await speaker(); },
+  );
 
   Future<bool> speaker([bool? on]) async {
     final c = _cur;

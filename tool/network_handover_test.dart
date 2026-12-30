@@ -105,8 +105,11 @@ void main() {
           }
         }
 
+        // After the initial Wi-Fi setup, 51 alternating rounds exercise
+        // 101 Wi-Fi/mobile switches for each moving endpoint.
+        final rounds = source == 'wifi' && target == 'mobile' ? 51 : 20;
         final delays = <int>[];
-        for (var i = 0; i < 20; i++) {
+        for (var i = 0; i < rounds; i++) {
           // Stationary endpoint keeps validated Wi-Fi when the local link drops.
           if (i == 0 && side != 2) {
             path(side == 0 ? b : a, 'wifi', ++epoch);
@@ -160,11 +163,11 @@ void main() {
               .msgs(a.id)!
               .where((m) => m.from == a.id && m.text!.startsWith('test-'))
               .map((m) => m.text),
-          [for (var i = 0; i < 20; i++) 'test-$i'],
+          [for (var i = 0; i < rounds; i++) 'test-$i'],
         );
         expect(a.state.outbox, isEmpty);
         debugPrint(
-          '$source -> $target side=$side saved=20 delivered=20 read=20 ms=$delays',
+          '$source -> $target side=$side saved=$rounds delivered=$rounds read=$rounds ms=$delays',
         );
       }
 

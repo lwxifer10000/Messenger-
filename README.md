@@ -1,4 +1,15 @@
-# Messenger 0.66.223 · candidat Android ARM64
+# Messenger 0.66.224 · candidat Android ARM64
+
+Pachetul este `org.meshchat.messenger.stable` (6824). Compilarea de verificare produce un APK nesemnat.
+
+- În apelurile individuale și de grup, țineți apăsat butonul difuzorului pentru a selecta ieșirea audio Android. O selecție întârziată expiră odată cu sesiunea.
+- Pe aceeași rețea, încercările de revenire la P2P se răresc progresiv cât timp apelul funcționează prin Tor. Schimbarea rețelei rămâne tratată separat. Se păstrează regulile de consimțământ și modul Tor forțat.
+- La pierderea rețelei, apăsările repetate pe o descărcare XFTP activă păstrează o singură verificare. Rezultatele vechi sunt ignorate la anulare sau închiderea profilului.
+- Galeria păstrează până la 2.048 de rezultate ordonate în total și folosește pagini pentru colecții mai mari. Comparația evită o a doua scanare când toate dimensiunile sunt diferite.
+- Harta locală filtrează citirile identice înainte de trimiterea către Flutter. Partajarea poziției în conversații rămâne independentă.
+- Verificările cu telefoane reale pentru Bluetooth, USB, apeluri cu ecranul blocat și consum în repaus rămân separate de simulări.
+
+## Istoric 0.66.223
 
 Pachetul Stable este `org.meshchat.messenger.stable` (6823). APK-ul de verificare este nesemnat.
 

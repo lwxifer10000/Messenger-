@@ -16,6 +16,24 @@ final class NavigationReadings {
         return stamp >= start && stamp <= now && now - stamp <= 10 * SECOND;
     }
 
+    // Per map listener. Refresh a stationary fix before its 15 s UI expiry,
+    // even if the provider keeps returning exactly the same coordinates.
+    static final class MapUpdates {
+        private long sent;
+        private double latitude, longitude, radius;
+
+        boolean forward(long stamp, double lat, double lon, float accuracy) {
+            double metres = Math.ceil(accuracy);
+            if (sent != 0 && stamp - sent < 4 * SECOND &&
+                    latitude == lat && longitude == lon && radius == metres) return false;
+            sent = stamp;
+            latitude = lat;
+            longitude = lon;
+            radius = metres;
+            return true;
+        }
+    }
+
     static boolean prefer(float accuracy, long stamp, float bestAccuracy, long bestStamp) {
         // Keep the most recent fix in a tie. Missing accuracy must never be
         // treated as a one-metre radius in the UI.

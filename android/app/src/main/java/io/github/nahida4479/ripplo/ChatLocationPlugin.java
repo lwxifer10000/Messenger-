@@ -70,6 +70,7 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
             radarListener = new LocationListener() {
                 private long last = SystemClock.elapsedRealtimeNanos();
                 private float accuracy = Float.MAX_VALUE;
+                private final NavigationReadings.MapUpdates updates = new NavigationReadings.MapUpdates();
                 @Override public void onLocationChanged(Location fix) {
                     long at = fix.getElapsedRealtimeNanos();
                     if (radarListener != this || !attached || host == null || at <= last ||
@@ -80,6 +81,8 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
                     if (map && at - last < 3_000_000_000L && fix.getAccuracy() > accuracy * 2) return;
                     accuracy = fix.getAccuracy();
                     last = at;
+                    if (map && live == null &&
+                            !updates.forward(at, fix.getLatitude(), fix.getLongitude(), accuracy)) return;
                     radarEvents.invokeMethod("position", Arrays.asList(token, fix.getLatitude(),
                         fix.getLongitude(), (double)fix.getAccuracy(),
                         (SystemClock.elapsedRealtimeNanos() - at) / 1_000_000L));

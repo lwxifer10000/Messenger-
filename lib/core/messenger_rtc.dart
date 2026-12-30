@@ -4,6 +4,11 @@ part of 'messenger_core.dart';
 int reserveDelayMs({required bool mobile, required bool hot}) =>
     hot ? (mobile ? 1500 : 3000) : (mobile ? 4000 : 7000);
 
+// While Tor audio is healthy, space out failed direct probes on the same
+// network. A route change bypasses this schedule, subject to the ICE guard.
+int reserveProbeDelayMs({required int attempts, required bool lowPower}) =>
+    min(180000, (lowPower ? 90000 : 45000) << attempts.clamp(0, 2));
+
 class _RtcSession {
   _RtcSession(this.peer, this.id, this.caller);
   final String peer, id;
@@ -29,12 +34,13 @@ class _RtcSession {
   bool enhanced = false, visualReady = false;
   Map<String, dynamic>? earlyVideo;
   final window = VideoWindow();
-  Timer? retryDirect, trialTimeout, videoDeadline;
+  Timer? trialTimeout, videoDeadline;
   RtcLink? trial;
   String? trialId;
   int trialGeneration = -1;
   final trialClock = Stopwatch();
   int lastTrial = -60000;
+  int probeAnchor = 0, probeAttempts = 0;
   String? pendingIce;
   Timer? retry;
   int revision = 0, generation = -1, setupRequests = 0, setupWaits = 0;
@@ -581,8 +587,15 @@ class SimplexCalls {
       if (s.trialGeneration != _core.internet.generation && s.trial != null) {
         _discardTrial(s);
       }
-      if (!s.caller && s.trialGeneration != _core.internet.generation) {
-        _tryDirect(s);
+      if (!s.caller && !s.torTest && s.trial == null) {
+        final newRoute = s.trialGeneration != _core.internet.generation;
+        final elapsed = s.trialClock.elapsedMilliseconds - s.probeAnchor;
+        final delay = reserveProbeDelayMs(
+          attempts: s.probeAttempts, lowPower: _core.mobile._lowPower,
+        );
+        if (newRoute || (silenceMs < 2000 && elapsed >= delay)) {
+          _tryDirect(s);
+        }
       }
       return false;
     }

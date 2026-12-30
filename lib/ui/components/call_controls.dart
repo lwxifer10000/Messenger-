@@ -1,8 +1,46 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/call_manager.dart' show CallAudioOutputs;
+import '../../translations.dart' show locale, t;
 import '../shared_widgets.dart';
+import '../ui_request_state.dart' show toast;
 
 part 'signal_call_paths.dart';
+
+Future<void> showCallOutputs(BuildContext context, CallAudioOutputs audio) async {
+  if (!audio.current) {
+    toast(t('callRouteError'));
+    return;
+  }
+  final options = await audio.devices();
+  if (!context.mounted || !audio.current) return;
+  if (options.isEmpty) {
+    toast(t('callRouteError'));
+    return;
+  }
+  final ro = locale.value == 'ro';
+  String label(String kind) => switch (kind) {
+    'speaker' => t('callSpeaker'),
+    'ear' => ro ? 'Cască telefon' : 'Earpiece',
+    'wired' => ro ? 'Căști cu fir' : 'Wired headset',
+    _ => kind,
+  };
+  final picked = await showDialog<int>(
+    context: context,
+    builder: (ctx) => Dialog(backgroundColor: ctx.rc.bg,
+      child: SingleChildScrollView(padding: const EdgeInsets.all(16),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          RLabel(ro ? 'Ieșire audio' : 'Audio output'),
+          for (final device in options)
+            RBtn(text: '${device.active ? "✓ " : ""}${label(device.kind)}',
+                onTap: () => Navigator.pop(ctx, device.id)),
+          RBtn(text: t('cancel'), kind: RBtnKind.ghost, onTap: () => Navigator.pop(ctx)),
+        ]))),
+  );
+  if (!context.mounted || picked == null || !audio.current) return;
+  final ok = await audio.select(picked);
+  if (!ok && context.mounted && audio.current) toast(t('callRouteError'));
+}
 
 LucideData callDirection({required bool missed, required bool incoming}) =>
     missed

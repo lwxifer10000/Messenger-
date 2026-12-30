@@ -10,18 +10,9 @@ extension _ReserveVideo on SimplexCalls {
     _core.state.call = {...?_core.state.call, 'frameTransport': true};
     s.trialGeneration = s.generation;
     s.trialClock.start();
-    if (!s.torTest && !s.caller) {
-      s.retryDirect?.cancel();
-      s.retryDirect = Timer.periodic(const Duration(seconds: 45), (timer) {
-        if (!_usingReserve(s) || s.torTest) return;
-        // A network change has its own immediate trial in _recover.
-        if (_core.mobile._lowPower && timer.tick.isOdd &&
-            s.trialGeneration == _core.internet.generation) {
-          return;
-        }
-        _tryDirect(s);
-      });
-    }
+    // The existing media watchdog checks probe deadlines in _recover.
+    s.probeAnchor = s.trialClock.elapsedMilliseconds;
+    s.probeAttempts = 0;
     if (s.onion == null) return;
     late final OnionAudio channel;
     bool current() => identical(s.visual, channel) && _usingReserve(s);
@@ -161,6 +152,9 @@ extension _ReserveVideo on SimplexCalls {
       return;
     }
     s.lastTrial = s.trialClock.elapsedMilliseconds;
+    s.probeAnchor = s.lastTrial;
+    s.probeAttempts = s.trialGeneration == _core.internet.generation
+        ? min(2, s.probeAttempts + 1) : 0;
     s.trialGeneration = _core.internet.generation;
     final trial = s.trialId = id ?? hex(random(12));
     final link = s.trial = _create!();

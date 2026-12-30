@@ -222,6 +222,18 @@ class _Journal extends MemoryRawStore {
 }
 
 void main() {
+  test('224 direct probes back off on stable Tor and cap the wait', () {
+    for (final lowPower in [false, true]) {
+      final delays = [
+        for (final n in [0, 1, 2, 100])
+          reserveProbeDelayMs(attempts: n, lowPower: lowPower),
+      ];
+      expect(delays, lowPower
+          ? [90000, 180000, 180000, 180000]
+          : [45000, 90000, 180000, 180000]);
+    }
+  });
+
   late _Journal disk;
   late User a, b;
   late _Audio voiceA, voiceB;

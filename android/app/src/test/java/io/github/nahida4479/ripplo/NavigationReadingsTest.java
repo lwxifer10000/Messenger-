@@ -4,6 +4,21 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class NavigationReadingsTest {
+    @Test public void stationaryMapKeepsFreshnessAndForwardsChangesImmediately() {
+        NavigationReadings.MapUpdates events = new NavigationReadings.MapUpdates();
+        long step = 1_000_000_000L;
+        int sent = 0;
+        for (int i = 1; i <= 60; i++) {
+            if (events.forward(i * step, 45, 27, i % 2 == 0 ? 5.2f : 5.8f)) sent++;
+        }
+        assertEquals(15, sent);
+        assertTrue(events.forward(60 * step + 1, 45.01, 27, 5.8f));
+        assertTrue(events.forward(60 * step + 2, 45.01, 27, 2.8f));
+        assertTrue(events.forward(60 * step + 3, 45.01, 27.01, 2.8f));
+        assertFalse(events.forward(60 * step + 4, 45.01, 27.01, 2.8f));
+        assertTrue(new NavigationReadings.MapUpdates().forward(60 * step + 5, 45.01, 27.01, 2.8f));
+    }
+
     @Test public void previewRequiresRecentAccurateFix() {
         long now = 12_000_000_000L;
         assertTrue(NavigationReadings.recentPreview(25, now - 5_000_000_000L, now));

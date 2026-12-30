@@ -192,6 +192,10 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
       });
       if (!valid()) return;
       candidates = sizes.values.where((n) => n > 1).fold<int>(0, (a, b) => a + b);
+      if (candidates == 0) {
+        finished = true;
+        return;
+      }
       setState(() {});
       await walk((item) async {
         if (!valid()) return;
@@ -248,10 +252,6 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
       }
     }
   }
-  int order(AttachmentInfo a, AttachmentInfo b) =>
-      compareFilePosition(largest ? a.size : a.ts, a.id,
-          largest ? b.size : b.ts, b.id, oldestFirst: !largest && oldest);
-
   void selectOrOpen(AttachmentInfo item) {
     final chat = core.chatOf(item.peer);
     if (chat == null || !visible(chat) || hidden(chat, item.id)) return;
@@ -422,7 +422,9 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
       }
       if (!current()) return;
       final chats = state.chats.toList();
-      var remaining = cacheLimit;
+      final merged = AttachmentWindow(paging ? pageSize : cacheLimit,
+          largestFirst: largest, oldestFirst: oldest);
+      var remaining = paging ? pageSize : cacheLimit;
       var complete = !paging;
       for (final chat in chats) {
         if (!current()) return;
@@ -435,23 +437,27 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
             after: pages.lastOrNull);
         if (!current()) return;
         if (data != null && data.count > 0 && visible(chat)) {
+          for (final item in data.recent) {
+            merged.add(item);
+          }
+          // Keep the totals, without retaining a page of filenames per chat.
+          data.recent.clear();
           summaries[chat.id] = data;
-          remaining -= data.recent.length;
-          if (data.matches > data.recent.length || remaining < 0) complete = false;
+          remaining -= data.matches;
+          if (remaining < 0) complete = false;
         }
       }
       if (!current()) return;
       completeIndex = complete && revision == db.catalogRevision;
-      final listed = summaries.values.expand((s) => s.recent).toList()..sort(order);
-      ordered = listed;
-      final window = listed.take(pageSize).toList();
+      ordered = merged.ordered;
+      final window = ordered.take(pageSize).toList();
       final sizes = <int, int>{};
       for (final item in window) {
         sizes[item.size] = (sizes[item.size] ?? 0) + 1;
       }
       for (final item in window) {
         if (!current()) return;
-        if (sizes[item.size] == 1 || item.blob == null || item.size > 20971520) continue;
+        if (keep || sizes[item.size] == 1 || item.blob == null || item.size > 20971520) continue;
         final chat = core.chatOf(item.peer);
         if (chat == null || !visible(chat) || hidden(chat, item.id)) continue;
         try {
@@ -636,7 +642,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
               (_tr('Eșuate', 'Failed'), phase == 'failed', () => phase = phase == 'failed' ? null : 'failed'),
               (_tr('Vechi întâi', 'Oldest first'), oldest, () { oldest = !oldest; largest = false; }),
               (_tr('Mari întâi', 'Largest first'), largest, () { largest = !largest; oldest = false; }),
-              (_tr('În curs', 'In progress'), phase == 'other', () => phase = phase == 'other' ? null : 'other'),
+              (_tr('În curs / neconfirmate', 'Pending / unconfirmed'), phase == 'other', () => phase = phase == 'other' ? null : 'other'),
             ])
               RBtn(sm: true, text: label, kind: activeFilter ? RBtnKind.primary : RBtnKind.ghost,
                 onTap: running ? null : () => filter(change)),

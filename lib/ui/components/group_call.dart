@@ -549,10 +549,13 @@ class _GroupOverlayState extends State<GroupOverlay> {
                             onTap: calls.mute,
                           ),
                           if (calls.speaker case final enabled?)
-                            RIconBtn(
-                              label: t('callSpeaker'),
-                              child: CallGlyph(CallSymbol.speaker, enabled ? c.accent : c.text, size: 24),
-                              onTap: () => calls.routeAudio(!enabled),
+                            GestureDetector(
+                              onLongPress: () => showCallOutputs(context, calls.outputs()),
+                              child: RIconBtn(
+                                label: t('callSpeaker'),
+                                child: CallGlyph(CallSymbol.speaker, enabled ? c.accent : c.text, size: 24),
+                                onTap: () => calls.routeAudio(!enabled),
+                              ),
                             ),
                           if (calls.video)
                             RIconBtn(

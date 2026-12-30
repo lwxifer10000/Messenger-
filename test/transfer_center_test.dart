@@ -18,6 +18,31 @@ HistoryRow document(int n) => {
 void main() {
   setUpAll(setUpGoldens);
 
+  test('224 merged gallery is bounded across chats with equal sizes and dates', () {
+    final files = <AttachmentInfo>[
+      for (var i = 0; i < 5000; i++)
+        (id: 'file$i', peer: 'peer${i % 250}', kind: 'file', name: 'sample',
+          size: 1 + i % 11, ts: i % 23, transfer: 'done',
+          incoming: true, repeated: false, blob: null),
+    ];
+    for (final mode in ['oldest', 'largest', 'newest']) {
+      final window = AttachmentWindow(2048, largestFirst: mode == 'largest',
+          oldestFirst: mode == 'oldest');
+      for (final item in files) {
+        window.add(item);
+      }
+      final sorted = files.toList()..sort((a, b) {
+        final result = switch (mode) {
+          'largest' => b.size.compareTo(a.size),
+          'oldest' => a.ts.compareTo(b.ts),
+          _ => b.ts.compareTo(a.ts),
+        };
+        return result == 0 ? a.id.compareTo(b.id) : result;
+      });
+      expect(window.ordered, orderedEquals(sorted.take(2048)));
+    }
+  });
+
   test('223 size cursor preserves ties and skips hidden attachments', () async {
     final db = Db(MemoryRawStore(), Vault(List.filled(32, 4)));
     addTearDown(db.close);

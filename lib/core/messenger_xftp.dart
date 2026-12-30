@@ -57,7 +57,7 @@ class XftpTransfers {
       final m = entry.$2;
       if (!m.unsent && Db.tracksFile(m)) yield m;
     }
-    for (final m in _inFlight.values) {
+    for (final m in _active.values) {
       if (!_timers.containsKey(m.id) && !_parked.containsKey(m.id) &&
           !m.unsent && Db.tracksFile(m)) {
         yield m;
@@ -66,8 +66,7 @@ class XftpTransfers {
   }
 
   final _parked = <String, Msg>{};
-  final _inFlight = <String, Msg>{};
-  final _active = <String>{};
+  final _active = <String, Msg>{};
   final _timers = <String, (int, Msg)>{};
   Timer? _wake;
   int _nextWake = 0;
@@ -343,7 +342,7 @@ class XftpTransfers {
         mobile: _core.internet.path == InternetPath.mobile,
         queued: _core.state.outbox.isNotEmpty,
       );
-      if (_inFlight.length >= budget && m['xfReceiptPending'] != true) {
+      if (_active.length >= budget && m['xfReceiptPending'] != true) {
         _schedule(m, _mobile._lowPower ? 4 : 2);
         return;
       }
@@ -369,13 +368,16 @@ class XftpTransfers {
     var slot = 0;
     for (final m in _parked.values.toList()) {
       _parked.remove(m.id);
-      if (!m.unsent && Db.tracksFile(m) && !_active.contains(m.id)) {
+      if (!m.unsent && Db.tracksFile(m) && !_active.containsKey(m.id)) {
+        // Reset only after verified recovery. Do not assign a second slot
+        // to the same transfer in the backoff loop below.
+        _failures.remove(m.id);
         _schedule(m, 1 + (slot++ ~/ 4));
       }
     }
     for (final entry in _timers.entries.toList()) {
       final m = entry.value.$2;
-      if (!_failures.containsKey(m.id) || _active.contains(m.id) ||
+      if (!_failures.containsKey(m.id) || _active.containsKey(m.id) ||
           m.unsent || !available(m.chatId) ||
           (m['xfReceiptPending'] != true &&
               (m['xfSaved'] == true ||
@@ -429,7 +431,7 @@ class XftpTransfers {
 
   void _resume(Iterable<Msg> messages) {
     for (final m in messages) {
-      if (m.unsent || _active.contains(m.id) || m.externalCopy ||
+      if (m.unsent || _active.containsKey(m.id) || m.externalCopy ||
           m['xfDetached'] == true) {
         continue;
       }
@@ -457,7 +459,10 @@ class XftpTransfers {
     try {
       await commitVerifiedXftp(
         m,
-        persist: () => _core.persistMsg(m),
+        persist: () async {
+          if (!valid()) throw const SxException('xftpOffline');
+          await _core.persistMsg(m);
+        },
         enqueue: () async {
           final lane = m['xfLane'] as int;
           if (!valid() ||
@@ -469,8 +474,10 @@ class XftpTransfers {
           await _mobile._ack(m.chatId, _id(m), lane);
         },
       );
-      if (valid()) _core.state.touch();
-      _failures.remove(m.id);
+      if (valid()) {
+        _failures.remove(m.id);
+        _core.state.touch();
+      }
     } catch (_) {
       if (valid()) {
         final failures = min(6, (_failures[m.id] ?? 0) + 1);
@@ -486,19 +493,19 @@ class XftpTransfers {
     bool accept = false,
     bool automatic = false,
   }) async {
-    if (m.unsent || !_active.add(m.id)) return;
-    if (m.status == 'delivered' ||
+    if (m.unsent || _active.containsKey(m.id) || m.status == 'delivered' ||
         (m['xfSaved'] == true && m['xfReceiptPending'] != true)) {
-      _active.remove(m.id);
       return;
     }
     final session = _core._delivery;
+    final generation = _core.internet.generation;
     bool valid() =>
         !session.closed &&
+        identical(_active[m.id], m) &&
         !m.unsent &&
         _core.chatOf(m.chatId)?.type == 'direct' &&
         _core.state.msgs(m.chatId)?.contains(m) == true;
-    _inFlight[m.id] = m;
+    _active[m.id] = m;
     var committing = false;
     var readingStatus = false;
     try {
@@ -511,10 +518,10 @@ class XftpTransfers {
       readingStatus = true;
       final f = await _info(m);
       readingStatus = false;
+      if (!valid() || m.status == 'delivered') return;
       if (f.status != 'rcvComplete') {
         _failures.remove(m.id);
       }
-      if (!valid()) return;
       _sample(m, f);
       if (f.outgoing) {
         if (m.status != 'xftpSending') return;
@@ -561,9 +568,10 @@ class XftpTransfers {
         m['xfDownloading'] = true;
         await _core.persistMsg(m);
       }
-      _schedule(m, 3);
+      if (valid()) _schedule(m, 3);
     } catch (error) {
-      if (_rates.remove(m.id) != null && valid()) _core.state.touch();
+      if (!valid() || m.status == 'delivered') return;
+      if (_rates.remove(m.id) != null) _core.state.touch();
       if (committing) {
         if (accept) rethrow;
         return;
@@ -577,6 +585,13 @@ class XftpTransfers {
             'xftpOffline', 'xftpPendingInfo', 'sxRequestFailed', 'sxTimeout',
           }.contains(error.code));
       if (valid() && readingStatus && polling && temporary && !accept) {
+        // The restored-route callback may already have run while the old
+        // request was waiting. Its timeout must not delay the new route.
+        if (generation != _core.internet.generation && available(m.chatId)) {
+          _failures.remove(m.id);
+          _schedule(m);
+          return;
+        }
         final attempts = min(7, (_failures[m.id] ?? 0) + 1);
         _failures[m.id] = attempts;
         if (attempts == 7) {
@@ -607,8 +622,9 @@ class XftpTransfers {
       }
       if (accept) rethrow;
     } finally {
-      _inFlight.remove(m.id);
-      _active.remove(m.id);
+      // A late response from a closed profile must leave a resumed
+      // transfer with the same message ID alone.
+      if (identical(_active[m.id], m)) _active.remove(m.id);
     }
   }
 
@@ -628,6 +644,12 @@ class XftpTransfers {
       return false;
     }
     if (m.from != 'me' && m['xfSaved'] != true) {
+      if (m['xfDownloading'] == true) {
+        // Tapping an existing transfer must not submit another acceptance
+        // or mark it failed while offline. Preserve its scheduled check.
+        _resume([m]);
+        return false;
+      }
       m.remove('xfFailed');
       await _poll(m, accept: true);
       return false;
@@ -680,6 +702,7 @@ class XftpTransfers {
     }
     if (row['deliveryRoute'] != 'xftp') return;
     final id = row['id'] as String;
+    _active.remove(id);
     _rates.remove(id);
     _parked.remove(id);
     _cancelCheck(id);
@@ -709,7 +732,7 @@ class XftpTransfers {
     _wake?.cancel();
     _wake = null;
     _parked.clear();
-    _inFlight.clear();
+    _active.clear();
     _rates.clear();
     _timers.clear();
     _failures.clear();

@@ -24,7 +24,6 @@ extension _ReserveCalls on SimplexCalls {
     s.metrics.clock.stop();
     s.deadline?.cancel();
     s.reserve = false;
-    s.retryDirect?.cancel();
     _discardTrial(s);
     s.videoDeadline?.cancel();
     s.visual?.close();

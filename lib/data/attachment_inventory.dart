@@ -14,6 +14,26 @@ int compareFilePosition(int ts, String id, int otherTs, String otherId,
   return time == 0 ? id.compareTo(otherId) : time;
 }
 
+/// Bounded, ordered results for a single conversation or a merged gallery.
+/// Keep the same total order as the page cursor, including size ties.
+class AttachmentWindow {
+  AttachmentWindow(this.limit, {bool largestFirst = false, bool oldestFirst = false})
+      : _items = SplayTreeSet<AttachmentInfo>((a, b) => compareFilePosition(
+          largestFirst ? a.size : a.ts, a.id, largestFirst ? b.size : b.ts, b.id,
+          oldestFirst: !largestFirst && oldestFirst));
+
+  final int limit;
+  final SplayTreeSet<AttachmentInfo> _items;
+
+  void add(AttachmentInfo item) {
+    if (limit <= 0) return;
+    _items.add(item);
+    if (_items.length > limit) _items.remove(_items.last);
+  }
+
+  List<AttachmentInfo> get ordered => _items.toList(growable: false);
+}
+
 class FileSummary {
   int count = 0, bytes = 0, sent = 0, received = 0, repeated = 0;
   int matches = 0;
@@ -41,12 +61,9 @@ extension AttachmentInventory on Db {
     final result = FileSummary();
     final blobs = <String>{};
     final terms = query.toLowerCase().split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
-    void trim() {
-      result.recent.sort((a, b) => compareFilePosition(
-          largestFirst ? a.size : a.ts, a.id, largestFirst ? b.size : b.ts, b.id,
-          oldestFirst: !largestFirst && oldestFirst));
-      if (result.recent.length > limit) result.recent.length = limit;
-    }
+    final window = AttachmentWindow(limit, largestFirst: largestFirst, oldestFirst: oldestFirst);
+    final separators = RegExp(r'[/\\]');
+    final unsafe = RegExp(r'[\x00-\x1f\u202a-\u202e\u2066-\u2069]');
     if (!current()) return null;
     await for (final page in _filePages(peer, current)) {
       if (!current()) return null;
@@ -64,10 +81,6 @@ extension AttachmentInventory on Db {
           'image' => 'image', 'video' => 'video', 'audio' || 'voice' => 'audio',
           _ => 'file',
         };
-        final name = att['name'] is String
-            ? (att['name'] as String).split(RegExp(r'[/\\]')).last
-                .replaceAll(RegExp(r'[\x00-\x1f\u202a-\u202e\u2066-\u2069]'), '')
-            : '';
         final blob = att['attId'];
         final stored = blob is String && blob.isNotEmpty ? blob : null;
         final duplicate = stored != null && !blobs.add(stored);
@@ -96,12 +109,14 @@ extension AttachmentInventory on Db {
             (kind != null && kind != type)) {
           continue;
         }
-        final label = name.toLowerCase();
-        if (!terms.every(label.contains)) continue;
         if (after != null && compareFilePosition(largestFirst ? size : timestamp, id,
             after.$1, after.$2, oldestFirst: !largestFirst && oldestFirst) <= 0) {
           continue;
         }
+        final name = att['name'] is String
+            ? (att['name'] as String).split(separators).last.replaceAll(unsafe, '')
+            : '';
+        if (terms.isNotEmpty && !terms.every(name.toLowerCase().contains)) continue;
         result.matches++;
         final AttachmentInfo item = (peer: peer, id: id, kind: type, name: name,
             size: size, ts: timestamp, transfer: phase,
@@ -110,13 +125,12 @@ extension AttachmentInventory on Db {
           if (!current()) return null;
           await visit(item);
         }
-        if (limit > 0) result.recent.add(item);
+        window.add(item);
       }
-      if (result.recent.length > limit) trim();
       await Future<void>.delayed(Duration.zero);
     }
     if (!current()) return null;
-    trim();
+    result.recent.addAll(window.ordered);
     return result;
   }
 }
