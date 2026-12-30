@@ -431,7 +431,7 @@ class _GroupOverlayState extends State<GroupOverlay> {
                         runSpacing: 8,
                         children: [
                           for (final peer in [
-                            if (pinned != null) pinned,
+                            ?pinned,
                             ...calls.participants.where((id) => id != pinned),
                           ])
                             Container(
