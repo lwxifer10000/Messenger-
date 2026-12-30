@@ -1,0 +1,115 @@
+name: Publish signed Messenger Stable 0.66.224
+on:
+  push:
+    branches: ['distribution/stable-224-49fc792a-a']
+permissions: {}
+concurrency: stable-0-66-224
+jobs:
+  publish:
+    if: github.event.created && github.repository == 'lwxifer10000/Messenger-'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: lwxifer10000/Messenger-
+      SOURCE: '49fc792a15e68f065ab2df38b6e7d07bf7d0f382'
+      APK: Messenger-v0.66.224-arm64-v8a.apk
+      SUM: SHA256SUMS-0.66.224.txt
+      TAG: v0.66.224
+    steps:
+      - name: Check tested source, restore signed file and verify exact digest
+        run: |
+          set -euo pipefail
+          for run in 52803409494 52803409521 52803409277; do
+            gh api "repos/$GH_REPO/actions/runs/$run" | jq -e --arg sha "$SOURCE" '.head_sha==$sha and .conclusion=="success" and .head_branch=="build/messenger-smp-stable-224" and .event=="push"'
+          done
+          gh api "repos/$GH_REPO/actions/artifacts/18264175236/zip" > candidate.zip
+          echo 'fa618a895941b626ac30e2fc8e4113dd81acac164284bda5245c65401d702c91  candidate.zip' | sha256sum -c -
+          unzip -p candidate.zip app-full-release.apk > unsigned.apk
+          echo 'd0e196e0213c9d098c57fc41b6072247ee72821914d72be3d33c4f1f33b69282  unsigned.apk' | sha256sum -c -
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/stable-224.delta?ref=$GITHUB_SHA" > delta
+          echo '4539dc16159257bec4eb441007fd8a17cb6fd875aba9673b01c7c8c41830a76b  delta' | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, base64, json, zlib
+          a = Path("unsigned.apk").read_bytes()
+          ops = json.loads(zlib.decompress(base64.b64decode(Path("delta").read_bytes())))
+          with open(os.environ["APK"],"wb") as out:
+              for header,i,n in ops:
+                  out.write(base64.b64decode(header))
+                  out.write(a[i:i+n])
+          PY
+          echo "9b88c6a262057d3eb7e4b857c04260381829edd4a81f14260c4f84c9d9eea8e7  $APK" > "$SUM"
+          sha256sum -c "$SUM"
+          bin=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$bin/apksigner" verify --verbose --print-certs "$APK" | tee cert
+          grep -iF 'f6d714cb0b52c2a824499845d665474109b6acb271736b3e58ee4e62e6d82cf5' cert
+          "$bin/aapt2" dump badging "$APK" > manifest
+          grep -F "package: name='org.meshchat.messenger.stable' versionCode='6824' versionName='0.66.224'" manifest
+          grep -Fx "native-code: 'arm64-v8a'" manifest
+          export PATH="$bin:$PATH"
+          gh release download v0.66.223 -p 'Messenger-v0.66.223-arm64-v8a.apk' -O previous.apk
+          echo '879e73e0b3364a623f2e47eb6f2cba201341d4d9aaee3bba558714c9148cb1da  previous.apk' | sha256sum -c -
+          mkdir -p tool
+          for file in pubspec.yaml tool/verify_signed_update.py tool/check_no_telephony.py tool/release_inventory.py; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/$file?ref=$SOURCE" > "$file"
+          done
+          env -u GH_TOKEN python3 tool/verify_signed_update.py previous.apk "$APK"
+      - name: Publish only the Stable update
+        run: |
+          set -euo pipefail
+          cat > notes <<'NOTES'
+          <!-- messenger-abi -->
+          **Android 12 sau mai nou · ARM64 · 0.66.224 (6824)**
+
+          Actualizare pentru Messenger Stable 0.66.223 cu același pachet și certificat. Actualizați ambele telefoane.
+
+          - Mesajele online și semnalizarea apelurilor folosesc SimpleX prin Tor. Verificați condițiile operatorilor afișate la activare. Când Tor nu este disponibil, mesajele online rămân în așteptare.
+          - Apelurile audio și video încearcă o conexiune directă cu acordul participanților. Conexiunea directă poate dezvălui adresa IP interlocutorului. La eșec, aplicația poate trece automat pe Tor. Schimbarea rutei nu ascunde retroactiv adresa IP.
+          - În apelurile de grup, țineți apăsat butonul difuzorului pentru a alege ieșirea audio. Apăsarea scurtă păstrează comutarea rapidă.
+          - Când apelul funcționează prin Tor, Messenger rărește încercările de conectare directă pe aceeași rețea. Modul Tor forțat și regulile de consimțământ se păstrează.
+          - Apăsările repetate pe o descărcare XFTP activă în timpul unei întreruperi de rețea păstrează o singură verificare în așteptare.
+          - Galeria limitează numărul de rezultate păstrate în memorie și continuă prin paginare. Harta filtrează citirile GPS identice.
+          - Testele automate au inclus întreruperi și schimbări simulate de rețea. Apelurile cu ecranul blocat, Bluetooth, USB și consumul în repaus rămân de verificat pe telefoane reale.
+
+          APK SHA-256: `9b88c6a262057d3eb7e4b857c04260381829edd4a81f14260c4f84c9d9eea8e7`
+
+          Certificat SHA-256: `f6d714cb0b52c2a824499845d665474109b6acb271736b3e58ee4e62e6d82cf5`
+
+          Sursă: 49fc792a15e68f065ab2df38b6e7d07bf7d0f382
+          NOTES
+          gh api "repos/$GH_REPO/releases/latest" --jq .tag_name | grep -Fx v0.66.223
+          gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" | jq -e 'length==0'
+          id=$(gh api -X POST "repos/$GH_REPO/releases" -f tag_name="$TAG" -f target_commitish="$SOURCE" -f name='Messenger Stable 0.66.224 · Android ARM64' -F draft=true -F prerelease=false -F body=@notes --jq .id)
+          test "$id" -gt 0
+          for asset in "$APK" "$SUM"; do
+            mime=application/vnd.android.package-archive
+            if [[ "$asset" == "$SUM" ]]; then mime=text/plain; fi
+            digest=$(sha256sum "$asset"|cut -d' ' -f1)
+            for attempt in 1 2 3; do
+              gh api "repos/$GH_REPO/releases/$id/assets" | jq --arg file "$asset" '[.[]|select(.name==$file)]' > existing
+              jq "map({id,name,state,size,digest,uploader:.uploader.login})" existing
+              if jq -e --arg digest "sha256:$digest" 'length==1 and .[0].state=="uploaded" and .[0].digest==$digest' existing; then break; fi
+              if jq -e 'length==1 and .[0].state=="starter" and .[0].uploader.login=="github-actions[bot]"' existing; then
+                gh api -X DELETE "repos/$GH_REPO/releases/assets/$(jq -r '.[0].id' existing)"
+              else
+                jq -e 'length==0' existing
+              fi
+              echo "Uploading $asset attempt $attempt"
+              if curl --http1.1 --connect-timeout 15 --max-time 80 --fail-with-body --show-error -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: $mime" -H "Expect:" --upload-file "$asset" -X POST "https://uploads.github.com/repos/$GH_REPO/releases/$id/assets?name=$asset" > upload; then break; fi
+              sleep 3
+            done
+            gh api "repos/$GH_REPO/releases/$id/assets" | jq -e --arg file "$asset" --arg digest "sha256:$digest" 'any(.[]; .name==$file and .state=="uploaded" and .digest==$digest)'
+          done
+          gh api "repos/$GH_REPO/releases/$id" | jq -e --arg tag "$TAG" --arg sha "$SOURCE" '.tag_name==$tag and .draft and (.prerelease|not) and .target_commitish==$sha and (.assets|length)==2'
+          gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -F prerelease=false -f make_latest=true --jq .html_url
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg tag "$TAG" --arg sha "$SOURCE" '.tag_name==$tag and (.draft|not) and (.prerelease|not) and .target_commitish==$sha | select(.)'
+          gh release download "$TAG" -p "$APK" -D verify-public
+          cmp "$APK" "verify-public/$APK"
+          gh release download "$TAG" -p "$SUM" -D verify-public
+          cmp "$SUM" "verify-public/$SUM"
+          (cd verify-public && sha256sum -c "$SUM")
+          echo "Verified published APK and checksum"
