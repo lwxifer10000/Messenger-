@@ -278,6 +278,7 @@ class CallVideo {
   void detachTransport() {
     if (_closed || media == null) return;
     generation++;
+    _cancelPacing();
     _enabled = false;
     local.value = null;
     _clearRemote();
@@ -587,9 +588,33 @@ class CallVideo {
     js.fire(_start());
   }
 
+  // Frame pacing belongs to this camera generation. Release the suspended
+  // loop immediately on teardown, including when a lens is switched.
+  final _delays = <Timer, Completer<void>>{};
+
+  Future<void> _delay(int milliseconds) {
+    final done = Completer<void>();
+    late final Timer timer;
+    timer = Timer(Duration(milliseconds: milliseconds), () {
+      _delays.remove(timer);
+      done.complete();
+    });
+    _delays[timer] = done;
+    return done.future;
+  }
+
+  void _cancelPacing() {
+    for (final entry in _delays.entries) {
+      entry.key.cancel();
+      entry.value.complete();
+    }
+    _delays.clear();
+  }
+
   Future<void> _start() async {
     if (_closed || _audioOnly) return;
     final token = ++generation;
+    _cancelPacing();
     _requested = true;
     if (media != null && !media!.connected) {
       update({'cameraPending': true, 'videoProblem': 'callDirectConnecting'});
@@ -625,7 +650,7 @@ class CallVideo {
           return;
         }
         if (token != generation || _closed || _audioOnly) return;
-        await Future<void>.delayed(const Duration(milliseconds: 120));
+        await _delay(120);
       }
       if (token != generation || _closed || _audioOnly) return;
       final allowed = await camera.permission();
@@ -683,7 +708,7 @@ class CallVideo {
           local.value = frame;
           if (_withholdVideo) {
             // Keep the peer's own preview responsive without uploading it.
-            await Future<void>.delayed(const Duration(milliseconds: 200));
+            await _delay(200);
             nextFrame = clock.elapsedMilliseconds;
             continue;
           }
@@ -725,10 +750,9 @@ class CallVideo {
             : interval;
         // Pace against a monotonic deadline. Never send a burst to make up
         // for a late camera frame or time spent waiting for the network.
-        nextFrame += paced;
         final now = clock.elapsedMilliseconds;
-        if (nextFrame < now) nextFrame = now;
-        await Future<void>.delayed(Duration(milliseconds: nextFrame - now));
+        nextFrame = (nextFrame + paced).clamp(now, now + paced);
+        await _delay(nextFrame - now);
       }
     } catch (_) {
       if (token == generation) stop(problem: 'callVideoError');
@@ -742,6 +766,7 @@ class CallVideo {
     _requested = false;
     _framesOut = sentFps = 0;
     generation++;
+    _cancelPacing();
     _releaseHandover();
     local.value = null;
     if (_enabled) {
