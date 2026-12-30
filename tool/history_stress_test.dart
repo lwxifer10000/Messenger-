@@ -30,6 +30,31 @@ class _MeasuredVault extends Vault {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('223 gallery bounds results and prunes stale references across 10k files', () async {
+    final db = Db(MemoryRawStore(), Vault(List.filled(32, 7)));
+    addTearDown(db.close);
+    for (var i = 0; i < 10000; i++) {
+      await db.putMsg({
+        'id': 'doc$i', 'chatId': 'bulk', 'from': 'peer', 'ts': i,
+        'att': {'kind': 'file', 'size': i + 1, 'name': 'file$i'},
+      });
+    }
+    Future<FileSummary?> scan() => db.fileSummary('bulk', current: () => true,
+        hidden: (id) => id == 'doc0', limit: 24, largestFirst: true);
+    final first = (await scan())!;
+    expect(first.matches, 9999);
+    expect(first.recent, hasLength(24));
+    expect(first.recent.first.size, 10000);
+    await db.delMsg('doc9999');
+    final next = (await scan())!;
+    expect(next.matches, 9998);
+    expect(next.recent.first.size, 9999);
+    final refs = await db.get('kv', 'fileRefs220/bulk');
+    expect(refs, hasLength(9999));
+    expect(refs, contains('doc0'));
+    expect(refs, isNot(contains('doc9999')));
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
   test(
     'large paged bridge history applies backpressure across encrypted pages',
     () async {

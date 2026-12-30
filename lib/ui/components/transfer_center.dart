@@ -29,7 +29,13 @@ class TransferCenter extends StatefulWidget {
   State<TransferCenter> createState() => _TransferCenterState();
 }
 
-class _TransferCenterState extends State<TransferCenter> {
+class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObserver {
+  List<AttachmentInfo> ordered = const [];
+  bool comparing = false;
+
+  @override
+  void didHaveMemoryPressure() => _clear();
+
   Core get core => widget.core;
   RipploState get state => core.state;
   final summaries = <String, FileSummary>{};
@@ -174,7 +180,7 @@ class _TransferCenterState extends State<TransferCenter> {
     }
     var finished = false;
     setState(() {
-      running = true;
+      comparing = running = true;
       checked = unavailable = candidates = 0;
       owners.clear();
       hashes.clear();
@@ -232,7 +238,7 @@ class _TransferCenterState extends State<TransferCenter> {
       if (mounted && ticket == generation) {
         final ok = finished && valid();
         setState(() {
-          running = false;
+          comparing = running = false;
           compared = ok;
           if (!ok) {
             hashes.clear();
@@ -297,6 +303,7 @@ class _TransferCenterState extends State<TransferCenter> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     playbackEpoch.addListener(_clear);
     life = AppLifecycleListener(onStateChange: (value) {
       foreground = value == AppLifecycleState.resumed;
@@ -318,8 +325,9 @@ class _TransferCenterState extends State<TransferCenter> {
       storage = null;
       stale = 0;
       pickingReset();
+      ordered = const [];
       summaries.clear();
-      running = scanned = failed = false;
+      comparing = running = scanned = failed = false;
       selected = kind = phase = null;
       month = large = oldest = largest = false;
       pages.clear();
@@ -329,6 +337,7 @@ class _TransferCenterState extends State<TransferCenter> {
   @override
   void dispose() {
     generation++;
+    WidgetsBinding.instance.removeObserver(this);
     life.dispose();
     releaseImages();
     playbackEpoch.removeListener(_clear);
@@ -378,6 +387,7 @@ class _TransferCenterState extends State<TransferCenter> {
       storage = null;
       stale = 0;
       pickingReset(keepComparison: keep);
+      ordered = const [];
       summaries.clear();
       running = true;
       scanned = failed = false;
@@ -433,6 +443,7 @@ class _TransferCenterState extends State<TransferCenter> {
       if (!current()) return;
       completeIndex = complete && revision == db.catalogRevision;
       final listed = summaries.values.expand((s) => s.recent).toList()..sort(order);
+      ordered = listed;
       final window = listed.take(pageSize).toList();
       final sizes = <int, int>{};
       for (final item in window) {
@@ -503,10 +514,9 @@ class _TransferCenterState extends State<TransferCenter> {
       final totals = summaries.entries.where((e) => chats.containsKey(e.key)).toList()
         ..sort((a, b) => b.value.bytes.compareTo(a.value.bytes));
       final recent = [
-        for (final e in totals)
-          for (final item in e.value.recent)
-            if (!hidden(chats[e.key]!, item.id)) item,
-      ]..sort(order);
+        for (final item in ordered)
+          if (chats.containsKey(item.peer) && !hidden(chats[item.peer]!, item.id)) item,
+      ];
       final start = offset < recent.length ? offset : 0;
       final window = recent.skip(start).take(shown).toList();
       final chosen = window.where((f) => picked.contains(f.id));
@@ -661,7 +671,7 @@ class _TransferCenterState extends State<TransferCenter> {
             if (sameSearch && (recent.length > 1 || pages.isNotEmpty))
               RBtn(sm: true, text: _tr('Compară toate rezultatele', 'Compare all results'),
                 onTap: () => compareFiles(recent)),
-            if (running && scanned && candidates > 0)
+            if (comparing && candidates > 0)
               RSheetText('${_tr("În curs de verificare", "Checking")} · ${checked + unavailable}/$candidates · ${((checked + unavailable) * 100 ~/ candidates).clamp(0, 100)}%'),
             if (compared && sameSearch)
               RSheetText('${_tr("Verificate", "Checked")} · $checked · ${_tr("Indisponibile", "Unavailable")} · $unavailable'),

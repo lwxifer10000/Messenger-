@@ -31,25 +31,28 @@ extension FileCatalog on Db {
       indexed = null;
     }
     if (!current()) return;
+    final refs = <String>{};
     if (indexed is List && indexed.every((v) => v is String)) {
       for (var start = 0; start < indexed.length; start += 24) {
         if (!current()) return;
         final ids = indexed.skip(start).take(24).cast<String>().toList();
         final rows = await Future.wait(ids.map((id) => get('messages', id)));
-        yield [
+        final valid = <HistoryRow>[
           for (var i = 0; i < rows.length; i++)
             if (rows[i] case HistoryRow row when row['id'] == ids[i] &&
                 row['chatId'] == peer && row['att'] is Map) row,
         ];
+        refs.addAll(valid.map((row) => row['id'] as String));
+        yield valid;
       }
-      return;
-    }
-    final refs = <String>{};
-    await for (final page in _pages(peer)) {
-      if (!current()) return;
-      final files = page.where((r) => r['att'] is Map).toList();
-      refs.addAll(files.map((r) => r['id'] as String));
-      if (files.isNotEmpty) yield files;
+      if (refs.length == indexed.length) return;
+    } else {
+      await for (final page in _pages(peer)) {
+        if (!current()) return;
+        final files = page.where((r) => r['att'] is Map).toList();
+        refs.addAll(files.map((r) => r['id'] as String));
+        if (files.isNotEmpty) yield files;
+      }
     }
     // Never publish a partial index after cancellation or a racing insert.
     await _record('catalog', key, () async {
