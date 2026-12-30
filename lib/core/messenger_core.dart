@@ -67,6 +67,7 @@ part 'messenger_session_upgrade.dart';
 part 'messenger_xftp.dart';
 part 'messenger_internet.dart';
 part 'messenger_mobile.dart';
+part 'mobile_maintenance.dart';
 part 'messenger_private_routes.dart';
 part 'automatic_routes.dart';
 part 'profile_routes.dart';

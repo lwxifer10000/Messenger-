@@ -85,62 +85,6 @@ class MobileFallback {
   static bool receiptWindow(int at, int time) =>
       time >= at && time - at < 3600000;
 
-  int _nextBackground(int time) {
-    final tick = _core.tm('smpBackground');
-    if (_core.state.call != null || _core.groupCalls.busy ||
-        _retryReply.isNotEmpty || _busy.isNotEmpty) {
-      return tick;
-    }
-    var wait = quietSweep(tick, _idleSweeps,
-        lowPower: _lowPower && !_pendingTraffic, busy: _interactive);
-    // Keep an idle sweep inside the existing proxy freshness window.
-    // The timer is relative to the last check, not the last SMP notification.
-    if (_tor && _verifiedTorEpoch == _epoch && _nextTorCheck > 0) {
-      final remaining = _nextTorCheck - _retryClock.elapsedMilliseconds;
-      // Avoid a second idle snapshot just after the first 8 s sweep.
-      // Keep at least 1.5 s of margin before proxy freshness expires.
-      final slack = _interactive ? 2000 : 4500;
-      wait = min(wait, max(tick, remaining + slack));
-    }
-    for (final entry in _receipts.entries) {
-      final receipt = entry.value;
-      if (receipt.working) return tick;
-      if (!available(entry.key.$1)) continue;
-      wait = min(wait, receipt.next - time);
-      if (wait <= tick) return tick;
-    }
-    for (final m in _core.state.outbox.values) {
-      if (!_automatic(m)) continue;
-      for (final id in m.undelivered?.whereType<String>() ?? const <String>[]) {
-        if (!selected(id)) continue;
-        final at = _value(m, 'smpAt', id);
-        if (at == null &&
-            (m['privateSubmission'] == PrivateRoute.nostr.name ||
-                _value(m, 'nostrGroupAt', id) != null)) {
-          final remaining = _privateDelay(id, m);
-          if (remaining > tick) {
-            wait = min(wait, remaining);
-            continue;
-          }
-        }
-        if (at == null || at > time || _value(m, 'smpItems', id) != 0) {
-          return tick;
-        }
-        final check = _askedReceipt[(id, m.id)];
-        final expiry = at + 3600000;
-        if (!receiptWindow(at, time)) continue;
-        final due = check == null
-            ? at + _core.tm('smpReceiptCheck')
-            : check.tries < 5
-            ? min(check.next, expiry)
-            : expiry;
-        wait = min(wait, due - time);
-        if (wait <= tick) return tick;
-      }
-    }
-    return wait;
-  }
-
   bool get _hasWork => _core.state.outbox.values.any(_automatic);
 
   // Absence of evidence is not evidence of suspension. Require a recent
@@ -1366,6 +1310,7 @@ class MobileFallback {
       'syncStage=$_syncStage failure=$_syncError proxyVerified=$privateTorReady unsupportedBridge=$unsupportedBridge',
       'lastSubmit=$_lastSubmit receiptAgeSeconds=${age(_lastProof)} blockedPeers=${_quotaUntil.values.where((t) => t > now()).length}',
       'path211=$deliveryStage lowPower=$_lowPower suspended=$suspended pendingJoins=${_retryJoin.length} pendingReplay=${_pendingInbox.length}',
+      'fileChecks=${_core.xftp._timers.length} fileBackoffs=${_core.xftp._failures.length}',
       'timerWakes=$_timerWakes nativeWakes=$_nativeWakes intervalMs=$_interval frequentIdleWakes=$frequentWakes',
       'recentPeerProofs=${_proof209.keys.where(confirmedRecently).length} localRepairs=$_localRepairs209',
       'joining=${_invites.values.where((r) => r['peer'] != null).length} missingRoutes=${_missingRoute.length} pendingReplies=${_retryReply.length}',
@@ -2179,8 +2124,16 @@ class MobileFallback {
 
   void _visibility(Map<String, Object?> event) {
     final background = event['background'];
+    if (_closed) return;
+    final previousPower = _lowPower;
     if (event['lowPower'] is bool) _lowPower = event['lowPower'] == true;
-    if (background is! bool || background == _background || _closed) return;
+    if (background is! bool || background == _background) {
+      // Battery Saver can change without a visibility transition.
+      if (_background && previousPower != _lowPower && enabled) {
+        _scheduleMaintenance();
+      }
+      return;
+    }
     _background = background;
     _idleSweeps = 0;
     if (!background) {
@@ -2404,70 +2357,6 @@ class MobileFallback {
     return max(base, quiet < 16 ? 1000 : 1500);
   }
 
-  void _scheduleMaintenance() {
-    if (!_maintain || _offlineIdle) {
-      _timer?.cancel();
-      return;
-    }
-    // A native activity notification still wakes sync immediately. Idle
-    // maintenance need not wake up twice just to skip the inbox check.
-    final idle =
-        (_background || _receipts.isEmpty) &&
-        (_background || !_hasWork) &&
-        (_invites.isEmpty ||
-            (_background &&
-                _receiver != null &&
-                _invites.values.every((row) => row['peer'] == null))) &&
-        _retryReply.isEmpty;
-    // A captive or unvalidated default route cannot deliver an SMP upload.
-    // Android's validated route callback immediately reschedules and syncs.
-    final clock = _retryClock.elapsedMilliseconds;
-    final normal = !enabled
-        ? (_background
-              ? (_tor || _hasWork ? 8000 : 15000)
-              : (_profile == SecurityProfile.performance && _hasWork
-                    ? 1000
-                    : 2000))
-        : offline
-        ? max(10000, _core.tm('smpBackground'))
-        : _tor && _torPort == null
-        ? torPollDelay(_retryAt, _retryClock.elapsedMilliseconds,
-            starting: _fastBootstrap && _syncFailures <= 2)
-        : _background
-        ? idle && _receiver != null && !failed && suspended == 0
-              ? _nextBackground(now())
-              : _core.tm('smpBackground')
-        : _receiver == null
-        ? fallbackInterval(_core.tm('smpPoll'), _quietPolls,
-            urgent: !idle || _interactive || (_changingNetwork && _deferredRebind))
-        : _invites.values.any((row) => row['peer'] != null) ||
-            _retryReply.isNotEmpty || _negotiating
-        ? 500
-        : idle ? (_calm >= 8 && suspended == 0 && !_interactive ? 3500 : 2000) : 1000;
-    // A trailing rebind and an upload review must not sleep through the
-    // longer idle interval. Keep an earlier wake when deadlines converge.
-    var interval = normal;
-    if (enabled && !offline && _torPort != null && _deferredRebind &&
-        _rebindAfter != null && _rebindAfter! > clock) {
-      interval = min(interval, max(150, _rebindAfter! - clock));
-    }
-    if (_timer?.isActive == true && (_interval == interval ||
-        (_deferredRebind && _nextTick > clock && _nextTick <= clock + interval &&
-            _interval <= normal))) {
-      return;
-    }
-    _timer?.cancel();
-    _interval = interval;
-    _nextTick = clock + interval;
-    _timer = Timer.periodic(Duration(milliseconds: interval), (_) {
-      _nextTick = 0;
-      _timerWakes++;
-      _observeWake();
-      _extraPages = 0;
-      fire(sync());
-    });
-  }
-
   Future<void> disable() {
     _intent++;
     return _disabling ??= _disable().whenComplete(() => _disabling = null);
@@ -2681,7 +2570,10 @@ class MobileFallback {
 
   // The Android default may change directly from Wi-Fi to cellular without
   // an intermediate offline callback. A stored contact is not a live socket.
+  bool _refreshTransfers = true;
+
   void _network() {
+    _refreshTransfers = true;
     _calm = 0;
     _loaded.removeAll(_missingRoute);
     _primaryHosts.clear();
@@ -3521,6 +3413,10 @@ class MobileFallback {
       if (!current()) return;
       _syncFailures = _retryAt = 0;
       _syncStage = 'ready';
+      if (_refreshTransfers && torReady && !offline) {
+        _refreshTransfers = false;
+        _core.xftp._routeRestored();
+      }
       _syncError = 'none';
       if (failed != _laneRetry.isNotEmpty) {
         failed = _laneRetry.isNotEmpty;

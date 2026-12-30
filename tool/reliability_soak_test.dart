@@ -51,7 +51,7 @@ void main() {
           hasLength(1),
         );
         n++;
-      } while (timer.elapsed.inSeconds < seconds || n < 4);
+      } while (timer.elapsed.inSeconds < seconds || n < 100);
       expect(a.state.outbox, isEmpty);
       expect(b.state.outbox, isEmpty);
       // ignore: avoid_print

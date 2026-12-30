@@ -178,10 +178,9 @@ class _PeopleViewState extends State<PeopleView> {
           _state.settings.nearbyOff) {
         return;
       }
+      final byNode = {for (final n in _state.neighbors) n.node: n};
       for (final f in neighbors) {
-        final cur = _state.neighbors
-            .where((n) => n.node == f['node'])
-            .firstOrNull;
+        final cur = byNode[f['node']];
         if (cur != null) {
           cur['links'] = f['links'];
           cur['seen'] = f['seen'];

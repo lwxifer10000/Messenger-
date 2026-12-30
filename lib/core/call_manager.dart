@@ -834,7 +834,7 @@ class Calls {
   }
 
   void _tick(_Call c) {
-    if (!c.live) return;
+    if (!c.live || c.done || !identical(c, _cur)) return;
     final now = _elapsed;
     // A LAN neighbor can disappear briefly during network selection. Restore
     // the control when a permitted route returns, without starting capture.
@@ -879,7 +879,15 @@ class Calls {
         media.tick();
       }
     }
+    if (c.done || !identical(c, _cur)) return;
     if (c.nativeMedia) {
+      // A stalled native media route can still receive control pulses.
+      // Bound repair by the original disconnect time, just as for Opus.
+      if (c.mediaDisconnectedAt != null &&
+          now - c.mediaDisconnectedAt! >= _t['recovery']!) {
+        _finish(c, 'lost', 'end');
+        return;
+      }
       c.video?.tick(3);
       _checkRoute(c, now);
       _set({'videoLevel': 3, 'callMedium': path?.call(c.peer, c.node)?.medium});

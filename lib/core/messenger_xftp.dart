@@ -6,7 +6,7 @@ class XftpTransfers {
   XftpTransfers._(this._core);
   final _Base _core;
   final _active = <String>{};
-  final _timers = <String, Timer>{};
+  final _timers = <String, (Timer, Msg)>{};
   final _failures = <String, int>{};
   MobileFallback get _mobile => _core.mobile;
   SimplexChat? get _engine => _mobile._client;
@@ -204,10 +204,27 @@ class XftpTransfers {
 
   void _schedule(Msg m, [int seconds = 1]) {
     if (m.unsent || _core._delivery.closed || _timers.containsKey(m.id)) return;
-    _timers[m.id] = Timer(Duration(seconds: seconds), () {
+    _timers[m.id] = (Timer(Duration(seconds: seconds), () {
       _timers.remove(m.id);
       if (!m.unsent && !_core._delivery.closed) fire(_poll(m));
-    });
+    }), m);
+  }
+
+  // Recheck only existing transfers in backoff after verified SMP recovery.
+  // Never send the attachment again or accept an invitation on a route event.
+  void _routeRestored() {
+    var slot = 0;
+    for (final entry in _timers.entries.toList()) {
+      final (timer, m) = entry.value;
+      if (!_failures.containsKey(m.id) || _active.contains(m.id) ||
+          m.unsent || !available(m.chatId) ||
+          (m.status != 'xftpSending' && m['xfDownloading'] != true) ||
+          m['xfSaved'] == true) continue;
+      timer.cancel();
+      _timers.remove(entry.key);
+      _failures.remove(m.id);
+      _schedule(m, 1 + (slot++ ~/ 4));
+    }
   }
 
   void _resume(Iterable<Msg> messages) {
@@ -280,6 +297,7 @@ class XftpTransfers {
     var committing = false;
     var readingStatus = false;
     try {
+      if (!valid()) return;
       if (m['xfSaved'] == true) {
         committing = true;
         await _commitReceived(m, valid);
@@ -426,7 +444,7 @@ class XftpTransfers {
         m.status == 'delivered') {
       return;
     }
-    _timers.remove(m.id)?.cancel();
+    _timers.remove(m.id)?.$1.cancel();
     _failures.remove(m.id);
     m.status = 'delivered';
     m.delivered = 1;
@@ -443,7 +461,7 @@ class XftpTransfers {
     }
     if (row['deliveryRoute'] != 'xftp') return;
     final id = row['id'] as String;
-    _timers.remove(id)?.cancel();
+    _timers.remove(id)?.$1.cancel();
     _failures.remove(id);
     if (row['from'] != 'me' &&
         row['xfSaved'] != true &&
@@ -458,7 +476,7 @@ class XftpTransfers {
       }
     }
     if (row['xfFile'] is int &&
-        (row['xfDownloading'] == true || row['status'] == 'xftpSending')) {
+        (row['xfDownloading'] == true || const {'xftpSending', 'xftpUnknown'}.contains(row['status']))) {
       fire(_engine!.cancelFile(row['xfFile'] as int));
     }
     try {
@@ -468,7 +486,7 @@ class XftpTransfers {
 
   void _close() {
     for (final timer in _timers.values) {
-      timer.cancel();
+      timer.$1.cancel();
     }
     _timers.clear();
     _failures.clear();

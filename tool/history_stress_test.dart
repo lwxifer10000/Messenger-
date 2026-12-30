@@ -38,7 +38,7 @@ void main() {
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       final vault = _MeasuredVault();
       final db = Db(NativeRawStore(MeshBridge(channel: channel)), vault);
-      const count = 20000;
+      const count = 100000;
       var served = 0;
       var calls = 0;
       String? cursor;
@@ -70,7 +70,7 @@ void main() {
       });
       final messages = await db.msgs('test');
       expect(messages, hasLength(count));
-      expect(calls, 157);
+      expect(calls, (count + 127) ~/ 128);
       expect(vault.peak, lessThanOrEqualTo(128));
       for (var i = 0; i < count; i++) {
         if (messages[i]['id'] != 'm${i.toString().padLeft(5, '0')}') {
@@ -87,7 +87,7 @@ void main() {
     () async {
       final vault = _MeasuredVault();
       final db = Db(MemoryRawStore(), vault);
-      const count = 20000;
+      const count = 100000;
       for (var i = 0; i < count; i++) {
         await db.putMsg({
           'id': 'm$i',

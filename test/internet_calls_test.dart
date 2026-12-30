@@ -594,6 +594,44 @@ void main() {
     }, timeout: const Timeout(Duration(seconds: 60)));
   }
 
+  test('218 repeated calls retire links and deliver fresh audio both ways', () async {
+    final x = Mailbox(), y = Mailbox();
+    x.other = y;
+    y.other = x;
+    var left = _LoopRtc(), right = _LoopRtc();
+    left.other = right;
+    right.other = left;
+    a = await make('Ada', voiceA, cameraA, client: x, rtc: () => left);
+    b = await make('Ana', voiceB, cameraB, client: y, rtc: () => right);
+    for (final u in [a, b]) {
+      u.mesh.offline = true;
+      network(u, 'mobile', 1);
+      await waitFor(() => u.core.internet.path == InternetPath.mobile);
+      await u.core.mobile.enable(await u.core.mobile.policy(), invitation: true);
+      u.core.rtc.approveDirectCall = (peers) async => true;
+    }
+    await b.core.addContactFromLink(await a.core.mobile.contactInvitation());
+    await waitFor(() => a.core.rtc.available(b.id) &&
+        b.core.rtc.available(a.id), 18000);
+
+    for (var i = 0; i < 100; i++) {
+      if (i > 0) {
+        left = _LoopRtc();
+        right = _LoopRtc();
+        left.other = right;
+        right.other = left;
+      }
+      await call();
+      voiceA.say(i + 1);
+      voiceB.say(i + 101);
+      await waitFor(() => voiceA.played.contains(i + 101) &&
+          voiceB.played.contains(i + 1), 5000);
+      (i.isEven ? a : b).core.hangUp();
+      await waitFor(() => a.state.call == null && b.state.call == null &&
+          left.closed && right.closed, 5000);
+    }
+  }, timeout: const Timeout(Duration(minutes: 6)));
+
   test('203 one ordinary invitation enables messages and calls without a second pairing', () async {
     final x = Mailbox(), y = Mailbox();
     x.other = y;

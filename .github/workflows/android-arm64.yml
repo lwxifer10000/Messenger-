@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        channel: ${{ fromJSON(github.ref_name == 'build/messenger-smp-stable-217' && '["separate"]' || '["original"]') }}
+        channel: ${{ fromJSON(startsWith(github.ref_name, 'build/messenger-smp-stable-') && '["separate"]' || '["original"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
       - name: Verify previous ARM64 artifact for snapshot-only changes
-        if: github.ref_name != 'build/messenger-smp-stable-217'
+        if: ${{ !startsWith(github.ref_name, 'build/messenger-smp-stable-') }}
         id: previous
         env:
           GH_TOKEN: ${{ github.token }}
@@ -141,7 +141,7 @@ jobs:
           PYCODE
           sha256sum "$apk" >> "$GITHUB_STEP_SUMMARY"
       - name: Verify release identity and transport libraries
-        if: github.ref_name == 'build/messenger-smp-stable-217'
+        if: startsWith(github.ref_name, 'build/messenger-smp-stable-')
         run: |
           set -euo pipefail
           export PATH="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1):$PATH"
@@ -149,7 +149,10 @@ jobs:
           app=org.meshchat.messenger
           if [[ "$MESSENGER_STABLE_SEPARATE" == true ]]; then app="$app.stable"; fi
           aapt2 dump badging "$apk" > "$RUNNER_TEMP/package-info"
-          grep -F "package: name='$app' versionCode='6817' versionName='0.66.217'" "$RUNNER_TEMP/package-info"
+          version=$(awk '/^version: / {print $2}' pubspec.yaml)
+          [[ "$version" =~ ^0\.66\.([0-9]+)\+([0-9]+)$ ]]
+          [[ "$GITHUB_REF_NAME" == "build/messenger-smp-stable-${BASH_REMATCH[1]}" ]]
+          grep -F "package: name='$app' versionCode='${version##*+}' versionName='${version%+*}'" "$RUNNER_TEMP/package-info"
           grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/package-info"
           grep -F "application-label:'Messenger'" "$RUNNER_TEMP/package-info"
           if grep -q 'application-debuggable' "$RUNNER_TEMP/package-info"; then exit 1; fi
@@ -159,22 +162,24 @@ jobs:
       # Run all four Flutter shards and stress tests in the existing Debian
       # workflow. Ubuntu text rasterization differs from the golden baseline.
       - name: Require all communication regressions for this exact candidate
-        if: github.ref_name == 'build/messenger-smp-stable-217'
+        if: startsWith(github.ref_name, 'build/messenger-smp-stable-')
         timeout-minutes: 30
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/463153885/runs"
+          for workflow in communications.yml native-loopback.yml; do
+            endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs"
           while true; do
             result=$(gh api -X GET "$endpoint" -f event=push -f branch="$GITHUB_REF_NAME" \
               -f head_sha="$GITHUB_SHA" --jq '.workflow_runs | max_by(.id) | .conclusion // "pending"')
-            echo "Regression status for $GITHUB_SHA = $result"
+            echo "$workflow status for $GITHUB_SHA = $result"
             case "$result" in
               success) break ;;
               pending) sleep 30 ;;
               *) exit 1 ;;
             esac
+          done
           done
       - name: Retain unsigned ARM64 candidate for separate signing
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
