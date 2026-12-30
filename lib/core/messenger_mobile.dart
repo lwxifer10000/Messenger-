@@ -1277,58 +1277,13 @@ class MobileFallback {
   // peer, host, relay URL, queue identifier, message or exception text.
   String _syncStage = 'idle', _syncError = 'none';
   String _lastSubmit = 'none';
-  // Snapshot of the first unresolved stage. Never send a presence probe
-  // or infer that the recipient is online from a healthy local subscription.
-  String get deliveryStage {
-    if (!enabled) return 'disabled';
-    if (offline) return 'network';
-    if (_tor && !torReady) return 'tor';
-    if (_client?.running != true) return 'engine';
-    if (_pendingInbox.isNotEmpty || _volatileInbox.isNotEmpty) return 'storage';
-    final pending = <String>{
-      for (final m in _core.state.outbox.values)
-        if (_automatic(m)) ...?m.undelivered?.whereType<String>().where(selected),
-    };
-    if (pending.any((id) => !paired(id))) return 'association';
-    if (pending.any(_suspended)) return 'subscription';
-    if (pending.any(contactFailed)) return 'transport';
-    if (pending.any(blockedFor)) return 'quota';
-    if (_core.state.outbox.values.any((m) => _automatic(m) &&
-        (m.undelivered?.whereType<String>().any((id) =>
-            selected(id) && _value(m, 'smpItems', id) == null) ?? false))) {
-      return 'queued';
-    }
-    if (pending.isNotEmpty) return 'awaitingReceipt';
-    if (_retryJoin.isNotEmpty || _retryReply.isNotEmpty) return 'handshake';
-    return failed ? 'transport' : 'idle';
-  }
+  String get deliveryStage => _deliveryStage;
 
   int _lastProof = 0;
   bool get unsupportedBridge =>
       _core.state.settings.torBridges && _core.torGateway is! TorExtensions;
 
-  String deliveryReport() {
-    int age(int ts) => ts == 0 ? -1 : max(0, (now() - ts) ~/ 1000);
-    return [
-      'transport=${_core.internet.path.name} validated=${_core.internet.validated} background=$_background',
-      'simplex=$enabled running=${_client?.running == true} radioOnly=${_core.internet.radioOnly} failed=$failed',
-      'syncStage=$_syncStage failure=$_syncError proxyVerified=$privateTorReady unsupportedBridge=$unsupportedBridge',
-      'lastSubmit=$_lastSubmit receiptAgeSeconds=${age(_lastProof)} blockedPeers=${_quotaUntil.values.where((t) => t > now()).length}',
-      'path211=$deliveryStage lowPower=$_lowPower suspended=$suspended pendingJoins=${_retryJoin.length} pendingReplay=${_pendingInbox.length}',
-      'fileChecks=${_core.xftp._timers.length} fileBackoffs=${_core.xftp._failures.length}',
-      'successfulPollAgeSeconds=${syncAgeSeconds ?? -1}',
-      'timerWakes=$_timerWakes nativeWakes=$_nativeWakes intervalMs=$_interval frequentIdleWakes=$frequentWakes',
-      'recentPeerProofs=${_proof209.keys.where(confirmedRecently).length} localRepairs=$_localRepairs209',
-      'joining=${_invites.values.where((r) => r['peer'] != null).length} missingRoutes=${_missingRoute.length} pendingReplies=${_retryReply.length}',
-      'torReady=$torReady bridge=${activeBridge ?? "none"} onionService=$onionAvailable',
-      'onionAttempts=$_onionAttempts onionConfirmed=$_onionConfirmed onionFallbacks=$_onionFallbacks onionCooling=${_onion?.cooling ?? 0}',
-      'paired=$count unpaired=$unpaired lanes=$lanes subscribed=$subscribed pendingSubscription=$suspended',
-      'bleLinks=${_core.state.neighbors.where((n) => const {"ble", "l2cap"}.contains(n.medium)).length} savedWaiters=${_core._delivery.saved.length} localChecks=${_core._delivery.localChecks} savedReceipts=${_core._delivery.savedReceipts}',
-      'outbox=${_core.state.outbox.length} pendingReceipts=${_receipts.length} pendingInbox=${_pendingInbox.length} volatileInbox=${_volatileInbox.length} proofChecks=$_retryChecks',
-      'syncFailures=$_syncFailures wakeErrors=$_wakeErrors pageErrors=$_pageErrors openErrors=$_openErrors storageErrors=$_storageErrors',
-      'rebinds=$_rebinds lastReconnectRequestSeconds=${age(_lastReconnect)} lastSavedSeconds=${age(_lastSaved)}',
-    ].join('\n');
-  }
+  String deliveryReport() => _deliveryReport();
 
   // An offer may be separated from its cancellation by a native page boundary.
   // The target is the snapshot at receipt, not a moving end of conversation.
@@ -2735,6 +2690,9 @@ class MobileFallback {
         _lastSync = 0;
         _core.state.touch();
       }
+      // Resume only calls already waiting for a verified route. Host discovery
+      // and the history backlog must not delay an accepted call.
+      if (current() && torReady && _negotiating) _core.rtc._routeAvailable();
       // Keep any pending activity until a validated route can read the inbox.
       if (offline) return;
       if (_hosts == null && _retryClock.elapsedMilliseconds >= _hostsRetry) {

@@ -93,7 +93,9 @@ class _OutboxSheetState extends State<OutboxSheet> {
                   RListName(chat?.name ?? t('chats')),
                   RListPrev(
                     children: [
-                      if (reaction) ...[
+                      if (widget.state.settings['hidePreviews'] == true)
+                        Text(t('outTitle'))
+                      else if (reaction) ...[
                         reactionIcon(symbol!, 24),
                         Text(t('outReaction')),
                       ] else
@@ -162,12 +164,8 @@ class _OutboxSheetState extends State<OutboxSheet> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([widget.state, locale]),
     builder: (context, _) {
-      final hidden = {for (final c in widget.state.chats) if (c.vaultHidden) c.id};
-      final rows =
-          widget.state.outbox.values
-              .where((m) => !widget.state.lockedCall && !m.unsent && !hidden.contains(m.chatId))
-              .toList()
-            ..sort((a, b) => a.ts.compareTo(b.ts));
+      final rows = widget.state.visibleOutbox.toList()
+        ..sort((a, b) => a.ts.compareTo(b.ts));
       final chats = {for (final c in widget.state.chats) c.id: c};
       return RSheet(
         onDismiss: () => Navigator.pop(context),

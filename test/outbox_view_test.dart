@@ -63,6 +63,16 @@ void main() {
     },
   );
 
+  testWidgets('220 outbox follows preview and membership restrictions', (tester) async {
+    s.settings['hidePreviews'] = true;
+    s.chats.last['excluded'] = true;
+    await pumpScreen(tester, OutboxSheet(state: s, time: (_) => '14:25'),
+        theme: Brightness.dark);
+    expect(find.textContaining('gară'), findsNothing);
+    expect(find.textContaining('drumeție'), findsNothing);
+    expect(find.text('Mara'), findsWidgets);
+  });
+
   testWidgets('pending removal has a label while a literal cross stays text', (
     tester,
   ) async {

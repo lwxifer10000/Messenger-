@@ -86,6 +86,7 @@ Future<void> _command(String name, [Map<String, double>? value]) async {
 /// One foreground request at a time. Only the owner may cancel it.
 class GpsRequest {
   static Object? _owner;
+  Completer<Object?>? _abort;
   Object? _token;
   int _failures = 0;
 
@@ -104,6 +105,8 @@ class GpsRequest {
     _failures = 0;
     if (_token == null || _owner != _token) return;
     _owner = _token = null;
+    _abort?.complete(null);
+    _abort = null;
     unawaited(_command('cancel'));
   }
 
@@ -116,13 +119,17 @@ class GpsRequest {
     _owner = _token = token;
     ChatPoint? point;
     var error = 'gpsUnavailable';
+    final abort = _abort = Completer<Object?>();
     try {
-      final values = await _location.invokeMethod<Object?>(
-        'current',
-        chatPoint || radar
-            ? {if (chatPoint) 'chatPoint': true, if (radar) 'radar': true}
-            : null,
-      );
+      final values = await Future.any<Object?>([
+        _location.invokeMethod<Object?>(
+          'current',
+          chatPoint || radar
+              ? {if (chatPoint) 'chatPoint': true, if (radar) 'radar': true}
+              : null,
+        ),
+        abort.future,
+      ]).timeout(const Duration(seconds: 45));
       if (values case [num lat, num lon, num accuracy, ...final age]
           when accuracy.isFinite &&
               accuracy > 0 &&
@@ -134,6 +141,9 @@ class GpsRequest {
           age.isEmpty ? 0 : age.first as int,
         );
       }
+    } on TimeoutException {
+      if (_owner == token) unawaited(_command('cancel'));
+      error = 'gpsTimeout';
     } on PlatformException catch (e) {
       error = switch (e.code) {
         'disabled' => 'gpsDisabled',
@@ -145,6 +155,7 @@ class GpsRequest {
       error = 'gpsUnavailable';
     } finally {
       if (_owner == token) _owner = null;
+      if (_abort == abort) _abort = null;
     }
     if (_token != token) return null;
     _token = null;

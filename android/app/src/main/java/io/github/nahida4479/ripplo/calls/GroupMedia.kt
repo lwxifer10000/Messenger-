@@ -165,11 +165,25 @@ internal class GroupMedia {
                                             addTarget(images.surface)
                                             set(CaptureRequest.JPEG_QUALITY, 45.toByte())
                                         }.build()
+                                        val power = activity.applicationContext.getSystemService(
+                                            Context.POWER_SERVICE
+                                        ) as android.os.PowerManager
+                                        var nextCheck = 0L
+                                        var delay = if (adaptive) 90L else 165L
                                         fun capture() {
                                             if (generation.get() != token) return
                                             try {
                                                 s.capture(request, null, handler)
-                                                handler.postDelayed({ capture() }, if (adaptive) 90L else 165L)
+                                                val now = android.os.SystemClock.elapsedRealtime()
+                                                if (now >= nextCheck) {
+                                                    nextCheck = now + 5000L
+                                                    val conserve = runCatching {
+                                                        power.isPowerSaveMode || power.currentThermalStatus >=
+                                                            android.os.PowerManager.THERMAL_STATUS_SEVERE
+                                                    }.getOrDefault(false)
+                                                    delay = (if (adaptive) 90L else 165L) * (if (conserve) 2 else 1)
+                                                }
+                                                handler.postDelayed({ capture() }, delay)
                                             } catch (_: Exception) { fail() }
                                         }
                                         capture()

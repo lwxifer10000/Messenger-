@@ -91,7 +91,7 @@ class _Call {
   int stable = 0;
   int bitrate = 0;
   int muteGeneration = 0;
-  int lastRx = 0, nextRouteCheck = 0;
+  int lastRx = 0, nextRouteCheck = 0, routeRequest = 0;
   int? mediaDisconnectedAt, lastStallRepair;
   int liveAt = 0;
   Timer? ringTimer;
@@ -819,9 +819,12 @@ class Calls {
     final c = _cur;
     final audio = c?.audio;
     if (c == null || !c.live || audio is! OpusCallAudio) return false;
+    final request = ++c.routeRequest;
     try {
-      final routed = await audio.speaker(on);
-      if (!identical(c, _cur) || !c.live || routed == null) return false;
+      final routed = await audio.speaker(on).timeout(const Duration(seconds: 3));
+      if (!identical(c, _cur) || !c.live || request != c.routeRequest || routed == null) {
+        return false;
+      }
       if (state.call?['speaker'] != routed) _set({'speaker': routed});
       return true;
     } catch (_) {
@@ -832,7 +835,7 @@ class Calls {
   Future<void> _recoverMic(_Call c) async {
     c.recoveringMic = true;
     try {
-      await c.audio!.fallback();
+      await c.audio!.fallback().timeout(const Duration(seconds: 5));
     } catch (_) {
       if (identical(_cur, c) && c.live) _finish(c, 'mic', 'end');
     } finally {
@@ -1187,6 +1190,8 @@ class Calls {
       );
       return;
     }
+    // A native permission reply can arrive after this incoming call ends.
+    _micRequest = null;
     final c = _Call(f, 1, id)..progress = msg['progress198'] == 1;
     lastStage = 'received';
     retries = 0;

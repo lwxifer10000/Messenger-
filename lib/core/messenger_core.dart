@@ -68,6 +68,7 @@ part 'messenger_xftp.dart';
 part 'messenger_internet.dart';
 part 'messenger_mobile.dart';
 part 'mobile_maintenance.dart';
+part 'mobile_diagnostics.dart';
 part 'messenger_private_routes.dart';
 part 'automatic_routes.dart';
 part 'profile_routes.dart';
@@ -2408,7 +2409,7 @@ abstract class _Base {
     final up = e['up'] == true;
     final medium = e['medium'], kbps = e['kbps'], rttMs = e['rttMs'];
     diagLog(
-      'neighbor ${up ? 'up ' : 'down '}${cut(node, 0, 8)} $medium ${kbps}kbps',
+      'neighbor ${up ? 'up ' : 'down '}[local] $medium ${kbps}kbps',
     );
     final i = state.neighbors.indexWhere((n) => n.node == node);
     final previous = i >= 0 ? state.neighbors[i] : null;
@@ -3021,7 +3022,7 @@ abstract class _Base {
     }
     greeted.add(node);
     if (ask) askedAt[node] = now();
-    diagLog('hello out ${cut(node, 0, 8)}${ask ? ' ask' : ''}');
+    diagLog('hello out [local]${ask ? ' ask' : ''}');
     fire(
       mesh.sendApp(
         node,

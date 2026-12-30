@@ -449,6 +449,10 @@ class _ConnectionCheckState extends State<_ConnectionCheck> {
               'SimpleX · ${t(relay.routeDetail(id))}',
               if (route == 'pair212') t(relay.monitorHint(id)),
               'SMP · ${t(relay.subscriptionStatus(id))}',
+              if (relay.syncAgeSeconds case final int age)
+                locale.value == 'ro' ? 'Ultima sincronizare SMP acum $age s' : 'Last SMP sync $age s ago',
+              if (core.xftp.pending.any((m) => m.chatId == id))
+                'XFTP · ${core.xftp.pending.where((m) => m.chatId == id).length}',
               t('d209Queue', {'n': relay.queuedFor(id), 'r': relay.routeCount(id)}),
               if (relay.probeMs(id) case final int elapsed)
                 '${t("test213")} · $elapsed ms',

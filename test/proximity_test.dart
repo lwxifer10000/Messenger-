@@ -425,6 +425,25 @@ void main() {
     expect(visibleBluetoothPeers(s), isEmpty);
   });
 
+  testWidgets('220 stalled Radar read releases GPS and rejects its late reply', (tester) async {
+    final blocked = Completer<List<num>>();
+    final methods = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(gps, (call) async {
+      methods.add(call.method);
+      if (call.method != 'current') return null;
+      if (methods.length == 1) return blocked.future;
+      return [46.1, 29.3, 4];
+    });
+    final request = GpsRequest();
+    final pending = request.read(radar: true);
+    await tester.pump(const Duration(seconds: 46));
+    expect((await pending)?.error, 'gpsTimeout');
+    final second = request.read();
+    blocked.complete([45.1, 26.2, 3]);
+    expect((await second)?.point?.lat, 46.1);
+    expect(methods, ['current', 'cancel', 'current']);
+  });
+
   testWidgets(
     'a late fix and cancellation never interfere with a newer request',
     (tester) async {

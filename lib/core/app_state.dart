@@ -328,6 +328,13 @@ class RipploState extends ChangeNotifier {
   late final livePositions = LivePositions(touch);
   final outbox = <String, Msg>{};
 
+  // Filter presentation only. Delivery and recovery still own the full queue.
+  Iterable<Msg> get visibleOutbox {
+    if (lockedCall || outbox.isEmpty) return const <Msg>[];
+    final hidden = {for (final c in chats) if (c.vaultHidden || c.excluded) c.id};
+    return outbox.values.where((m) => !m.unsent && !hidden.contains(m.chatId));
+  }
+
   bool _queued = false;
   bool _disposed = false;
 

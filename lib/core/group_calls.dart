@@ -157,6 +157,11 @@ class _Room {
   RecordingWriter? writer;
   int keep = 7;
   CallAudio? audio;
+  bool? speaker;
+  int routeRequest = 0;
+  bool repairingMic = false;
+  int? lastFrames;
+  int stalled = 0;
   String? candidate, proposal, extensionId;
   String? proposedIdentity;
   RtcOptions? proposedConfig;
@@ -487,6 +492,8 @@ class GroupCalls extends ChangeNotifier {
       }
       if (r.live) {
         final ms = r.clock.elapsedMilliseconds;
+        _checkGroupMic(r);
+        if (!identical(_room, r)) return;
         // Audio and keepalives must not prolong a frozen video frame.
         final stale = r.videoAt.keys
             .where((id) => ms - r.videoAt[id]! >= 6000)
@@ -631,6 +638,9 @@ class GroupCalls extends ChangeNotifier {
       }
       r.audio = mic;
       if (mic is OpusCallAudio) {
+        mic.onRouteChanged = () {
+          if (identical(_room, r)) fire(routeAudio());
+        };
         mic.onSystemEnd = () {
           if (_room == r) leave();
         };
@@ -645,6 +655,7 @@ class GroupCalls extends ChangeNotifier {
         return;
       }
       r.joined = true;
+      if (mic is OpusCallAudio) fire(routeAudio());
       if (r.host) _all(r, 'invite');
       for (final p in r.peers) {
         _joinKey(r, p);
@@ -1688,6 +1699,56 @@ class GroupCalls extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool? get speaker => _room?.speaker;
+
+  Future<void> routeAudio([bool? on]) async {
+    final r = _room;
+    final audio = r?.audio;
+    if (r == null || !r.joined || audio is! OpusCallAudio) return;
+    final ticket = ++r.routeRequest;
+    try {
+      final value = await audio.speaker(on).timeout(const Duration(seconds: 3));
+      if (!identical(_room, r) || ticket != r.routeRequest ||
+          value == null || value == r.speaker) {
+        return;
+      }
+      r.speaker = value;
+      notifyListeners();
+    } catch (_) {
+      // The communication device can disappear during the switch.
+      if (identical(_room, r) && on != null) fire(routeAudio());
+    }
+  }
+
+  void _checkGroupMic(_Room r) {
+    final audio = r.audio;
+    if (audio is! OpusCallAudio || r.repairingMic) return;
+    final frames = audio.stats()['frames'];
+    if (frames is! int) return;
+    r.stalled = !away && !r.muted && frames == r.lastFrames ? r.stalled + 1 : 0;
+    r.lastFrames = frames;
+    if (r.stalled >= 3) {
+      _leave(reason: 'mic');
+      _report('err_call_mic');
+    } else if (r.stalled == 1) {
+      r.repairingMic = true;
+      fire(_repairGroupMic(r, audio));
+    }
+  }
+
+  Future<void> _repairGroupMic(_Room r, OpusCallAudio audio) async {
+    try {
+      await audio.fallback().timeout(const Duration(seconds: 5));
+    } catch (_) {
+      if (identical(_room, r)) {
+        _leave(reason: 'mic');
+        _report('err_call_mic');
+      }
+    } finally {
+      r.repairingMic = false;
+    }
+  }
+
   void mute() {
     if (away) return;
     final r = _room;
@@ -1713,7 +1774,9 @@ class GroupCalls extends ChangeNotifier {
         r.front = !r.front;
       }
       if (!_valid(r)) return;
-      if (!await _camera.permission()) throw StateError('camera permission');
+      if (!await _camera.permission().timeout(const Duration(seconds: 45))) {
+        throw StateError('camera permission');
+      }
       if (!_valid(r)) return;
       try {
         if (!await _camera.start(r.front)) throw StateError('camera');
@@ -1731,6 +1794,10 @@ class GroupCalls extends ChangeNotifier {
         timer,
       ) async {
         if (r.shooting || !_valid(r)) return;
+        if (timer.tick.isOdd && (_core.mobile._lowPower || !r.complete ||
+            r.routes.values.any((path) => path.retryMs >= 200))) {
+          return;
+        }
         r.shooting = true;
         try {
           final image = await _camera.next().timeout(

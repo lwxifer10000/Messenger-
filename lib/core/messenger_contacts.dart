@@ -781,7 +781,7 @@ mixin _Contacts on _Base {
     try {
       raw = jsonDecode(unutf8(p.payload));
     } catch (_) {
-      diagLog('app bad payload ${cut(from, 0, 8)} ${p.payload.length}B');
+      diagLog('app bad payload [local] ${p.payload.length}B');
       return;
     }
     final nb = state.neighbors.where((n) => n.node == from).firstOrNull;
@@ -793,7 +793,7 @@ mixin _Contacts on _Base {
       _ => 'other',
     };
     diagLog(
-      'app in ${cut(from, 0, 8)} $kind${nb == null ? ' (no neighbor)' : ''}',
+      'app in [local] $kind${nb == null ? ' (no neighbor)' : ''}',
     );
     if (t == 'bridge') {
       bridges.add(from);
@@ -805,12 +805,12 @@ mixin _Contacts on _Base {
       try {
         v = checkCard(unb64(msg['card'] as String));
       } catch (_) {
-        diagLog('hello rejected ${cut(from, 0, 8)}');
+        diagLog('hello rejected [local]');
         if (nb != null) nb['unsupported'] = true;
         return;
       }
       diagLog(
-        'hello in ${cut(from, 0, 8)}${nb != null ? '' : ' (no neighbor)'}',
+        'hello in [local]${nb != null ? '' : ' (no neighbor)'}',
       );
       if (nb != null) nb['unsupported'] = false;
       if (v.id == me.id) return;
@@ -849,7 +849,7 @@ mixin _Contacts on _Base {
     } else if (nb == null) {
       return;
     } else if (t == 'bye') {
-      diagLog('bye in ${cut(from, 0, 8)}');
+      diagLog('bye in [local]');
       byed.add(from);
       helloCards.remove(from);
       greeted.remove(from);

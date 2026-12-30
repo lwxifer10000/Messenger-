@@ -506,6 +506,12 @@ class _GroupOverlayState extends State<GroupOverlay> {
                                 : LucideIcons.mic,
                             onTap: calls.mute,
                           ),
+                          if (calls.speaker case final enabled?)
+                            RIconBtn(
+                              label: t('callSpeaker'),
+                              child: CallGlyph(CallSymbol.speaker, enabled ? c.accent : c.text, size: 24),
+                              onTap: () => calls.routeAudio(!enabled),
+                            ),
                           if (calls.video)
                             RIconBtn(
                               label: t(

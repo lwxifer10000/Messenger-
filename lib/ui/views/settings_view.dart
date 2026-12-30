@@ -1405,7 +1405,7 @@ class _SettingsViewState extends State<SettingsView> {
                 health['dataSaver'] == true ||
                 health['idle'] == true;
             return ConnectionDiagnostics(
-              pending: _state.outbox.length,
+              pending: _state.visibleOutbox.length,
               deliveryInfo: relay == null
                   ? null
                   : [
@@ -1418,7 +1418,7 @@ class _SettingsViewState extends State<SettingsView> {
                       if (health['alerts'] == false) t('diagAlertsOff'),
                       if (restricted ||
                           relay.suspended > 0 ||
-                          _state.outbox.isNotEmpty)
+                          _state.visibleOutbox.isNotEmpty)
                         t('diagBackground'),
                       t('diagPrivate'),
                     ].join('\n'),
@@ -1904,8 +1904,7 @@ class _SettingsViewState extends State<SettingsView> {
         if (api.core.rtc.directReady(id)) calls++;
       }
     }
-    final queued = s.lockedCall ? 0 : s.outbox.values.where(
-        (m) => m.waiting && !m.unsent && !hidden.contains(m.chatId)).length;
+    final queued = s.visibleOutbox.where((m) => m.waiting).length;
     final retry = relay != null && enabled && !relay.offline &&
         !relay.reconnecting && !blocked && !relay.unsupportedBridge &&
         (relay.failed || relay.suspended > 0);
@@ -2100,7 +2099,7 @@ class _SettingsViewState extends State<SettingsView> {
                 t(relay.offline ? 'rtcOffline' : relay.torReady ? 'torReady' : 'torPending'),
                 if (relay.frequentWakes) t('wake213'),
                 t('diagQueues', {'active': relay.subscribed, 'pending': relay.suspended, 'missing': relay.unpaired}),
-                "${t('diagQueue')} · ${s.outbox.length}",
+                "${t('diagQueue')} · ${s.visibleOutbox.length}",
               ].join('\n');
             },
           ),

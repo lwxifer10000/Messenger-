@@ -57,6 +57,13 @@ void main() {
     s['privateAlerts'] = 'false';
     expect(s.privateAlerts, isTrue);
   });
+  test('220 diagnostic output removes Android paths and short bearer credentials', () {
+    final safe = privateDiagnostic('/storage/emulated/0/Secret report.pdf\nBearer ABC-1\nqueued=2');
+    expect(safe, isNot(contains('Secret')));
+    expect(safe, isNot(contains('ABC-1')));
+    expect(safe, contains('queued=2'));
+  });
+
   test('212 exports strip invitations, private paths, codes and credentials', () {
     final result = privateDiagnostic(
         'smp://server/abc xftp://server/link content://documents/notes\n'

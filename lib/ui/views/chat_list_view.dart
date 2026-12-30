@@ -450,9 +450,7 @@ class _ChatsViewState extends State<ChatsView> {
                     (q.isEmpty || c.name.toLowerCase().contains(q)))
               c,
       ];
-      final queued = s.outbox.values
-          .where((m) => m.waiting && !hidden.contains(m.chatId))
-          .length;
+      final queued = s.visibleOutbox.where((m) => m.waiting).length;
       final mq = MediaQuery.of(context);
       final centerH =
           mq.size.height -
