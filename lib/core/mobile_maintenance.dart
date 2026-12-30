@@ -152,7 +152,9 @@ extension _MobileMaintenance on MobileFallback {
       final receipt = entry.value;
       if (receipt.working) return tick;
       if (!available(entry.key.$1)) continue;
-      wait = min(wait, receipt.next - time);
+      final quota = _quotaUntil[entry.key.$1] ?? 0;
+      final due = receipt.item == null ? max(quota, receipt.next) : receipt.next;
+      wait = min(wait, due - time);
       if (wait <= tick) return tick;
     }
     for (final m in _core.state.outbox.values) {
@@ -160,6 +162,14 @@ extension _MobileMaintenance on MobileFallback {
       for (final id in m.undelivered?.whereType<String>() ?? const <String>[]) {
         if (!selected(id)) continue;
         final at = _value(m, 'smpAt', id);
+        // No new submission is legal during operator backoff. Preserve
+        // checks of live native uploads and allow every other peer to wake.
+        final quota = _quotaUntil[id] ?? 0;
+        if (quota > time && (_value(m, 'smpItems', id) ?? 0) <= 0) {
+          wait = min(wait, quota - time);
+          if (wait <= tick) return tick;
+          continue;
+        }
         if (at == null &&
             (m['privateSubmission'] == PrivateRoute.nostr.name ||
                 _value(m, 'nostrGroupAt', id) != null)) {

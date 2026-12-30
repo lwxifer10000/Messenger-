@@ -1820,6 +1820,10 @@ void main() {
     expect(a.state.outbox.containsKey(m.id), isTrue);
     a.state.outbox.remove('pending-0');
     a.core.resendFor(b.id);
+    await a.core.mobile.sync();
+    expect(y.frames, isEmpty, reason: 'slot 128 is for receipt traffic');
+    a.state.outbox.remove('pending-1');
+    a.core.resendFor(b.id);
     await waitFor(() => y.frames.isNotEmpty);
     expect(y.frames, hasLength(1));
     expect(m.status, isNot('delivered'));
@@ -2378,6 +2382,26 @@ void main() {
     },
   );
 
+  test('the last SMP slot carries proof, even with both queues occupied', () async {
+    final x = Mailbox(), y = Mailbox();
+    final (a, b) = await cellular(x, y);
+    x.hold = y.hold = true;
+    x.pendingLimit = y.pendingLimit = 2;
+    a.core.timing['smpReceiptCheck'] = b.core.timing['smpReceiptCheck'] = 250;
+    final first = await a.core.sendText(b.id, 'mesaj A');
+    final second = await b.core.sendText(a.id, 'mesaj B');
+    await waitFor(() => (first['smpItems'] as Map?)?[b.id] == 0 &&
+        (second['smpItems'] as Map?)?[a.id] == 0);
+    expect(a.core.mobile.oldestWaitingSeconds, greaterThanOrEqualTo(0));
+    expect(a.core.mobile.deliveryReport(), isNot(contains('mesaj A')));
+    x.hold = y.hold = false;
+    await waitFor(() => !a.core.mobile.deliveryReport().contains('proofChecks=0') &&
+        !b.core.mobile.deliveryReport().contains('proofChecks=0'), 6500);
+    // A control handoff alone cannot mark either missing message delivered.
+    expect(first.status, isNot('delivered'));
+    expect(second.status, isNot('delivered'));
+  });
+
   test('a full local SMP queue preserves receipt checks until it drains', () async {
     final x = Mailbox(), y = Mailbox();
     final (a, b) = await cellular(x, y);
@@ -2397,6 +2421,7 @@ void main() {
         await a.core.mobile.sync();
       }
       expect(a.core.mobile.deliveryReport(), contains('proofChecks=0'));
+      expect(a.core.mobile.receiptDeferrals, greaterThan(0));
       expect(y.frames, hasLength(1));
       expect(m.status, isNot('delivered'));
       y.hold = false;

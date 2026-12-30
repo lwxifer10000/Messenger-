@@ -609,6 +609,9 @@ class MeshBridge
   Future<List<Map<String, Object?>>> getNeighbors() async =>
       _maps(_map(await _call('getNeighbors'))['neighbors']);
 
+  Future<Map<String, Object?>> usageSample(bool reset) async =>
+      _map(await _call('usageSample', {'reset': reset}));
+
   Future<Map<String, Object?>> deviceCheck({required bool media}) async =>
       _map(await _call('deviceCheck212', {'media': media}));
 

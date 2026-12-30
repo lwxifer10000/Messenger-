@@ -12,6 +12,7 @@ import '../crypto/database_vault.dart';
 part 'file_catalog.dart';
 part 'history_cursor.dart';
 part 'attachment_inventory.dart';
+part 'attachment_cleanup.dart';
 
 abstract interface class RawStore {
   Future<void> put(String store, String key, Uint8List value, {String? idx});
@@ -197,8 +198,11 @@ class Db {
 
   // Preserve the order of mutations before encryption starts. Distinct
   // records can still progress independently, including outbox markers.
+  // Invalidate a pending cleanup if a blob, reference or transfer changes.
+  int _cleanupEpoch = 0;
   final _records = <(String, String), Future<void>>{};
   Future<void> _record(String store, String key, Future<void> Function() task) {
+    if (_affectsCleanup(store, key)) _cleanupEpoch++;
     final id = (store, key);
     final previous = _records[id];
     final next = previous == null
@@ -280,7 +284,7 @@ class Db {
           // A later history load must not revive an old native item.
           row['xfDetached'] = true;
           for (final field in const [
-            'xfLane', 'xfItem', 'xfFile', 'xfIntent', 'xfDownloading', 'xfReceiptPending',
+            'xfLane', 'xfItem', 'xfFile', 'xfIntent', 'xfBefore', 'xfDownloading', 'xfReceiptPending',
           ]) {
             row.remove(field);
           }

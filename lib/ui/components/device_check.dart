@@ -101,3 +101,83 @@ class _DeviceCheckState extends State<DeviceCheck> {
       onTap: busy == null ? () => check(true) : null),
   ]);
 }
+
+/// Explicit snapshots only. Keeping this screen open does not start a timer.
+class UsageCard extends StatefulWidget {
+  const UsageCard({super.key, required this.read});
+  final Future<Map<String, Object?>> Function(bool reset) read;
+
+  @override
+  State<UsageCard> createState() => _UsageCardState();
+}
+
+class _UsageCardState extends State<UsageCard> {
+  Map<String, Object?>? sample;
+  bool busy = false, failed = false;
+
+  String tr(String ro, String en) => locale.value == 'ro' ? ro : en;
+
+  Future<void> read(bool reset) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      failed = false;
+    });
+    try {
+      final result = await widget.read(reset);
+      if (result['seconds'] is! int) throw const FormatException();
+      if (mounted) sample = result;
+    } catch (_) {
+      if (mounted) failed = true;
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  String describe(Map<String, Object?> data) {
+    final seconds = data['seconds'] as int;
+    final elapsed = '${seconds ~/ 3600} h ${seconds ~/ 60 % 60} min ${seconds % 60} s';
+    String bytes(Object? value) {
+      if (value is! int || value < 0) return '—';
+      if (value < 1024) return '$value B';
+      if (value < 1048576) return '${(value / 1024).toStringAsFixed(1)} KiB';
+      return '${(value / 1048576).toStringAsFixed(2)} MiB';
+    }
+
+    final initial = data['initial'];
+    final level = data['level'];
+    final battery = level is! int
+        ? '—'
+        : initial is int
+        ? '$initial% → $level%'
+        : '$level%';
+    return [
+      if (data['fresh'] == true)
+        tr('Interval nou. Atinge din nou pentru actualizare.',
+            'New interval. Tap again to refresh.'),
+      'Messenger · $elapsed',
+      "${tr('Primit', 'Received')} ${bytes(data['rx'])} · ${tr('Trimis', 'Sent')} ${bytes(data['tx'])}",
+      if (data['cpuMs'] case final int ms)
+        "${tr('Timp CPU în proces', 'Process CPU time')} · ${(ms / 1000).toStringAsFixed(2)} s",
+      "${tr('Bateria telefonului', 'Phone battery')} · $battery",
+      if (data['charging'] == true) tr('Se încarcă', 'Charging'),
+      if (data['saver'] == true) tr('Economisire activă', 'Battery saver on'),
+      tr('Nivelul bateriei reflectă consumul întregului telefon.',
+          'Battery levels reflect the whole phone.'),
+    ].join('\n');
+  }
+
+  @override
+  Widget build(BuildContext context) => RCard(children: [
+    REntry(LucideIcons.batteryCharging, tr('Baterie și trafic', 'Battery and data'),
+      subtitle: RHint(busy ? t('d209Running') : failed ? t('diagUnavailable') :
+        sample == null
+            ? tr('Atinge pentru a citi contoarele locale. Fără monitorizare în fundal.',
+                'Tap to read local counters. No background monitoring.')
+            : describe(sample!)),
+      onTap: busy ? null : () => read(false)),
+    if (sample != null)
+      REntry(LucideIcons.refreshCw, tr('Începe alt interval', 'Start new interval'),
+        onTap: busy ? null : () => read(true)),
+  ]);
+}

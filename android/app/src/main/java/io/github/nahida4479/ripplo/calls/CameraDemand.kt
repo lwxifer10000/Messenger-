@@ -13,6 +13,12 @@ internal class CameraDemand {
         return recent
     }
 
+    // Called on the camera worker. During congestion the Tor preview can
+    // consume frames much slower than Camera2 produces them. Refresh an
+    // unconsumed JPEG only when it would otherwise be stale.
+    fun shouldCapture(now: Long, bufferedSince: Long?, adaptive: Boolean): Boolean =
+        active(now) && (bufferedSince == null || (adaptive && now - bufferedSince >= 200L))
+
     companion object {
         // Android JPEG decoders support power-of-two subsampling. Leave any
         // remaining resize to createScaledBitmap, without upscaling.

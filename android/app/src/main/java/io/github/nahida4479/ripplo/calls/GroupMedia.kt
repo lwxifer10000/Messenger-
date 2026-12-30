@@ -141,6 +141,7 @@ internal class GroupMedia {
                 val turns = ((props[CameraCharacteristics.SENSOR_ORIENTATION]!! + (if (front) rotation else -rotation) + 360) % 360) / 90
                 val images = ImageReader.newInstance(size.width, size.height, ImageFormat.JPEG, 2)
                 reader = images
+                var capturedAt = 0L
                 images.setOnImageAvailableListener({ source ->
                     if (generation.get() != token) return@setOnImageAvailableListener
                     try {
@@ -151,6 +152,7 @@ internal class GroupMedia {
                                 val data = ByteArray(n + 1)
                                 data[0] = turns.toByte()
                                 buf.get(data, 1, n)
+                                capturedAt = android.os.SystemClock.elapsedRealtime()
                                 latest.set(data)
                             }
                         }
@@ -186,7 +188,10 @@ internal class GroupMedia {
                                                     handler.postDelayed({ capture() }, 300L)
                                                     return
                                                 }
-                                                if (adaptive || latest.get() == null) s.capture(request, null, handler)
+                                                val buffered = if (latest.get() == null) null else capturedAt
+                                                if (demand.shouldCapture(now, buffered, adaptive)) {
+                                                    s.capture(request, null, handler)
+                                                }
                                                 if (now >= nextCheck) {
                                                     nextCheck = now + 5000L
                                                     val conserve = runCatching {
@@ -229,10 +234,11 @@ internal class GroupMedia {
                     ?: return@runCatching null
                 val h = minOf(height, raw.height)
                 val w = minOf(1280, raw.width * h / raw.height)
-                val image = android.graphics.Bitmap.createScaledBitmap(raw, w, h, true)
+                val image = if (raw.width == w && raw.height == h) raw else
+                    android.graphics.Bitmap.createScaledBitmap(raw, w, h, true)
                 if (image !== raw) raw.recycle()
                 try {
-                    val out = java.io.ByteArrayOutputStream()
+                    val out = java.io.ByteArrayOutputStream(16384)
                     for (q in listOf(48, 34, 22, 12)) {
                         out.reset()
                         out.write(data[0].toInt())

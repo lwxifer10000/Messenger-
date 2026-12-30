@@ -24,6 +24,19 @@ class CameraDemandTest {
         }
     }
 
+    @Test fun slowTorPreviewSkipsRedundantJpegsWithoutStallingLiveVideo() {
+        val demand = CameraDemand()
+        demand.request(100L)
+        assertTrue(demand.shouldCapture(100L, null, true))
+        assertFalse(demand.shouldCapture(190L, 100L, true))
+        assertFalse(demand.shouldCapture(280L, 100L, true))
+        assertTrue(demand.shouldCapture(280L, null, true))
+        assertTrue(demand.shouldCapture(300L, 100L, true))
+        assertFalse(demand.shouldCapture(300L, 100L, false))
+        assertFalse(demand.shouldCapture(1001L, null, true))
+        assertFalse(demand.shouldCapture(1001L, 100L, true))
+    }
+
     @Test fun decodeAtSmallestPowerOfTwoThatPreservesTargetHeight() {
         assertEquals(4, CameraDemand.sampleSize(720, 144))
         assertEquals(2, CameraDemand.sampleSize(720, 240))

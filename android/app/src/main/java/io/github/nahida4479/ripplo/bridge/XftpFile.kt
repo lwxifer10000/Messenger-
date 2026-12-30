@@ -16,6 +16,58 @@ import javax.crypto.spec.SecretKeySpec
 internal object XftpFile {
     const val MAX = 999_900_000L
     const val BLOCK = 262144
+    const val PART = 512L * 1024 * 1024
+    const val MAX_PARTS = 16
+    const val MAX_TOTAL = PART * MAX_PARTS
+
+    // A single sequential provider descriptor, including non-seekable URIs.
+    // The worker never reopens or skips a source to find a later part.
+    class Parts(private val total: Long) : java.io.Closeable {
+        @Volatile private var source: InputStream? = null
+        @Volatile private var closed = false
+        private var position = 0L
+
+        fun sealNext(offset: Long, size: Long, target: OutputStream, open: () -> InputStream): ByteArray {
+            check(!closed && position == offset)
+            require(offset >= 0 && size in 1..MAX && size <= total - offset)
+            val input = source ?: open().also { source = it }
+            try {
+                check(!closed)
+                val last = size == total - offset
+                val key = ByteArray(32).also { SecureRandom().nextBytes(it) }
+                transform(input, target, key, size, true, last)
+                check(!closed)
+                position += size
+                if (last) close()
+                return key
+            } catch (e: Exception) {
+                close()
+                throw e
+            }
+        }
+
+        override fun close() {
+            closed = true
+            runCatching { source?.close() }
+            source = null
+        }
+    }
+
+    data class Piece(val file: File, val key: ByteArray, val size: Long)
+
+    fun exportParts(parts: List<Piece>, total: Long, destination: () -> OutputStream) {
+        require(parts.size in 2..MAX_PARTS && total in 1..MAX_TOTAL)
+        require(parts.map { it.file }.distinct().size == parts.size)
+        require(parts.all { it.size in 1..MAX } && parts.sumOf { it.size } == total)
+        // Do not open the public destination until every part authenticates.
+        for (part in parts) check(verifiedCopy(part.file, part.key, part.size))
+        destination().use { out ->
+            for (part in parts) {
+                part.file.inputStream().use { open(it, out, part.key, part.size) }
+            }
+        }
+    }
+
     fun wireSize(size: Long): Long {
         require(size in 1..MAX)
         return size + 16 * ((size + BLOCK - 1) / BLOCK)
@@ -23,6 +75,19 @@ internal object XftpFile {
 
     fun hasSpace(available: Long, size: Long): Boolean =
         size in 1..MAX && available >= wireSize(size) + 48L * 1024 * 1024
+
+    fun hasPartsSpace(available: Long, size: Long): Boolean {
+        if (size <= MAX || size > MAX_TOTAL) return false
+        // Every part is retained as encrypted chat history. Keep one
+        // additional part free for SDK upload staging as well.
+        var needed = wireSize(PART) + 48L * 1024 * 1024
+        var left = size
+        while (left > 0) {
+            needed += wireSize(minOf(PART, left))
+            left -= PART
+        }
+        return available >= needed
+    }
 
     fun privateFile(files: File, path: String): File {
         val root = File(files, "mobile-smp").canonicalFile
@@ -117,7 +182,8 @@ internal object XftpFile {
         }
     }
 
-    private fun transform(source: InputStream, target: OutputStream?, key: ByteArray, size: Long, seal: Boolean) {
+    private fun transform(source: InputStream, target: OutputStream?, key: ByteArray, size: Long, seal: Boolean,
+                          checkEnd: Boolean = true) {
         require(key.size == 32 && size in 1..MAX)
         val input = DataInputStream(source)
         val secret = SecretKeySpec(key, "AES")
@@ -135,6 +201,6 @@ internal object XftpFile {
             target?.write(block)
             remaining -= n
         }
-        require(input.read() == -1)
+        if (checkEnd) require(input.read() == -1)
     }
 }

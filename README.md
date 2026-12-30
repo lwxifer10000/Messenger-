@@ -1,4 +1,18 @@
-# Messenger 0.66.227 · candidat Android ARM64
+# Messenger 0.66.228 · candidat Android ARM64
+
+Pachetul este `org.meshchat.messenger.stable` (6828). Compilarea de verificare produce un APK nesemnat.
+
+- Mesajele folosesc în continuare SimpleX prin Tor. Ultimul dintre cele 128 de locuri pe destinatar rămâne pentru confirmări, indiferent de legătura SMP. O coadă veche de 128 așteaptă eliberarea unui loc. Schimbările rapide de rețea sunt grupate pe un interval mai scurt când există trafic în așteptare.
+- La blocarea ecranului în timpul trecerii în fereastra video, apelul de grup nu redeschide microfonul. Dacă ambele încercări automate de refacere a canalului video Tor eșuează, utilizatorul poate reîncerca manual în apelul audio. Redarea audio poate începe de la primul pachet, iar camera evită capturi suplimentare când canalul video este ocupat.
+- Istoricul XFTP se verifică în pagini și după primele 300 de elemente. Dacă rezultatul trimiterii este incert, căutarea continuă de la poziția salvată, fără să repete comanda.
+- Pentru fișiere de peste 999.900.000 de octeți și până la 8 GiB, Messenger trimite succesiv segmente XFTP de cel mult 512 MiB. Pauza se aplică înaintea următoarei trimiteri, în sesiunea curentă. Pentru reunire în Messenger, destinatarul are nevoie de versiunea 0.66.228 sau mai recentă, toate segmentele descărcate și spațiu liber pentru export. Închiderea sesiunii poate impune reselectarea sursei pentru lucrările nepornite.
+- Galeria păstrează temporar ordinea a cel mult 32.768 de rezultate. Ștergerea selectivă a copiilor locale necesită confirmare și reverificare. Mesajele rămân în conversație. Dimensiunea conținutului eliminat poate diferi de spațiul restituit de Android.
+- În setările avansate, diagnosticul afișează timpul de așteptare și revenirea pe rețea. Contoarele locale la cerere separă traficul aplicației, timpul CPU al procesului și nivelul bateriei întregului telefon.
+- Actualizarea automată urmărește rezultatul sesiunii Android. Erorile temporare permit reîncercarea după minimum 6 ore, 24 de ore, apoi 7 zile. Refuzul utilizatorului oprește reîncercările automate pentru acea versiune.
+- Rămân de măsurat pe telefoane reale apelurile cu ecranul blocat, schimbarea rețelei și a ieșirii audio, transferurile mari, Doze și autonomia.
+
+## Istoric 0.66.227
+
 
 Pachetul este `org.meshchat.messenger.stable` (6827). Compilarea de verificare produce un APK nesemnat.
 

@@ -134,9 +134,13 @@ extension SimplexFiles on SimplexChat {
     int lane, String name, int size, {
     required bool Function(String) matchesCaption,
     required bool Function() current,
+    int? before,
+    void Function(int)? continueBefore,
   }) async {
-    if (lane <= 0 || !running || !filesReady) return null;
-    int? before;
+    if (lane <= 0 || !running || !filesReady ||
+        (before != null && before <= 0)) {
+      return null;
+    }
     for (var page = 0; page < 3; page++) {
       if (!current()) return null;
       final range = before == null ? '' : 'before=$before ';
@@ -154,6 +158,7 @@ extension SimplexFiles on SimplexChat {
       final first = items.first['meta']?['itemId'];
       if (first is! int || first <= 0 || (before != null && first >= before)) break;
       before = first;
+      if (page == 2 && current()) continueBefore?.call(first);
     }
     return null;
   }

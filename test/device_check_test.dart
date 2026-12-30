@@ -5,6 +5,43 @@ import 'package:ripplo/ui/components/device_check.dart';
 import 'support/pump_screen.dart';
 
 void main() {
+  testWidgets('usage snapshots stay local, manual and resettable', (tester) async {
+    final previous = locale.value;
+    addTearDown(() => locale.value = previous);
+    locale.value = 'ro';
+    final reads = <bool>[];
+    await pumpScreen(tester, SingleChildScrollView(child: UsageCard(
+      read: (reset) async {
+        reads.add(reset);
+        return {
+          'seconds': reset ? 0 : 3661,
+          'rx': reset ? 0 : 2048,
+          'tx': -1,
+          'level': 75,
+          'initial': reset ? 75 : 84,
+          'cpuMs': 3310,
+          'saver': true,
+        };
+      },
+    )), theme: Brightness.dark);
+    expect(reads, isEmpty);
+    await tester.tap(find.text('Baterie și trafic'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('84% → 75%'), findsOneWidget);
+    expect(find.textContaining('1 h 1 min 1 s'), findsOneWidget);
+    expect(find.textContaining('2.0 KiB'), findsOneWidget);
+    expect(find.textContaining('Trimis —'), findsOneWidget);
+    await tester.pump(const Duration(minutes: 5));
+    expect(reads, [false]);
+    final reset = find.text('Începe alt interval');
+    await tester.ensureVisible(reset);
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    expect(reads, [false, true]);
+    expect(find.textContaining('75% → 75%'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final lang in ['ro', 'en']) {
     testWidgets('212 narrow phone diagnostics are manual and wrap in $lang', (tester) async {
       final original = locale.value;

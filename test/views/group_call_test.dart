@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:ripplo/ui/views/conversation_view.dart';
 import 'dart:convert';
 import 'package:flutter/services.dart' show MethodChannel;
@@ -157,6 +158,41 @@ void main() {
         expect(calls.live, true);
         final session = calls.sessionId;
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        // Lock while Android has not yet replied to the PiP request.
+        final entering = Completer<bool>();
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          actions.add(call.method);
+          if (call.method == 'enter') return entering.future;
+          return true;
+        });
+        await tester.tap(find.byWidgetPredicate(
+          (w) => w is RIconBtn && w.label == t('callPip'),
+        ));
+        await tester.pump();
+        await tester.pump();
+        expect(actions.where((a) => a == 'enter'), hasLength(2));
+        for (final stage in [
+          AppLifecycleState.inactive, AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(stage);
+        }
+        expect(calls.muted, isTrue);
+        expect(callInPip.value, isFalse);
+        expect(groupPipAction!('unmute', session), isFalse);
+        entering.complete(true);
+        await tester.pump();
+        expect(actions.last, 'finish');
+        for (final stage in [
+          AppLifecycleState.hidden, AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(stage);
+        }
+        expect(calls.sessionId, session);
+        expect(calls.muted, isTrue);
+        calls.mute();
+        expect(calls.muted, isFalse);
         // Minimize an ordinary active group call without entering PiP.
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);

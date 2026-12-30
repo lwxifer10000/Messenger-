@@ -189,19 +189,21 @@ void main() {
     final vault = Vault(List.filled(32, 3));
     final db = Db(raw, vault);
     final intent = {...document(1), 'deliveryRoute': 'xftp',
-      'status': 'xftpSending', 'xfLane': 7, 'xfIntent': 'a' * 64};
+      'status': 'xftpSending', 'xfLane': 7, 'xfIntent': 'a' * 64, 'xfBefore': 411};
     await db.putMsg(intent);
     await db.close();
     final reopened = Db(raw, vault);
     addTearDown(reopened.close);
     final recovered = (await reopened.fileChecks(reset: false)).single;
     expect(recovered['xfIntent'], intent['xfIntent']);
+    expect(recovered['xfBefore'], 411);
     expect(recovered['xfFile'], isNull);
     expect(await reopened.isQueued('doc1'), isFalse);
     expect(await reopened.fileChecks(reset: true), isEmpty);
     final detached = await reopened.get('messages', 'doc1') as Map;
     expect(detached['xfDetached'], isTrue);
     expect(detached['xfIntent'], isNull);
+    expect(detached['xfBefore'], isNull);
     expect(detached['xfLane'], isNull);
     expect(detached['attachmentMissing'], isTrue);
     expect(await reopened.fileChecks(reset: false), isEmpty);
@@ -233,6 +235,61 @@ void main() {
     await reopened.putMsg(file);
     await reopened.delMsg('doc1');
     expect(await reopened.keysByPrefix('transfers', 'xf219'), isEmpty);
+  });
+
+  testWidgets('228 local copy removal requires separate confirmation and can be cancelled', (tester) async {
+    nodes.clear();
+    final previous = locale.value;
+    setLocale('ro');
+    addTearDown(() => setLocale(previous));
+    final phone = (await tester.runAsync(() => user('Ada')))!;
+    final core = phone.core;
+    final bridge = tester.binding.defaultBinaryMessenger;
+    bridge.setMockMethodCallHandler(documentChannel, (call) async => null);
+    addTearDown(() => bridge.setMockMethodCallHandler(documentChannel, null));
+    try {
+      final s = phone.state;
+      s.insecureStorage = false;
+      s.data['devCrypto'] = false;
+      s.chats = [{'id': 'peer', 'name': 'Ana'}];
+      await tester.runAsync(() async {
+        for (final n in [1, 2]) {
+          await core.db.putMsg({...document(n), 'status': 'delivered'});
+          await core.db.putBin('blobs', 'blob$n', Uint8List(100));
+        }
+      });
+      await pumpScreen(tester, TransferCenter(core), theme: Brightness.dark);
+      Future<void> tap(String label) async {
+        final action = find.text(label);
+        await tester.ensureVisible(action);
+        await tester.tap(action);
+        for (var i = 0; i < 12; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+      }
+      const confirm = 'Confirmă ștergerea copiilor locale';
+      await tap('Analizează');
+      await tap('Compară toate rezultatele');
+      await tap('Selectează copiile vizibile');
+      expect(find.text(confirm), findsNothing);
+      await tap('Verifică spațiul recuperabil');
+      expect(find.textContaining('100 B de conținut'), findsOneWidget);
+      await tap('Anulează');
+      expect(find.text(confirm), findsNothing);
+      expect(await core.db.has('blobs', 'blob2'), isTrue);
+      await tap('Verifică spațiul recuperabil');
+      await tap(confirm);
+      expect(await core.db.has('blobs', 'blob1'), isTrue);
+      expect(await core.db.has('blobs', 'blob2'), isFalse);
+      expect(await core.db.hasMsg('doc2'), isTrue);
+      expect(find.textContaining('Copii eliminate'), findsOneWidget);
+      expect(find.text('Plan 1.PDF'), findsOneWidget);
+      expect(find.text('Plan 2.PDF'), findsNothing);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(core.close);
+      nodes.clear();
+    }
   });
 
   testWidgets('221 explicit comparison finds equal private files across pages', (tester) async {

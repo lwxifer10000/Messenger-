@@ -154,6 +154,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         "getDiag" to ::getDiag,
         "deliveryHealth" to ::deliveryHealth,
         "deviceCheck212" to ::deviceCheck,
+        "usageSample" to ::usageSample,
         "clearDiag" to ::clearDiag,
         "setHello" to ::setHello,
         "usbLog" to ::usbLog,
@@ -1260,6 +1261,13 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         r.put("coded", coded)
         r.put("extended", ext)
         call.resolve(r)
+    }
+
+    private fun usageSample(call: Call) {
+        run(deviceExec, call) {
+            check(foreground && live === this && activity != null)
+            UsageSample.capture(context, call.getBoolean("reset", false))
+        }
     }
 
     private fun deviceCheck(call: Call) {

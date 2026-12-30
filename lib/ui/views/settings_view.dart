@@ -1415,6 +1415,28 @@ class _SettingsViewState extends State<SettingsView> {
                           'pending': relay.suspended,
                           'missing': relay.unpaired,
                         }),
+                      if (relay.oldestWaitingSeconds case final seconds?)
+                        _tr('Cel mai vechi mesaj în așteptare · $seconds s',
+                            'Oldest pending message · $seconds s'),
+                      if (relay.oldestWaitingSeconds != null)
+                        switch (relay.deliveryStage) {
+                          'network' => t('rtcOffline'),
+                          'tor' => t('smpTorWait'),
+                          'association' => t('pair212'),
+                          'subscription' => t('d209Suspended'),
+                          'quota' => t('quota212'),
+                          'transport' => t('net_retry'),
+                          'storage' => _tr('În așteptarea salvării locale', 'Waiting for local storage'),
+                          'awaitingReceipt' => t('receipt213'),
+                          'queued' => t('queued213'),
+                          _ => t('routeWaiting'),
+                        },
+                      if (relay.receiptDeferrals > 0)
+                        _tr('Verificări amânate de limita cozii · ${relay.receiptDeferrals}',
+                            'Checks deferred by queue limits · ${relay.receiptDeferrals}'),
+                      if (relay.lastRouteReadyMs case final elapsed?)
+                        _tr('Prima sincronizare pe noua rețea · $elapsed ms',
+                            'First sync on the new network · $elapsed ms'),
                       if (health['alerts'] == false) t('diagAlertsOff'),
                       if (restricted ||
                           relay.suspended > 0 ||
@@ -1822,8 +1844,14 @@ class _SettingsViewState extends State<SettingsView> {
               'Tor video ↑${report["torVideoTx"]} ↓${report["torVideoRx"]} B',
               'Tor ↑${report["torTxKbps"]} ↓${report["torRxKbps"]} kb/s',
               'RTT ${report["rttMs"] == 0 ? "—" : report["rttMs"]} ms · ${_tr("Goluri audio", "Audio gaps")} ${report["audioGaps"]}',
+              if (report['onionOpened'] == true) ...[
+                '${_tr("Întreruperi Tor", "Tor interruptions")} · audio ${report["torAudioDrops"]} · video ${report["torVideoDrops"]}',
+                '${_tr("Reconectări video reușite", "Video reconnections")} ${report["torVideoRestores"]} · ${_tr("încercări manuale", "manual attempts")} ${report["torVideoManual"]}',
+              ],
               if (report['firstVoiceFrameMs'] case final int ms)
                 '${_tr("Primul cadru audio după conectare", "First audio frame after connection")} $ms ms',
+              if (report['maxMediaSilenceMs'] case final int silence)
+                '${_tr("Cea mai lungă pauză media observată", "Longest observed media gap")} $silence ms · ${_tr("Întreruperi P2P", "P2P drops")} ${report["p2pDrops"]}',
               if (report['routeRevision'] case final int revision)
                 '${_tr("Revizia conexiunii", "Connection revision")} $revision',
               if (report['rttVariationMs'] case final int variation)
@@ -2103,6 +2131,9 @@ class _SettingsViewState extends State<SettingsView> {
               ].join('\n');
             },
           ),
+        if (live && _android && _mesh is bridge.MeshBridge &&
+            !s.insecureStorage && !s.devCrypto && !s.lockedCall)
+          UsageCard(read: (_mesh as bridge.MeshBridge).usageSample),
         if (live && api.core.rtc.supported) ..._torDiagnostic(s),
       ],
     ];

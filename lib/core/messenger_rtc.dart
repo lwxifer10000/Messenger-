@@ -33,7 +33,8 @@ class _RtcSession {
   OnionAudio? onion, visual;
   bool enhanced = false, visualReady = false;
   int visualRevision = 0;
-  bool visualExhausted = false;
+  bool visualExhausted = false, manualVideo = false, manualPending = false;
+  int manualRequest = 0;
   Map<String, dynamic>? earlyVideo;
   final window = VideoWindow();
   Timer? trialTimeout, videoDeadline;
@@ -163,6 +164,9 @@ class SimplexCalls {
       'retries': _core.calls.retries,
       'setupWaits': s.setupWaits,
       'routeRevision': s.revision,
+      'torVideoExhausted': s.visualExhausted,
+      'torVideoRetrying': s.manualPending,
+      'torVideoManualSupported': s.manualVideo,
       if (_core.state.call?['firstVoiceFrameMs'] case final int ms)
         'firstVoiceFrameMs': ms,
       if (s.feedback?.variationMs case final int variation)
@@ -175,6 +179,20 @@ class SimplexCalls {
       gaps: missed is int ? missed : 0,
       ),
     };
+  }
+
+  bool get canRetryTorVideo {
+    final s = _session;
+    return s != null && !_core.state.lockedCall && _canRetryVisual(s);
+  }
+
+  // This requests a data channel only. Local camera capture still requires
+  // a separate user action after the channel is available.
+  bool retryTorVideo(String callId) {
+    final s = _session;
+    if (s == null || s.id != callId || !canRetryTorVideo) return false;
+    _retryVisual(s);
+    return true;
   }
 
   bool get requireRelay => _core.state.settings.relayOnly;
@@ -538,6 +556,7 @@ class SimplexCalls {
 
   void _failed(_RtcSession s, RtcLink link, [String stage = 'engine']) {
     if (!identical(_session, s) || !identical(link, s.link)) return;
+    if (s.connected) s.metrics.directDrops++;
     s.connected = false;
     if ((stage != 'signal' || !available(s.peer)) && _rescue(s)) return;
     if (!_canResume(s)) {
@@ -583,6 +602,7 @@ class SimplexCalls {
       s = _attach(peer, id, role);
     }
     if (s.peer != peer || s.id != id || !_canResume(s)) return false;
+    s.metrics.longestSilence = max(s.metrics.longestSilence, silenceMs);
     if (s.reserve && !s.connected) return true;
     if (s.reserve && s.connected && s.enhanced &&
         silenceMs < (s.generation != _core.internet.generation ? 3500 : 6000)) {
@@ -1236,6 +1256,8 @@ class _TorMetrics {
   int peakRtt = 0;
   final setup = Stopwatch();
   int connections = 0, directReturns = 0, setupMs = 0;
+  int directDrops = 0, longestSilence = 0;
+  int audioDrops = 0, videoDrops = 0, videoRestores = 0, videoManual = 0;
 
   Map<String, Object> snapshot({
     required bool forced, required bool connected, required bool reserve,
@@ -1249,6 +1271,12 @@ class _TorMetrics {
       'path': path,
       'onionOpened': opened,
       'torConnections': connections,
+      'p2pDrops': directDrops,
+      'maxMediaSilenceMs': longestSilence,
+      'torAudioDrops': audioDrops,
+      'torVideoDrops': videoDrops,
+      'torVideoRestores': videoRestores,
+      'torVideoManual': videoManual,
       'automaticFallback': !forced && opened,
       'p2pReturns': directReturns,
       'torSetupMs': setupMs,

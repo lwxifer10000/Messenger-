@@ -131,6 +131,8 @@ class _GroupOverlayState extends State<GroupOverlay> {
   bool adding = false;
   static const pip = MethodChannel('messenger/callPip');
   String? mini;
+  int pipRequest = 0;
+  bool pipConfirmed = false;
   bool lastMute = false, finishing = false;
   Map<String, Object?> get params => {
     'id': mini,
@@ -142,6 +144,8 @@ class _GroupOverlayState extends State<GroupOverlay> {
     final id = mini;
     if (id == null) return;
     mini = null;
+    pipRequest++;
+    pipConfirmed = false;
     callInPip.value = false;
     finishing = false;
     if (mounted) setState(() {});
@@ -163,12 +167,29 @@ class _GroupOverlayState extends State<GroupOverlay> {
       return;
     }
     final id = calls.sessionId;
+    if (id == null) return;
+    final request = ++pipRequest;
     lastMute = calls.muted;
     setState(() => mini = id);
     callInPip.value = true;
     await WidgetsBinding.instance.endOfFrame;
-    if (!mounted || mini != id) return;
-    if (!await updatePip('enter', params) && mounted && mini == id) {
+    bool current() => mounted && request == pipRequest && mini == id;
+    if (!current()) return;
+    if (calls.sessionId != id || widget.core.state.lockedCall) {
+      restore();
+      return;
+    }
+    final entered = await updatePip('enter', params);
+    if (!current()) {
+      // The lock screen may have cancelled this request while Android was
+      // answering. Never dismiss a newer request for the same group.
+      if (entered && mounted && mini != id) {
+        await updatePip('finish', {'id': id});
+      }
+      return;
+    }
+    pipConfirmed = entered;
+    if (!entered) {
       restore();
       toast(t('callPipError'));
     }
@@ -197,7 +218,11 @@ class _GroupOverlayState extends State<GroupOverlay> {
       onPause: () {
         // An explicit break has its own two-minute deadline. Keep the mic
         // muted and the camera off until a manual rejoin.
-        if (mini == null) calls.backgroundAudio();
+        // Painting the PiP surface is not confirmation from Android.
+        if (!pipConfirmed) {
+          restore();
+          calls.backgroundAudio();
+        }
       },
       onResume: calls.foregroundAudio,
     );

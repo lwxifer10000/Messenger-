@@ -46,7 +46,7 @@ String privateDiagnostic(String text) => text
     )
     .replaceAll(
       RegExp(
-        r'\b(?:sdp|iceCandidate|sessionId|deviceName|localId|xfFile|xfLane|xfItem|latitude|longitude|lat|lng|lon|callId|peerId|chatId|deviceId|access_token|refresh_token|ssid|bssid|ice-ufrag|ice-pwd|candidate|xfKey|localKey|name|node|peer|host|user|password|token|key|authorization|cookie|secret|pin|passphrase|invite|phone|address|filename)"?\s*[=:]\s*[^\r\n]+',
+        r'\b(?:sdp|iceCandidate|sessionId|deviceName|localId|xfFile|xfLane|xfItem|xfIntent|xfPart|xfBefore|partsV1|latitude|longitude|lat|lng|lon|callId|peerId|chatId|deviceId|access_token|refresh_token|ssid|bssid|ice-ufrag|ice-pwd|candidate|xfKey|localKey|name|node|peer|host|user|password|token|key|authorization|cookie|secret|pin|passphrase|invite|phone|address|filename)"?\s*[=:]\s*[^\r\n]+',
         caseSensitive: false,
       ),
       '[private]',

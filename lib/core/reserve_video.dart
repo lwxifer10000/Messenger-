@@ -36,33 +36,75 @@ extension _ReserveVideo on SimplexCalls {
     video?.stop(problem: 'callTorVideoLost');
   }
 
+  bool _canRetryVisual(_RtcSession s) =>
+      s.manualVideo && s.visualExhausted && s.visual == null &&
+      s.onion != null && _usingReserve(s) &&
+      _core.state.call?.status == 'active' &&
+      _core.state.call?['reconnecting'] != true;
+
+  void _exhaustVisual(_RtcSession s) {
+    s.visualExhausted = true;
+    s.manualPending = false;
+    _core.calls.video?.stop(problem: 'callTorVideoLost');
+    _core.state.touch();
+  }
+
+  void _retryVisual(_RtcSession s) {
+    s.visualExhausted = false;
+    s.manualPending = true;
+    s.metrics.videoManual++;
+    if (s.caller) {
+      _requestVisual(s, manual: true);
+    } else {
+      // Manual retries use fresh revisions and never reset the automatic
+      // budget, even if an earlier offer failed to reach this phone.
+      s.visualRevision = max(s.visualRevision, _videoBackoff.length) + 1;
+      _openVisual(s);
+    }
+    _core.state.touch();
+  }
+
+  void _requestVisual(_RtcSession s, {bool manual = false}) {
+    final audio = s.onion;
+    final revision = s.visualRevision;
+    final request = manual ? ++s.manualRequest : s.manualRequest;
+    bool waiting() => audio != null && identical(audio, s.onion) &&
+        s.visual == null && s.visualRevision == revision &&
+        request == s.manualRequest && !s.visualExhausted && _usingReserve(s);
+    s.videoDeadline?.cancel();
+    s.videoDeadline = Timer(const Duration(seconds: 45), () {
+      if (waiting()) _exhaustVisual(s);
+    });
+    fire(_post(s.peer, {
+      'id': s.id, 'k': 'video193', 'attempt': s.attempt,
+      'videoRetry': revision,
+      if (manual) 'videoRequest228': request,
+    }, needed: waiting).then((posted) {
+      if (manual && !posted && waiting()) {
+        s.videoDeadline?.cancel();
+        _exhaustVisual(s);
+      }
+    }));
+  }
+
   void _lostVisual(_RtcSession s) {
     if (!_usingReserve(s) || s.visual == null) return;
+    if (s.visualReady) s.metrics.videoDrops++;
     _detachVisual(s);
     final revision = s.visualRevision;
     if (revision >= _videoBackoff.length) {
-      s.visualExhausted = true;
+      _exhaustVisual(s);
       return;
     }
-    final audio = s.onion;
-    bool waiting() => audio != null && identical(audio, s.onion) &&
-        s.visual == null && _usingReserve(s);
     if (s.caller) {
       // The host may not have noticed the broken stream yet. If it did,
       // this request is already stale and cannot tear down the new stream.
-      s.videoDeadline = Timer(const Duration(seconds: 45), () {
-        if (!waiting()) return;
-        s.visualExhausted = true;
-        _core.calls.video?.stop(problem: 'callTorVideoLost');
-      });
-      fire(_post(s.peer, {
-        'id': s.id, 'k': 'video193', 'attempt': s.attempt,
-        'videoRetry': revision,
-      }, needed: () => waiting() && !s.visualExhausted));
+      _requestVisual(s);
     } else {
+      final audio = s.onion;
       s.visualRevision++;
       s.videoDeadline = Timer(Duration(seconds: _videoBackoff[revision]), () {
-        if (waiting()) _openVisual(s);
+        if (identical(audio, s.onion)) _openVisual(s);
       });
     }
   }
@@ -75,7 +117,9 @@ extension _ReserveVideo on SimplexCalls {
     bool current() => identical(s.visual, channel) && _usingReserve(s);
     void ready() {
       if (!current()) return;
+      if (s.visualRevision > 0) s.metrics.videoRestores++;
       s.visualReady = true;
+      s.manualPending = false;
       s.videoDeadline?.cancel();
       _routeLabel(s, 'Tor · Onion Video');
     }
@@ -165,8 +209,19 @@ extension _ReserveVideo on SimplexCalls {
       if (attempt != null && (attempt is! int || attempt != s.attempt)) return;
       if (!s.caller) {
         final retry = msg['videoRetry'];
-        if (attempt != null && retry is int && retry == s.visualRevision &&
-            retry < _videoBackoff.length) {
+        if (attempt == null || retry is! int || retry < 0 ||
+            retry > s.visualRevision) {
+          return;
+        }
+        final request = msg['videoRequest228'];
+        if (request != null) {
+          // A lost offer can leave the caller one or more revisions behind.
+          // Only a new explicit request can advance an exhausted host.
+          if (request is int && request > s.manualRequest && _canRetryVisual(s)) {
+            s.manualRequest = request;
+            _retryVisual(s);
+          }
+        } else if (retry == s.visualRevision && retry < _videoBackoff.length) {
           _lostVisual(s);
         }
         return;
@@ -174,7 +229,10 @@ extension _ReserveVideo on SimplexCalls {
       // An older peer can still announce its original, unversioned route.
       final revision = msg['videoRev'] ?? 0;
       if (revision is! int || revision < s.visualRevision ||
-          revision > _videoBackoff.length ||
+          (revision > _videoBackoff.length &&
+              (!s.manualVideo || revision == s.visualRevision ||
+                  (!s.visualExhausted && !s.manualPending) ||
+                  s.visual != null || !_usingReserve(s))) ||
           (revision != 0 && attempt == null) ||
           !OnionAudio.validOffer(msg['onion'], msg['token'])) {
         return;
@@ -186,6 +244,10 @@ extension _ReserveVideo on SimplexCalls {
       if (revision > s.visualRevision) {
         // A fresh offer may arrive before the previous socket reports EOF.
         if (s.visual != null) _detachVisual(s);
+        if (revision > _videoBackoff.length && !s.manualPending) {
+          s.metrics.videoManual++;
+          s.manualPending = true;
+        }
         s.visualRevision = revision;
         _openVisual(s);
       }

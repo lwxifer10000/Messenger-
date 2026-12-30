@@ -58,12 +58,13 @@ internal class VoiceSession {
     }
 }
 
-/** Mono, 48 kHz, 20 ms frames. Start with one Opus batch, and keep extra
- * headroom only after a real underrun. */
+/** Mono, 48 kHz, 20 ms frames. Two frames are a complete fast Opus
+ * batch. Waiting for three would require a second network packet.
+ * Keep the full 100 ms rebuffer after an underrun. */
 internal class VoicePlayout {
     private var batches = 0
     private var buffered = 0
-    val primeFrames get() = if (batches == 0) 2880 else 4800
+    val primeFrames get() = if (batches == 0) 1920 else 4800
 
     fun ready(written: Int): Boolean {
         buffered += written

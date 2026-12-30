@@ -99,6 +99,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
   // thumbnails are always resolved in the current visible window.
   final picked = <String, ({String peer, int size, String? blob})>{};
   void pick(AttachmentInfo item) {
+    discardReview();
     picked[item.id] = (peer: item.peer, size: item.size, blob: item.blob);
   }
 
@@ -107,6 +108,8 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
   int get skipped => pages.lastOrNull?.skipped ?? 0;
   static const pageSize = 24;
   static const cacheLimit = 2048;
+  AttachmentOrder? order;
+  List<AttachmentInfo> firstBatch = const [];
   int offset = 0, shown = pageSize, revision = -1;
   bool completeIndex = false;
   String? scannedQuery;
@@ -157,6 +160,135 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
     }
   }
 
+  final verifiedLocal = <String, LocalAttachment>{};
+  DuplicateReview? review;
+  String? cleanupNote;
+  final reviewLabels = <String, String>{};
+
+  void discardReview() {
+    review = null;
+    cleanupNote = null;
+    reviewLabels.clear();
+  }
+
+  bool available(LocalAttachment file) {
+    if (!allowed) return false;
+    final chat = core.chatOf(file.peer);
+    if (chat == null || !visible(chat) || hidden(chat, file.id) ||
+        !core.localCopyIdle(file.id, file.blob)) {
+      return false;
+    }
+    final live = state.msgs(file.peer)?.where((m) => m.id == file.id).firstOrNull;
+    return live == null || (!live.unsent && !live.attachmentMissing &&
+        !live.externalCopy && live.att?.attId == file.blob &&
+        live.att?.size == file.size && live.att?.path == null &&
+        (live.undelivered?.isEmpty ?? true) &&
+        const {'received', 'delivered', 'read'}.contains(live.status));
+  }
+
+  bool stillEligible(DuplicateReview plan) => plan.current &&
+      plan.entries.every((e) => picked.containsKey(e.copy.id) &&
+          available(e.copy) && available(e.keep));
+
+  Future<void> checkCopies(Map<String, String> keepers) async {
+    if (!sameSearch || !compared || !selecting) return;
+    final db = core.db;
+    final ticket = ++generation;
+    bool current() => ticket == generation && allowed && identical(core.dbOrNull, db) &&
+        revision == db.catalogRevision && scannedQuery == search.text.trim();
+    final proposed = <DuplicateChoice>[];
+    for (final id in picked.keys) {
+      final copy = verifiedLocal[id], keep = verifiedLocal[keepers[hashes[id]]];
+      if (copy == null || keep == null || copy == keep) continue;
+      proposed.add((copy: copy, keep: keep));
+      if (proposed.length == 96) break;
+    }
+    setState(() {
+      discardReview();
+      running = true;
+    });
+    try {
+      final plan = await db.reviewDuplicates(proposed, current: current, available: available);
+      if (plan == null || !current() || !stillEligible(plan)) return;
+      final labels = <String, String>{};
+      for (final pair in plan.entries) {
+        if (!current() || !available(pair.copy)) return;
+        final row = await db.get('messages', pair.copy.id);
+        if (row is! HistoryRow || row['att'] is! Map) return;
+        final att = row['att'] as Map;
+        final name = att['name'] is String
+            ? (att['name'] as String).split(RegExp(r'[/\\]')).last
+                .replaceAll(RegExp(r'[\x00-\x1f\u202a-\u202e\u2066-\u2069]'), '')
+            : '';
+        final ts = row['ts'];
+        labels[pair.copy.id] = [
+          name.isNotEmpty ? name : _tr('Atașament', 'Attachment'),
+          if (ts is int && ts > 0 && ts < 8640000000000000)
+            DateTime.fromMillisecondsSinceEpoch(ts).toString().split('.').first,
+          fileSizeLabel(pair.copy.size),
+        ].join(' · ');
+      }
+      if (!current() || !stillEligible(plan)) return;
+      reviewLabels.addAll(labels);
+      review = plan;
+    } catch (_) {
+      // An unreadable history or file invalidates the entire review.
+    } finally {
+      if (mounted && ticket == generation) {
+        setState(() {
+          running = false;
+          if (review == null) {
+            cleanupNote = _tr('Verificare întreruptă. Reia analiza.',
+                'Verification interrupted. Scan again.');
+          }
+        });
+      }
+    }
+  }
+
+  Future<void> confirmCopies(DuplicateReview plan) async {
+    if (!sameSearch || !identical(plan, review) || !stillEligible(plan)) return;
+    final db = core.db;
+    final ticket = ++generation;
+    bool current() => ticket == generation && allowed && identical(core.dbOrNull, db);
+    var removed = 0, bytes = 0;
+    setState(() {
+      discardReview();
+      running = true;
+    });
+    try {
+      await db.removeReviewedCopies(plan, current: current, available: available,
+          removed: (file) {
+            removed++;
+            bytes += file.size;
+            if (!identical(core.dbOrNull, db)) return;
+            final msg = state.msgs(file.peer)?.where((m) => m.id == file.id).firstOrNull;
+            if (msg != null && msg.att?.attId == file.blob) {
+              msg['attachmentMissing'] = true;
+              msg['duplicateRemoved'] = true;
+              msg.att?.bytes = null;
+            }
+          });
+    } catch (_) {
+      // Report only committed removals, including on a partial storage error.
+    } finally {
+      if (mounted && ticket == generation) {
+        setState(() => running = false);
+        if (current()) {
+          final refresh = generation + 1;
+          await scan();
+          if (mounted && refresh == generation && allowed) {
+            setState(() => cleanupNote = [
+              '${_tr("Copii eliminate", "Copies removed")} · $removed/${plan.entries.length} · $bytes B',
+              if (removed < plan.entries.length) _tr('Curățare întreruptă. Verifică din nou.',
+                  'Cleanup interrupted. Verify again.'),
+            ].join(' '));
+          }
+        }
+      }
+    }
+  }
+
   Future<void> compareFiles(List<AttachmentInfo> items) async {
     if (!sameSearch) return;
     final ticket = ++generation;
@@ -185,6 +317,8 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
     }
     var finished = false;
     setState(() {
+      discardReview();
+      verifiedLocal.clear();
       comparing = running = true;
       checked = unavailable = candidates = 0;
       owners.clear();
@@ -213,7 +347,11 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
           if (hash == null && item.blob != null && item.size <= 20971520) {
             final bytes = await db.getBin('blobs', item.blob!);
             if (current() && bytes != null && bytes.length == item.size) {
-              hash = await compute(_digest, bytes);
+              hash = bytes.length <= 4096 ? _digest(bytes) : await compute(_digest, bytes);
+              if (current()) {
+                verifiedLocal[item.id] = (peer: item.peer, id: item.id,
+                    blob: item.blob!, size: item.size);
+              }
             }
           }
           if (hash == null && current()) {
@@ -240,6 +378,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
       }
       hashes.removeWhere((_, hash) => !duplicate.contains(hash));
       owners.removeWhere((id, _) => !hashes.containsKey(id));
+      verifiedLocal.removeWhere((id, _) => !hashes.containsKey(id));
       finished = true;
     } catch (_) {
       if (ticket == generation) failed = true;
@@ -251,6 +390,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
           compared = ok;
           if (!ok) {
             hashes.clear();
+            verifiedLocal.clear();
             owners.clear();
           }
         });
@@ -262,6 +402,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
     if (chat == null || !visible(chat) || hidden(chat, item.id)) return;
     if (selecting) {
       setState(() {
+        discardReview();
         if (picked.remove(item.id) == null) pick(item);
       });
       return;
@@ -336,6 +477,8 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
       selected = kind = phase = null;
       month = large = oldest = largest = false;
       pages.clear();
+      order = null;
+      firstBatch = const [];
     });
   }
 
@@ -367,7 +510,9 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
       selecting = false;
       picked.clear();
     }
+    discardReview();
     if (!keepComparison) {
+      verifiedLocal.clear();
       hashes.clear();
       owners.clear();
       compared = false;
@@ -383,7 +528,15 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
     final db = core.db;
     final ticket = ++generation;
     releaseImages();
-    if (!paging) pages.clear();
+    if (!paging) {
+      pages.clear();
+      order = null;
+      firstBatch = const [];
+    }
+    final restore = back && order != null && pages.isEmpty && firstBatch.isNotEmpty;
+    final indexed = order?.page(skipped, restore ? 0 : 96);
+    final building = paging ? null :
+        AttachmentOrder(largestFirst: largest, oldestFirst: oldest);
     final query = search.text.trim();
     final keep = paging && compared && sameSearch;
     scannedQuery = query;
@@ -399,7 +552,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
       }
       pickingReset(keepComparison: keep, paging: paging);
       ordered = const [];
-      summaries.clear();
+      if (indexed == null) summaries.clear();
       running = true;
       scanned = failed = false;
     });
@@ -441,7 +594,9 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
       for (final chat in chats) {
         if (!current()) return;
         if (!visible(chat) || (selected != null && chat.id != selected)) continue;
+        if (indexed != null && !indexed.containsKey(chat.id)) continue;
         final data = await db.fileSummary(chat.id,
+            order: building, pageIds: indexed?[chat.id],
             current: () => current() && visible(chat),
             hidden: (id) => hidden(chat, id),
             query: query, kind: kind, oldestFirst: oldest, largestFirst: largest, transfer: phase,
@@ -449,13 +604,31 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
             limit: 0, merged: merged, after: pages.lastOrNull?.after);
         if (!current()) return;
         if (data != null && data.count > 0 && visible(chat)) {
-          summaries[chat.id] = data;
+          if (indexed == null) summaries[chat.id] = data;
           matches += data.matches;
         }
       }
       if (!current()) return;
-      completeIndex = pages.isEmpty && matches <= cacheLimit && revision == db.catalogRevision;
-      ordered = merged.ordered;
+      if (building != null && matches > cacheLimit &&
+          revision == db.catalogRevision && building.finish(matches)) {
+        order = building;
+        // Keep the first screens instant. Reserve room for one later screen
+        // while keeping the total number of cached filenames below 2,048.
+        firstBatch = merged.ordered.take(20 * 96).toList();
+      }
+      completeIndex = order == null && pages.isEmpty && matches <= cacheLimit &&
+          revision == db.catalogRevision;
+      ordered = order != null && pages.isEmpty ? firstBatch : merged.ordered;
+      // A privacy change can invalidate the saved positions without a write.
+      // Rebuild using the last visible cursor instead of skipping a result.
+      if (indexed != null && (matches != indexed.values.fold<int>(0, (n, ids) => n + ids.length) ||
+          revision != db.catalogRevision)) {
+        order = null;
+        firstBatch = const [];
+        running = false;
+        await scan(paging: true, back: back);
+        return;
+      }
       if (back && ordered.isNotEmpty) offset = ((ordered.length - 1) ~/ 96) * 96;
       final window = ordered.skip(offset).take(pageSize).toList();
       final sizes = <int, int>{};
@@ -471,7 +644,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
           final bytes = await db.getBin('blobs', item.blob!);
           if (!current()) return;
           if (bytes == null || bytes.length != item.size) continue;
-          final hash = await compute(_digest, bytes);
+          final hash = bytes.length <= 4096 ? _digest(bytes) : await compute(_digest, bytes);
           if (!current()) return;
           if (visible(chat) && !hidden(chat, item.id)) hashes[item.id] = hash;
         } catch (_) {
@@ -544,7 +717,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
       }
       final cachedNext = reusable && start + window.length < recent.length;
       final more = cachedNext || totals.fold<int>(0, (n, e) => n + e.value.matches) >
-          start + window.length;
+          (order == null ? 0 : skipped) + start + window.length;
       void advance() {
         if (running || window.isEmpty) return;
         if (!sameSearch) {
@@ -680,6 +853,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
               scanned ? t('diagRefresh') : _tr('Analizează', 'Scan'),
               onTap: running ? _clear : scan),
           if (failed) RSheetText(t('historyFailed')),
+          if (cleanupNote case final note?) RSheetText(note),
           if (scanned && !failed && recent.isEmpty)
             RSheetText(_tr('Niciun rezultat', 'No results')),
           if (scanned && !failed && totals.isNotEmpty) ...[
@@ -712,13 +886,38 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
                     pick(item);
                   }
                 })),
+            if (compared && sameSearch && selecting && selectedCount > 96)
+              RSheetText(_tr('Se verifică până la 96 de copii odată.',
+                  'Up to 96 copies are checked at a time.')),
+            if (compared && sameSearch && selecting && selectedCount > 0)
+              RBtn(sm: true, text: _tr('Verifică spațiul recuperabil', 'Check reclaimable space'),
+                  onTap: () => checkCopies(keepers)),
+            if (review case final plan? when sameSearch && stillEligible(plan)) ...[
+              if (plan.entries.isEmpty)
+                RSheetText(_tr('Nu există copii locale independente eligibile.',
+                    'No eligible independent local copies.'))
+              else ...[
+                RSheetText(_tr(
+                    'Copii locale verificate · ${plan.entries.length} · ${plan.bytes} B de conținut. Spațiul eliberat pe disc poate diferi.',
+                    'Verified local copies · ${plan.entries.length} · ${plan.bytes} B of content. Free disk space may differ.')),
+                for (final pair in plan.entries)
+                  RSheetText('${chats[pair.copy.peer]!.name} · ${reviewLabels[pair.copy.id]}\n'
+                      '${_tr("Se păstrează în", "Kept in")} ${chats[pair.keep.peer]!.name}'),
+                RSheetText(_tr(
+                    'Se șterg definitiv numai copiile locale de mai sus. Mesajele și textele rămân, dar fișierele nu se vor mai deschide din aceste mesaje. Copiile externe și transferurile rămân intacte.',
+                    'Only the local copies above will be permanently removed. Messages and captions remain, but those messages will no longer open their files. External copies and transfers are untouched.')),
+                RBtn(text: _tr('Confirmă ștergerea copiilor locale', 'Confirm local copy removal'),
+                    onTap: () => confirmCopies(plan)),
+              ],
+              RBtn(text: t('cancel'), onTap: () => setState(discardReview)),
+            ],
             if (selecting && chosen.isNotEmpty)
               RSheetText(chosen.map((item) => '${chats[item.peer]!.name} · ${item.name}').join('\n')),
             if (window.isNotEmpty)
               RBtn(sm: true, text: selecting
                   ? '${_tr("Gata", "Done")} · $selectedCount · ${fileSizeLabel(sum)}'
                   : _tr('Selectează mai multe', 'Select multiple'),
-                onTap: () => setState(() { selecting = !selecting; picked.clear(); })),
+                onTap: () => setState(() { selecting = !selecting; picked.clear(); discardReview(); })),
             if (thumbs.isNotEmpty && state.settings['hidePreviews'] != true)
               Wrap(spacing: 6, runSpacing: 6, children: [
                 for (final item in window)
@@ -730,7 +929,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
               ]),
             SizedBox(key: resultsAnchor, height: 1),
             RSection('${_tr("Rezultate", "Matches")} · ${skipped + start + window.length}'),
-            if (!completeIndex && pages.isEmpty && recent.length >= cacheLimit)
+            if (!completeIndex && pages.isEmpty && (order != null || recent.length >= cacheLimit))
               RSheetText(_tr('Compararea include toate paginile și poate dura.',
                   'Comparison covers all pages and may take some time.')),
             for (final item in window)

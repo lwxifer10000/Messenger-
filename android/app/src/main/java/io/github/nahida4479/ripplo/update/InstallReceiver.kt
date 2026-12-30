@@ -11,7 +11,16 @@ import io.github.nahida4479.ripplo.platform.Notifier
 class InstallReceiver : BroadcastReceiver() {
     @Suppress("deprecation")
     override fun onReceive(ctx: Context?, intent: Intent?) {
-        val status = intent!!.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        if (ctx == null || intent?.action != UpdateEngine.ACTION_INSTALL) return
+        val auto = intent.getIntExtra(UpdateEngine.AUTO_SESSION, -1)
+        if (auto >= 0 && intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, auto) != auto) return
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        if (auto >= 0) {
+            val prefs = ctx.getSharedPreferences(UpdateEngine.PREFS, Context.MODE_PRIVATE)
+            if (InstallRetry.read(prefs).session != auto) return
+            UpdateEngine.automaticResult(ctx, auto, status)
+            if (status != PackageInstaller.STATUS_PENDING_USER_ACTION) return
+        }
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             val confirm: Intent? = if (Build.VERSION.SDK_INT >= 33) {
                 intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
@@ -20,15 +29,17 @@ class InstallReceiver : BroadcastReceiver() {
             }
             if (confirm != null) {
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (RipploMeshPlugin.installCall == null || !RipploMeshPlugin.foreground) {
-                    Notifier.updateReady(ctx!!, confirm)
+                if (auto >= 0 || RipploMeshPlugin.installCall == null || !RipploMeshPlugin.foreground) {
+                    Notifier.updateReady(ctx, confirm)
                 } else {
                     try {
-                        ctx!!.startActivity(confirm)
+                        ctx.startActivity(confirm)
                     } catch (e: RuntimeException) {
                         RipploMeshPlugin.installResult(false, -1, "cannot open installer")
                     }
                 }
+            } else if (auto >= 0) {
+                UpdateEngine.automaticResult(ctx, auto, PackageInstaller.STATUS_FAILURE)
             } else {
                 RipploMeshPlugin.installResult(false, -1, "cannot open installer")
             }

@@ -853,7 +853,7 @@ void main() {
         voiceB.say(8);
         await waitFor(() => voiceB.played.contains(7) && voiceA.played.contains(8));
         if (recoverVideo) {
-          final session = a.state.call!.id;
+          final session = a.state.call!.id!;
           final speaking = Timer.periodic(const Duration(milliseconds: 250), (_) {
             voiceA.say(10);
             voiceB.say(11);
@@ -883,16 +883,60 @@ void main() {
             await waitFor(() => a.core.calls.video!.remote.value != null &&
                 b.core.calls.video!.remote.value != null, 4000);
           }
-          speaking.cancel();
           a.core.calls.video!.toggle();
           await pause(150);
           expect(a.state.call?['cameraPending'], false);
           expect(a.state.call?['videoProblem'], 'callTorVideoLost');
           expect(cameraA.starts, 3);
           expect(a.core.rtc.torReport!['torConnections'], 1);
+          expect(a.core.rtc.canRetryTorVideo, true);
+          expect(a.core.rtc.retryTorVideo('old'), false);
+          a.state.lockedCall = true;
+          expect(a.core.rtc.retryTorVideo(session), false);
+          a.state.lockedCall = false;
+          expect(a.core.rtc.retryTorVideo(session), true);
+          expect(a.core.rtc.torReport!['torVideoRetrying'], true);
+          expect(a.core.rtc.retryTorVideo(session), false);
+          await waitFor(() => a.state.call?['reserveRoute'] == 'Tor · Onion Video' &&
+              b.state.call?['reserveRoute'] == 'Tor · Onion Video', 5000);
+          for (final u in [a, b]) {
+            final report = u.core.rtc.torReport!;
+            expect(report['torConnections'], 1);
+            expect(report['torAudioDrops'], 0);
+            expect(report['torVideoDrops'], 3);
+            expect(report['torVideoRestores'], 3);
+            expect(report['torVideoManual'], 1);
+            expect(report['torVideoExhausted'], false);
+            expect(u.core.rtc.canRetryTorVideo, false);
+            expect(u.state.call?.id, session);
+          }
+          expect(cameraA.starts, 3);
+          expect(cameraB.starts, 3);
+          a.core.calls.video!.toggle();
+          await waitFor(() => b.core.calls.video!.remote.value != null, 4000);
+          expect(cameraB.starts, 3);
+          // A manual reconnect does not replenish the automatic budget.
+          // Either side may request another fresh video-only route.
+          for (final socket in proxy.sockets.reversed.take(2).toList()) {
+            socket.destroy();
+          }
+          await waitFor(() => a.core.rtc.canRetryTorVideo &&
+              b.core.rtc.canRetryTorVideo && proxy.removed == 4, 4000);
+          expect(b.core.rtc.retryTorVideo(session), true);
+          await waitFor(() => a.state.call?['reserveRoute'] == 'Tor · Onion Video' &&
+              b.state.call?['reserveRoute'] == 'Tor · Onion Video', 5000);
+          expect(cameraA.starts, 4);
+          expect(cameraB.starts, 3);
+          expect(a.core.rtc.torReport!['torVideoRetrying'], false);
+          expect(a.core.rtc.torReport!['torVideoManual'], 2);
+          expect(b.core.rtc.torReport!['torVideoManual'], 2);
+          final heard = voiceB.played.length;
+          await waitFor(() => voiceB.played.length > heard);
+          speaking.cancel();
           expect([left, right, replacementA, replacementB].any((l) => l.started), false);
           a.core.hangUp();
-          await waitFor(() => proxy.removed == 4);
+          await waitFor(() => proxy.removed == 6);
+          expect(a.core.rtc.retryTorVideo(session), false);
           return;
         }
         final note = await a.core.sendText(b.id, 'private fallback');

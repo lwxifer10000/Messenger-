@@ -1743,6 +1743,13 @@ mixin _Msgs on _Base {
   final _opening = <String, Future<ObsList<Msg>>>{};
   final _mediaReads = <String, Future<Uint8List?>>{};
 
+  bool localCopyIdle(String id, String blob) =>
+      !_delivery.closed && !_delivery.sending.containsKey(id) &&
+      !_delivery.checks.containsKey(id) && !_mediaReads.containsKey(blob) &&
+      !pending.containsKey(blob) && !state.outbox.containsKey(id) &&
+      !xftp.pending.any((item) => item.id == id) &&
+      (documents.current?.outcome != null || documents.current == null);
+
   Future<Uint8List?> readMedia(Att att) async {
     if (att.bytes != null) return att.bytes;
     final id = att.attId;

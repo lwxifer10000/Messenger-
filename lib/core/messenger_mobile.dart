@@ -39,6 +39,17 @@ class MobileFallback {
   int _nextTick = 0;
   int _timerWakes = 0, _nativeWakes = 0;
   int _handoverUntil = 0;
+  int? _routeStarted;
+  int? lastRouteReadyMs;
+  int get receiptDeferrals => _capacityWaits;
+
+  int? get oldestWaitingSeconds {
+    int? first;
+    for (final m in _core.state.visibleOutbox) {
+      if (_automatic(m) && m.ts > 0) first = min(first ?? m.ts, m.ts);
+    }
+    return first == null ? null : max(0, (now() - first) ~/ 1000);
+  }
   bool get _negotiating => const {'ringing', 'connecting'}.contains(_core.state.call?.status);
   bool get _changingNetwork => _retryClock.elapsedMilliseconds < _handoverUntil;
   StreamSubscription<void>? _receiver;
@@ -2440,7 +2451,8 @@ class MobileFallback {
       _nextContactSnapshot = 0;
       _resumeInbox();
     }
-    _handoverUntil = offline ? 0 : _retryClock.elapsedMilliseconds + 6000;
+    _routeStarted = offline ? null : _retryClock.elapsedMilliseconds;
+    _handoverUntil = (_routeStarted ?? -6000) + 6000;
     if ((!enabled && !_autoConsent) || _closed) return;
     _onion?.networkChanged();
     for (final window in _briarWindows.values) {
@@ -2489,16 +2501,19 @@ class MobileFallback {
     _core.state.touch();
     _routeWake?.cancel();
     _routeWake = null;
+    // Coalesce noisy callbacks, but reopen the verified route sooner when a
+    // message or receipt is waiting. Idle devices retain the one-second cap.
+    final wakeWindow = _receipts.isNotEmpty || _hasWork ? 350 : 1000;
     if (!_maintain) {
       fire(_stop());
     } else if (_background &&
         !offline &&
         _core.state.call == null &&
-        clock - _lastRouteWake < 1000) {
+        clock - _lastRouteWake < wakeWindow) {
       // The old epoch is already invalid. Bound reads during a callback storm,
       // but never postpone the final route past the end of this window.
       _routeWake = Timer(
-        Duration(milliseconds: 1000 - (clock - _lastRouteWake)),
+        Duration(milliseconds: wakeWindow - (clock - _lastRouteWake)),
         () {
           _routeWake = null;
           if (_closed || !_maintain) return;
@@ -3280,6 +3295,10 @@ class MobileFallback {
       _syncStage = 'ready';
       if (torReady && !offline && _laneRetry.isEmpty) {
         _lastSuccessfulPoll = _retryClock.elapsedMilliseconds;
+        if (_routeStarted case final started?) {
+          lastRouteReadyMs = _retryClock.elapsedMilliseconds - started;
+          _routeStarted = null;
+        }
       }
       if (torReady && !offline && _negotiating) _core.rtc._routeAvailable();
       if (_refreshTransfers && torReady && !offline) {
@@ -4077,6 +4096,13 @@ class MobileFallback {
   ) async {
     var retry = false;
     final epoch = _epoch;
+    // Cache a negative answer only for this pass. The final gate just
+    // before native enqueue always rechecks concurrent submissions.
+    var full = false;
+    bool receiptRoom() {
+      if (!full) full = !_roomFor(id, 'control/receipt', receipt: true);
+      return !full;
+    }
     final start = rows.indexWhere((m) => m.id == _lastQueryItem[id]) + 1;
     for (var i = 0; i < rows.length; i++) {
       if (!available(id) || epoch != _epoch) break;
@@ -4114,7 +4140,7 @@ class MobileFallback {
           receiptWindow(at, time) &&
           time - at >= _core.tm('smpReceiptCheck') &&
           _core._canRelay(m)) {
-        _checkReceipt(id, m, time);
+        _checkReceipt(id, m, time, receiptRoom);
       }
       if (at == null ||
           item == null ||
@@ -4386,7 +4412,7 @@ class MobileFallback {
         key.$1 == id && value.tries >= 5 && !_checking.contains(key));
   }
 
-  void _checkReceipt(String id, Msg m, int time) {
+  void _checkReceipt(String id, Msg m, int time, bool Function() room) {
     final key = (id, m.id);
     final old = _askedReceipt[key];
     final tries = old?.tries ?? 0;
@@ -4416,9 +4442,10 @@ class MobileFallback {
     // Reserve a short local backoff, but leave the attempt budget intact.
     // The old challenge has expired and cannot authorize a repair.
     _askedReceipt[key] = (tries: tries, next: time + 2000, proof: null);
-    if ((_quotaUntil[id] ?? 0) > time || !_roomFor(id, 'control/receipt')) {
+    if ((_quotaUntil[id] ?? 0) > time || !room()) {
       _checking.remove(key);
-      if (_controls.containsKey(id)) fire(_reviewControls(id));
+      _capacityWaits++;
+      if (!blockedFor(id) && _controls.containsKey(id)) fire(_reviewControls(id));
       return;
     }
     // Only a matching authenticated negative response to one of these two
@@ -4469,16 +4496,33 @@ class MobileFallback {
   // handoff. Bound polling and never treat a quota warning as a dead lane.
   final _controls = <String, Map<(int, int), int>>{};
   final _checkingControls = <String>{};
+  final _nextControlPoll = <String, int>{};
+  int _capacityWaits = 0;
+
+  void _forgetControl(String peer, (int, int) key) {
+    final pending = _controls[peer];
+    pending?.remove(key);
+    if (pending?.isEmpty == true) {
+      _controls.remove(peer);
+      _nextControlPoll.remove(peer);
+    }
+  }
 
   Future<void> _reviewControls(String peer) async {
     final pending = _controls[peer];
     final client = _client;
-    if (pending == null || client == null || !_checkingControls.add(peer)) return;
+    final clock = _retryClock.elapsedMilliseconds;
+    if (pending == null || client == null || blockedFor(peer) ||
+        clock < (_nextControlPoll[peer] ?? 0) || !_checkingControls.add(peer)) {
+      return;
+    }
+    _nextControlPoll[peer] = clock + (_background ? 2000 : 750);
     try {
       final time = now();
       for (final key in pending.keys.toList().take(12)) {
         if (!available(peer) || !identical(client, _client)) return;
-        final since = pending[key]!;
+        final since = pending[key];
+        if (since == null) continue;
         if (time - since > const Duration(days: 21).inMilliseconds) {
           pending.remove(key);
           continue;
@@ -4486,6 +4530,7 @@ class MobileFallback {
         try {
           final status = await client.submission(key.$1, key.$2)
               .timeout(const Duration(seconds: 3));
+          if (pending[key] != since) continue;
           if (status == 'sndQuota') {
             _quotaUntil[peer] = now() + const Duration(hours: 1).inMilliseconds;
             return;
@@ -4498,20 +4543,25 @@ class MobileFallback {
         } catch (_) {
           // A timeout cannot prove delivery. Rotate so later items get checked.
         }
-        pending.remove(key);
-        pending[key] = since;
+        if (pending[key] == since) {
+          pending.remove(key);
+          pending[key] = since;
+        }
       }
     } finally {
       _checkingControls.remove(peer);
-      if (pending.isEmpty) _controls.remove(peer);
+      if (pending.isEmpty && identical(_controls[peer], pending)) {
+        _controls.remove(peer);
+        _nextControlPoll.remove(peer);
+      }
     }
   }
 
   Future<T> _submitControl<T>(String peer, int lane, Future<T> Function() send,
-      int Function(T) item) async {
+      int Function(T) item, {bool receipt = false}) async {
     if (_client?.pendingLimit == null) return send();
     final slot = 'control/${hex(random(16))}';
-    if ((_quotaUntil[peer] ?? 0) > now() || !_roomFor(peer, slot)) {
+    if ((_quotaUntil[peer] ?? 0) > now() || !_roomFor(peer, slot, receipt: receipt)) {
       fire(_reviewControls(peer));
       throw const SxException('sxQuota');
     }
@@ -4529,16 +4579,18 @@ class MobileFallback {
     }
   }
 
-  bool _roomFor(String peer, String mid) {
+  bool _roomFor(String peer, String mid, {bool receipt = false}) {
     final allowance = _client?.pendingLimit;
     if (allowance == null) return true;
-    final limit = allowance - (_controls[peer]?.length ?? 0);
-    if (_core.state.outbox[mid] case final existing?) {
-      if (_value(existing, 'smpItems', peer) != null) return true;
-    }
+    // A data-only queue cannot ask for missing receipts. Reserve the last
+    // slot across ALL lanes, even if a file or call is also being submitted.
+    // Previously saturated queues must drain before any new submission.
+    final reserve = !receipt && allowance > 1 ? 1 : 0;
+    final limit = allowance - reserve - (_controls[peer]?.length ?? 0);
+    if (limit <= 0) return false;
     final ids = {...?_submitting[peer]};
     for (final m in _core.state.outbox.values) {
-      if (!m.unsent &&
+      if (m.id != mid && !m.unsent &&
           _value(m, 'smpItems', peer) != null &&
           (m.undelivered?.contains(peer) ?? false)) {
         ids.add(m.id);
@@ -4698,7 +4750,9 @@ class MobileFallback {
             ? _submitControl<int>(id, n, () {
                 attempting?.call();
                 return engine.send(n, frame);
-              }, (i) => i)
+              }, (i) => i, receipt: const {
+                'smpReceipt', 'smpReceiptCheck', 'smpMissingV1',
+              }.contains(body['t']))
             : engine.send(n, frame);
         item = await sending.timeout(Duration(milliseconds: timeout));
         via = n;
@@ -4846,6 +4900,7 @@ class MobileFallback {
         return;
       }
       if (status == 'sndSent' || status == 'sndRcvd') {
+        _forgetControl(id, (r.lane!, r.item!));
         await _core.db.del('kv', '$_receiptRoot/$id/$mid');
         if (identical(_receipts[k], r)) {
           _receipts.remove(k);
@@ -4856,6 +4911,12 @@ class MobileFallback {
       if (!status.startsWith('sndError') &&
           now() - r.sent < _core.tm('smpHandoff')) {
         r.next = now() + 400;
+        return;
+      }
+    } on SxException catch (error) {
+      if (error.code == 'sxQuota' || blockedFor(id)) {
+        // Keep the original route. Local saturation is not a lane failure.
+        r.next = max(now() + 2000, _quotaUntil[id] ?? 0);
         return;
       }
     } catch (_) {

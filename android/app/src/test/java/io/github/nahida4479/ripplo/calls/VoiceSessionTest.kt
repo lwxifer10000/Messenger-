@@ -79,18 +79,19 @@ class VoiceSessionTest {
         assertFalse(session.release("token"))
     }
 
-    @Test fun startupUsesOneBatchThenRebuffersAfterUnderrun() {
+    @Test fun startupUsesOneFastBatchThenRebuffersAfterUnderrun() {
         val audio = VoicePlayout()
-        assertFalse(audio.ready(960))
+        assertEquals(1920, audio.primeFrames)
         assertFalse(audio.ready(960))
         assertTrue(audio.ready(960))
+        assertTrue(VoicePlayout().ready(2880))
         audio.underrun()
         assertFalse(audio.ready(3840))
         assertTrue(audio.ready(960))
     }
 
     @Test fun mixerRoundingCannotPreventTheFirstSound() {
-        for (start in listOf(2880, 5760, 11520, 11521, 12288, 16384)) {
+        for (start in listOf(1920, 2880, 5760, 11520, 11521, 12288, 16384)) {
             val cap = VoicePlayout.limit(start)
             var waiting = 0L
             while (waiting < start) {

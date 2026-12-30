@@ -26,7 +26,7 @@ import 'package:video_player/video_player.dart';
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
 import '../../core/messenger_core.dart'
-    show Core, SimplexCallStatus, reText, callSummary, buzzText;
+    show Core, SimplexCallStatus, reText, callSummary, buzzText, XftpPart, XftpQueue;
 import '../../simplex/chat.dart' show xftpLimit;
 import '../../crypto/contact_card_codec.dart';
 import '../../services/app_lock.dart';
@@ -968,6 +968,7 @@ class ChatViewState extends State<ChatView> {
 
   void _refreshVisibility() {
     if (widget.lock?.locked == true) {
+      _xfQueue?.stop();
       _interruptVoice();
       if (mounted &&
           (tool == 'xftpConfirm' || tool == 'location' || choosingAttachment)) {
@@ -1064,6 +1065,8 @@ class ChatViewState extends State<ChatView> {
   }
 
   void _onState() {
+    final queue = _xfQueue;
+    if (queue != null && !queue.active) queue.stop();
     _checkMute();
     if (_selected.isNotEmpty) _selected.retainAll(msgs.map((m) => m.id));
     if (_actionMessage != null &&
@@ -1208,6 +1211,7 @@ class ChatViewState extends State<ChatView> {
   @override
   void dispose() {
     _muteTimer?.cancel();
+    _xfQueue?.stop();
     _cancelXftp();
     for (final item in staged) {
       item.release();
@@ -1754,6 +1758,7 @@ class ChatViewState extends State<ChatView> {
   }
 
   bool _preparingXftp = false;
+  XftpQueue? _xfQueue;
   final _xfPending = <({String peer, String token, String name, int size})>[];
 
   void _cancelXftp() {
@@ -1761,6 +1766,29 @@ class ChatViewState extends State<ChatView> {
       fire(api.core.documents.discard(item.token));
     }
     _xfPending.clear();
+  }
+
+  Widget _xftpProgress() {
+    final queue = _xfQueue;
+    if (queue == null || queue.total < 2) return Text(t('xftpPreparing'));
+    return Row(children: [
+      Expanded(child: Text(
+        'XFTP ${queue.started}/${queue.total} · '
+        '${t(queue.paused ? 'xftpPaused' : 'xftpQueue')}',
+      )),
+      if (queue.started < queue.total && !queue.stopped) ...[
+        RIconBtn(
+          icon: queue.paused ? LucideIcons.play : LucideIcons.pause,
+          label: t(queue.paused ? 'xftpResume' : 'xftpPause'),
+          onTap: () => setState(() => queue.paused = !queue.paused),
+        ),
+        RIconBtn(
+          icon: LucideIcons.x,
+          label: t('xftpStop'),
+          onTap: () => setState(queue.stop),
+        ),
+      ],
+    ]);
   }
 
   Future<void> _sendXftp() async {
@@ -1780,29 +1808,39 @@ class ChatViewState extends State<ChatView> {
     bool canContinue(String peer) =>
         mounted && id == peer && identical(api.core, core) &&
         !mediaLocked && widget.lock?.locked != true && st.call == null;
+    final peer = batch.first.peer;
+    final queue = XftpQueue(
+      batch.fold<int>(0, (n, pick) => n + XftpPart.countFor(pick.size)),
+      () => canContinue(peer),
+      () => setState(() {}),
+    );
+    _xfQueue = queue;
     try {
-      while (batch.isNotEmpty) {
+      while (batch.isNotEmpty && queue.active) {
         final pick = batch.first;
         // Only wait on unsubmitted items. The SDK may already own the
         // previous item even when its native acknowledgement timed out.
         for (final ms in const [500, 1000, 2000, 4000, 8000]) {
-          if (!canContinue(pick.peer) || core.xftp.available(pick.peer)) break;
+          if (!queue.active || core.xftp.available(pick.peer)) break;
           await Future<void>.delayed(Duration(milliseconds: ms));
         }
-        if (!canContinue(pick.peer) || !core.xftp.available(pick.peer)) {
+        if (!queue.active) break;
+        if (!core.xftp.available(pick.peer)) {
           if (mounted) toast(t('xftpError'));
           break;
         }
         batch.removeAt(0);
-        await core.xftp.send(pick.peer, pick.name, pick.size, pick.token);
+        await core.xftp.send(pick.peer, pick.name, pick.size, pick.token,
+            queue: queue);
       }
     } catch (error) {
-      if (mounted && widget.live && !mediaLocked) {
+      if (!queue.stopped && mounted && widget.live && !mediaLocked) {
         toast(t(error is PlatformException && error.code == 'no_space'
             ? 'xftpSpace' : 'xftpError'));
       }
     } finally {
-      if (batch.isNotEmpty && canContinue(batch.first.peer) &&
+      _xfQueue = null;
+      if (batch.isNotEmpty && queue.active &&
           tool == null && _xfPending.isEmpty) {
         _xfPending.addAll(batch);
         batch.clear();
@@ -1831,6 +1869,7 @@ class ChatViewState extends State<ChatView> {
           .invokeMapMethod<String, Object?>('pick', {
             'large': true,
             'stream': true,
+            'xftp': true,
             'limit': _maxStaged - staged.length,
           });
       if (result == null) return;
@@ -1852,7 +1891,7 @@ class ChatViewState extends State<ChatView> {
             (row) =>
                 row['size'] is! int ||
                 row['size'] <= 0 ||
-                row['size'] > xftpLimit,
+                row['size'] > XftpPart.maxSize,
           )) {
         toast(t('xftpLimit'));
         return;
@@ -1902,14 +1941,14 @@ class ChatViewState extends State<ChatView> {
     focus.requestFocus();
   }
 
-  Future<void> _openXftp(Msg m) async {
+  Future<void> _openXftp(Msg m, {XftpPart? combine}) async {
     if (exporting || mediaLocked || !widget.live || m.unsent) return;
     exporting = true;
     try {
       if (m.from != 'me' && (m['xfSaved'] == true || m['localFile'] != null)) {
         if (!await ChatDocuments.allowStreamName(
               context,
-              m.att?['name'] as String? ?? '',
+              combine?.name ?? (m.att?['name'] as String? ?? ''),
             ) ||
             !mounted ||
             !widget.live ||
@@ -1918,6 +1957,16 @@ class ChatViewState extends State<ChatView> {
             id != m.chatId) {
           return;
         }
+      }
+      if (combine != null) {
+        final saved = await api.core.xftp.saveParts(m, () => mounted &&
+            widget.live && id == m.chatId && !mediaLocked &&
+            widget.lock?.locked != true);
+        if (mounted && widget.live && !mediaLocked) {
+          if (saved == null) toast(t('xftpNeedParts'));
+          if (saved == true) toast(t('documentSaved'));
+        }
+        return;
       }
       final saved = await api.core.xftp.open(m);
       if (saved && mounted) toast(t('documentSaved'));
@@ -2569,7 +2618,7 @@ class ChatViewState extends State<ChatView> {
       if (_preparingXftp)
         Padding(
           padding: const EdgeInsets.all(8),
-          child: Text(t('xftpPreparing')),
+          child: _xftpProgress(),
         ),
       if (!shortPanel && replyTo != null) _replyBar(context, c),
       if (!shortPanel && staged.isNotEmpty) _stagedRow(context, c),
@@ -2739,10 +2788,13 @@ class ChatViewState extends State<ChatView> {
                 RSheetTitle(t('xftpConfirm')),
                 for (final pick in _xfPending)
                   Text(
-                    '${pick.name} · ${fileSizeLabel(pick.size)}',
+                    '${pick.name} · ${fileSizeLabel(pick.size)}'
+                    '${pick.size > xftpLimit ? ' · ${t('xftpParts', {'n': XftpPart.countFor(pick.size)})}' : ''}',
                     style: _s(context, 15, c.text),
                   ),
                 Text(t('xftpHint'), style: _s(context, 14, c.text2)),
+                if (_xfPending.any((pick) => pick.size > xftpLimit))
+                  Text(t('xftpPartsHint'), style: _s(context, 14, c.text2)),
                 const SizedBox(height: 12),
                 RSheetActions(
                   children: [
@@ -3886,6 +3938,19 @@ class ChatViewState extends State<ChatView> {
               : 'XFTP · ${t(action)}',
         ),
       );
+      if (widget.live && !missing && m['xfPart'] != null &&
+          (m.from == 'me' || m['xfSaved'] == true)) {
+        final part = XftpPart.parse(
+          m['xfPart'], m.id.split('.').last, att['name'], att.size,
+        );
+        if (part != null) {
+          kids.add(RBtn(
+            kind: RBtnKind.ghost,
+            text: t('xftpCombine', {'size': fileSizeLabel(part.total)}),
+            onTap: () => fire(_openXftp(m, combine: part)),
+          ));
+        }
+      }
       if (widget.live && m['deliveryRoute'] == 'xftp') {
         final sample = api.core.xftp.progress(m);
         if (sample != null) {
@@ -3900,6 +3965,8 @@ class ChatViewState extends State<ChatView> {
       if (!missing && m.from == 'me' && m.status != 'delivered') {
         kids.add(Text(t('status_${m.status}'), style: _s(context, 12, fg)));
       }
+    } else if (att != null && m.attachmentMissing && m['duplicateRemoved'] == true) {
+      kids.add(Text(t('mediaMissing'), style: _s(context, 13, fg)));
     } else if (att != null && att.kind == 'file') {
       kids.add(
         DocumentBubble(

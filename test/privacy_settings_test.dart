@@ -57,6 +57,13 @@ void main() {
     s['privateAlerts'] = 'false';
     expect(s.privateAlerts, isTrue);
   });
+  test('228 omit XFTP cursors and part metadata from diagnostics', () {
+    final log = privateDiagnostic('xfBefore=317\nxfPart=joined\npartsV1=hidden\nqueued=2');
+    for (final value in ['317', 'joined', 'hidden']) {
+      expect(log, isNot(contains(value)));
+    }
+    expect(log, contains('queued=2'));
+  });
   test('223 omit call and attachment identifiers from diagnostics', () {
     final log = privateDiagnostic('sessionId=demo\nxfItem=321\ndeviceName=phoneX\nqueued=2');
     expect(log, isNot(contains('demo')));

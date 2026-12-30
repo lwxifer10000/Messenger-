@@ -14,6 +14,42 @@ int compareFilePosition(int ts, String id, int otherTs, String otherId,
   return time == 0 ? id.compareTo(otherId) : time;
 }
 
+/// Retain only opaque IDs and the active sort key between screens. If the
+/// cap is reached, abandon this optimization and use the normal cursor.
+class AttachmentOrder {
+  AttachmentOrder({this.largestFirst = false, this.oldestFirst = false});
+  final bool largestFirst, oldestFirst;
+  static const capacity = 32768;
+  final _keys = <({String peer, String id, int value})>[];
+  bool _overflow = false;
+
+  void add(AttachmentInfo item) {
+    if (_overflow) return;
+    if (_keys.length == capacity) {
+      _keys.clear();
+      _overflow = true;
+      return;
+    }
+    _keys.add((peer: item.peer, id: item.id,
+        value: largestFirst ? item.size : item.ts));
+  }
+
+  bool finish(int matches) {
+    if (_overflow || _keys.length != matches) return false;
+    _keys.sort((a, b) => compareFilePosition(a.value, a.id, b.value, b.id,
+        oldestFirst: !largestFirst && oldestFirst));
+    return true;
+  }
+
+  Map<String, List<String>> page(int start, int count) {
+    final byPeer = <String, List<String>>{};
+    for (final item in _keys.skip(start).take(count)) {
+      (byPeer[item.peer] ??= []).add(item.id);
+    }
+    return byPeer;
+  }
+}
+
 /// Bounded, ordered results for a single conversation or a merged gallery.
 /// Keep the same total order as the page cursor, including size ties.
 class AttachmentWindow {
@@ -41,6 +77,21 @@ class FileSummary {
 }
 
 extension AttachmentInventory on Db {
+  Stream<List<HistoryRow>> _indexedPage(
+      String peer, List<String> ids, bool Function() current) async* {
+    for (var start = 0; start < ids.length; start += 24) {
+      if (!current()) return;
+      final batch = ids.skip(start).take(24).toList();
+      final rows = await Future.wait(batch.map((id) => get('messages', id)));
+      if (!current()) return;
+      yield [
+        for (var i = 0; i < rows.length; i++)
+          if (rows[i] case HistoryRow row when row['id'] == batch[i] &&
+              row['chatId'] == peer) row,
+      ];
+    }
+  }
+
   /// One explicit scan. No persistent plaintext index. Keep only the newest
   /// matching items and skip recalled or locally hidden records.
   Future<FileSummary?> fileSummary(
@@ -51,6 +102,8 @@ extension AttachmentInventory on Db {
     String? kind,
     int limit = 60,
     AttachmentWindow? merged,
+    AttachmentOrder? order,
+    List<String>? pageIds,
     Future<void> Function(AttachmentInfo)? visit,
     (int, String)? after,
     int minBytes = 0,
@@ -66,7 +119,9 @@ extension AttachmentInventory on Db {
     final separators = RegExp(r'[/\\]');
     final unsafe = RegExp(r'[\x00-\x1f\u202a-\u202e\u2066-\u2069]');
     if (!current()) return null;
-    await for (final page in _filePages(peer, current)) {
+    final pages = pageIds == null ? _filePages(peer, current)
+        : _indexedPage(peer, pageIds, current);
+    await for (final page in pages) {
       if (!current()) return null;
       for (final row in page) {
         final id = row['id'] as String;
@@ -129,6 +184,7 @@ extension AttachmentInventory on Db {
         // Merge directly into a single bounded catalog across conversations.
         // A late chat can contribute the whole top page, even if prior
         // conversations have already filled the window.
+        order?.add(item);
         merged?.add(item);
         window.add(item);
       }

@@ -6,6 +6,79 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class XftpFileTest {
+    @Test fun nonSeekableSourceIsReadOnceAndAuthenticatedBeforeJoining() {
+        val content = ByteArray(XftpFile.BLOCK * 2 + 35) { (it * 127).toByte() }
+        var opens = 0
+        var closes = 0
+        val stream = object : java.io.ByteArrayInputStream(content) {
+            override fun close() { closes++; super.close() }
+            override fun skip(n: Long): Long = error("no seeking")
+        }
+        val source = XftpFile.Parts(content.size.toLong())
+        val folder = java.nio.file.Files.createTempDirectory("xftp-parts").toFile()
+        try {
+            var offset = 0L
+            val parts = listOf(XftpFile.BLOCK + 13, XftpFile.BLOCK, 22).map {
+                val file = File(folder, "$offset.mxf")
+                val key = file.outputStream().use { out ->
+                    source.sealNext(offset, it.toLong(), out) { opens++; stream }
+                }
+                offset += it
+                XftpFile.Piece(file, key, it.toLong())
+            }
+            assertEquals(1, opens)
+            assertEquals(1, closes)
+            assertFalse(parts.first().key.contentEquals(parts.last().key))
+            val output = ByteArrayOutputStream()
+            XftpFile.exportParts(parts, offset) { output }
+            assertArrayEquals(content, output.toByteArray())
+            assertThrows(IllegalArgumentException::class.java) {
+                XftpFile.exportParts(parts + parts.last(), offset + 22) { error("duplicate part") }
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                XftpFile.exportParts(parts, offset - 1) { error("wrong size") }
+            }
+            val damaged = parts.last().file
+            damaged.writeBytes(damaged.readBytes().also { it[1] = (it[1].toInt() xor 1).toByte() })
+            var opened = false
+            assertThrows(IllegalStateException::class.java) {
+                XftpFile.exportParts(parts, offset) { opened = true; output }
+            }
+            assertFalse(opened)
+        } finally {
+            source.close()
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test fun multipartRejectsReplayAndShortOrOverlongProviders() {
+        val out = ByteArrayOutputStream()
+        val source = XftpFile.Parts(4)
+        source.sealNext(0, 2, out) { ByteArray(4).inputStream() }
+        assertThrows(IllegalStateException::class.java) {
+            source.sealNext(0, 2, out) { error("unexpected reopen") }
+        }
+        source.close()
+        assertThrows(IllegalStateException::class.java) {
+            source.sealNext(2, 2, out) { error("cancelled pick") }
+        }
+        assertThrows(java.io.EOFException::class.java) {
+            XftpFile.Parts(4).sealNext(0, 4, out) { ByteArray(3).inputStream() }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            XftpFile.Parts(4).sealNext(0, 4, out) { ByteArray(5).inputStream() }
+        }
+    }
+
+    @Test fun multipartSpaceIncludesEncryptedHistoryAndStaging() {
+        val n = 2 * XftpFile.PART + 1
+        val required = 3 * XftpFile.wireSize(XftpFile.PART) + XftpFile.wireSize(1) + 48L * 1024 * 1024
+        assertTrue(XftpFile.hasPartsSpace(required, n))
+        assertFalse(XftpFile.hasPartsSpace(required - 1, n))
+        assertFalse(XftpFile.hasPartsSpace(Long.MAX_VALUE, XftpFile.MAX_TOTAL + 1))
+        assertFalse(XftpFile.hasPartsSpace(Long.MAX_VALUE, XftpFile.MAX))
+    }
+
     @Test fun damagedCopyIsDistinctFromTemporaryReadFailure() {
         val file = File.createTempFile("xftp-verify", ".mxf")
         try {

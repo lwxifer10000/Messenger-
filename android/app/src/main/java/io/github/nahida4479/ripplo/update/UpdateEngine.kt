@@ -32,7 +32,15 @@ internal object UpdateEngine {
     private const val RELEASES = "https://api.github.com/repos/lwxifer10000/Messenger-/releases"
     private const val LATEST = "$RELEASES/latest"
     private const val RELEASE_LIST = "$RELEASES?per_page=30"
-    private const val MAX_FAILS = 3
+    const val AUTO_SESSION = "ripplo.autoSession"
+
+    @Synchronized
+    fun automaticResult(ctx: Context, id: Int, status: Int) {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val before = InstallRetry.read(prefs)
+        val after = before.result(id, status, System.currentTimeMillis())
+        if (after != before) after.save(prefs)
+    }
     private const val MAX_APK = 300L * 1024 * 1024
     private val TAG: Pattern = Pattern.compile("^v(\\d+)\\.(\\d+)\\.(\\d+)")
     private val DEV_TAG: Pattern = Pattern.compile("^dev-(\\d+)$")
@@ -187,7 +195,7 @@ internal object UpdateEngine {
         if (!autoEnabled(ctx) || !RipploMeshPlugin.idleForUpdate()) throw Deferred()
     }
 
-    fun apply(ctx: Context, url: String?, sha: String?, progress: Progress?, call: Call?) {
+    fun apply(ctx: Context, url: String?, sha: String?, progress: Progress?, call: Call?, autoTag: String? = null) {
         ReleaseSource.validate(url)
         if (sha == null || !sha.matches(SHA256)) throw IllegalArgumentException("invalid_update")
         val source = requireNotNull(url)
@@ -200,7 +208,7 @@ internal object UpdateEngine {
             verifyCerts(ctx, apk, source)
             progress?.on(1.0)
             if (call == null) requireIdle(ctx)
-            install(ctx, apk, call)
+            install(ctx, apk, call, autoTag)
         } catch (e: Deferred) {
             deferred = true
             throw e
@@ -258,7 +266,7 @@ internal object UpdateEngine {
         ReleaseSource.checkVersion(url, isDev(ctx), archive.versionName, archive.longVersionCode)
     }
 
-    private fun install(ctx: Context, apk: File, call: Call?) {
+    private fun install(ctx: Context, apk: File, call: Call?, autoTag: String?) {
         val pi = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(ctx.packageName)
@@ -279,15 +287,33 @@ internal object UpdateEngine {
                 }
                 if (call != null) RipploMeshPlugin.installCall = call
                 val i = Intent(ctx, InstallReceiver::class.java).setAction(ACTION_INSTALL)
+                if (call == null) i.putExtra(AUTO_SESSION, id)
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
                 val pending = PendingIntent.getBroadcast(ctx, id, i, flags)
                 // A call may have started while copying the APK into the session.
-                if (call == null) requireIdle(ctx)
+                if (call == null) {
+                    requireIdle(ctx)
+                    val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    synchronized(this) {
+                        InstallRetry.read(prefs)
+                            .submitted(requireNotNull(autoTag), id, System.currentTimeMillis())
+                            .save(prefs, durable = true)
+                    }
+                    // If the app became active during the durable write, undo
+                    // the uncommitted reservation without counting a failure.
+                    try {
+                        requireIdle(ctx)
+                    } catch (e: Deferred) {
+                        val state = InstallRetry.read(prefs)
+                        if (state.session == id) state.copy(session = -1, changed = 0).save(prefs)
+                        throw e
+                    }
+                }
                 session.commit(pending.intentSender)
             }
         } catch (e: Exception) {
             if (call != null) RipploMeshPlugin.installCall = null
-            pi.abandonSession(id)
+            runCatching { pi.abandonSession(id) }
             throw e
         }
     }
@@ -301,8 +327,11 @@ internal object UpdateEngine {
             val r = latest(ctx)
             val fresh = r != null && (if (isDev(ctx)) r.build > installedBuild(ctx) else newer(r.tag, installedVersion(ctx)!!))
             if (r == null || !fresh || r.tag == sp.getString("attempted", "")) return
+            val state = InstallRetry.read(sp)
+            val live = state.session >= 0 &&
+                ctx.packageManager.packageInstaller.getSessionInfo(state.session) != null
+            if (!state.eligible(r.tag, System.currentTimeMillis(), live)) return
             tag = r.tag
-            if (tag == sp.getString("failTag", "") && sp.getInt("fails", 0) >= MAX_FAILS) return
             // Preview updates must be selected by the user in Messenger.
             if (r.preview || !canInstall(ctx)) {
                 if (r.tag != sp.getString("notified", "")) {
@@ -312,12 +341,10 @@ internal object UpdateEngine {
                 return
             }
             requireIdle(ctx)
-            apply(ctx, r.apkUrl, r.sha, null, null)
-            sp.edit { putString("attempted", tag) }
+            apply(ctx, r.apkUrl, r.sha, null, null, r.tag)
         } catch (e: Exception) {
             if (tag != null && e !is Deferred) {
-                val fails = if (tag == sp.getString("failTag", "")) sp.getInt("fails", 0) + 1 else 1
-                sp.edit { putString("failTag", tag).putInt("fails", fails) }
+                InstallRetry.read(sp).failed(tag, System.currentTimeMillis()).save(sp)
             }
         } finally {
             busy.set(false)

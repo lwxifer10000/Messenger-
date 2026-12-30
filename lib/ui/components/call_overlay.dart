@@ -519,6 +519,8 @@ class _CallOverlayState extends State<CallOverlay> {
         final pending = !cameraOn && c['cameraPending'] == true;
         final warning = c['reconnecting'] == true
             ? recovery
+            : report?['torVideoRetrying'] == true
+            ? 'callTorVideoRetrying'
             : c['videoProblem'] as String? ??
                   (warn != null && warn != '' && warn != false
                       ? 'callWarn_$warn'
@@ -675,6 +677,15 @@ class _CallOverlayState extends State<CallOverlay> {
                                   );
                                 },
                               ),
+                              if (report != null && c.id != null &&
+                                  api.core.rtc.canRetryTorVideo)
+                                Align(
+                                  alignment: Alignment.bottomCenter,
+                                  child: RBtn(
+                                    text: t('callTorVideoRetry'),
+                                    onTap: () => api.core.rtc.retryTorVideo(c.id!),
+                                  ),
+                                ),
                               if (mini)
                                 Positioned(
                                   top: 8,

@@ -31,6 +31,9 @@ extension _ReserveCalls on SimplexCalls {
     s.visualReady = false;
     s.visualRevision = 0;
     s.visualExhausted = false;
+    s.manualVideo = false;
+    s.manualPending = false;
+    s.manualRequest = 0;
     if (s.onion != null) {
       s.onion!.close();
       // Leave shared message circuits and existing bootstrap ownership alone.
@@ -83,6 +86,7 @@ extension _ReserveCalls on SimplexCalls {
       'k': 'reserve192',
       if (s.torTest) 'torOnly200': 1,
       if (s.enhanced) 'enhanced193': 1,
+      if (s.enhanced) 'manualVideo228': 1,
       'voice': true, 'attempt': attempt,
     }, needed: () => _eligible(s) && _switchable(s) && !s.reserve && s.proposed && attempt == s.attempt));
   }
@@ -154,6 +158,7 @@ extension _ReserveCalls on SimplexCalls {
   void _lostReserve(_RtcSession s) {
     if (!identical(_session, s) || !s.reserve || !s.connected) return;
     s.connected = false;
+    s.metrics.audioDrops++;
     _releaseReserve(s);
     _core.calls.repairingControl(s.peer, s.id);
   }
@@ -189,7 +194,10 @@ extension _ReserveCalls on SimplexCalls {
   }
 
   void _ackReserve(_RtcSession s, int attempt) {
-    fire(_post(s.peer, {'id': s.id, 'k': 'ack192', 'voice': true, 'attempt': attempt},
+    fire(_post(s.peer, {
+      'id': s.id, 'k': 'ack192', 'voice': true, 'attempt': attempt,
+      if (s.manualVideo) 'manualVideo228': 1,
+    },
         needed: () => s.reserve && s.attempt == attempt && _eligible(s)));
   }
 
@@ -219,6 +227,7 @@ extension _ReserveCalls on SimplexCalls {
         s.attempt = attempt;
         _detachIce(s);
         s.enhanced = msg['enhanced193'] == 1;
+        s.manualVideo = s.enhanced && msg['manualVideo228'] == 1;
         if (msg['hotOnion'] == 1) _frames(s);
         if (_core.state.call?.status == 'ringing') {
           fire(_core.calls.onSignal(s.peer, {...msg, 'k': 'accept'}, viaRelay: true));
@@ -231,6 +240,7 @@ extension _ReserveCalls on SimplexCalls {
           return;
         }
         _detachIce(s);
+        s.manualVideo = s.enhanced && msg['manualVideo228'] == 1;
         _voice(s);
       case 'path192':
         if (!s.reserve || (msg['attempt'] ?? 1) != s.attempt) return;

@@ -36,6 +36,7 @@ extension _MobileDiagnostics on MobileFallback {
       'lastSubmit=$_lastSubmit receiptAgeSeconds=${age(_lastProof)} blockedPeers=${_quotaUntil.values.where((t) => t > now()).length}',
       'path211=$deliveryStage lowPower=$_lowPower suspended=$suspended pendingJoins=${_retryJoin.length} pendingReplay=${_pendingInbox.length}',
       'fileChecks=${_core.xftp._timers.length} fileBackoffs=${_core.xftp._failures.length} fileOffline=${_core.xftp._parked.length}',
+      'oldestWaitingSeconds=${oldestWaitingSeconds ?? -1} receiptDeferrals=$receiptDeferrals routeReadyMs=${lastRouteReadyMs ?? -1}',
       'successfulPollAgeSeconds=${syncAgeSeconds ?? -1}',
       'timerWakes=$_timerWakes nativeWakes=$_nativeWakes intervalMs=$_interval frequentIdleWakes=$frequentWakes',
       'recentPeerProofs=${_proof209.keys.where(confirmedRecently).length} localRepairs=$_localRepairs209',

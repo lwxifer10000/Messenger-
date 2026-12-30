@@ -79,13 +79,19 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
     private var host: ActivityPluginBinding? = null
     private var channel: MethodChannel? = null
     private class Request(val result: MethodChannel.Result, val bytes: ByteArray?, val call: MethodCall)
-    private data class Source(val uri: Uri, val size: Long, val token: String, val temporary: File? = null)
+    private data class Source(val uri: Uri, val size: Long, val token: String, val temporary: File? = null) {
+        var parts: XftpFile.Parts? = null
+        fun discard() {
+            parts?.close()
+            temporary?.delete()
+        }
+    }
     @Volatile private var picked: Source? = null
     // Main-thread ownership. Keep private files on disk, never batch their bytes.
     private val inlineDocuments = mutableMapOf<String, Source>()
     private val queued = mutableListOf<Source>()
     private fun clearSelection() {
-        picked?.temporary?.delete()
+        picked?.discard()
         picked = null
         queued.forEach { it.temporary?.delete() }
         queued.clear()
@@ -396,7 +402,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
         if (call.method == "discardPick") {
             val token = call.argument<String>("token")
             if (picked?.token == token) {
-                picked?.temporary?.delete()
+                picked?.discard()
                 picked = queued.removeFirstOrNull()
             } else queued.firstOrNull { it.token == token }?.let {
                 queued.remove(it)
@@ -433,7 +439,9 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             worker.execute {
                 val space = runCatching { android.os.StatFs(application.filesDir.path).availableBytes }
                     .getOrElse { return@execute result.error("failed", null, null) }
-                if (XftpFile.hasSpace(space, size)) result.success(true)
+                val fits = if (call.argument<Boolean>("multipart") == true)
+                    XftpFile.hasPartsSpace(space, size) else XftpFile.hasSpace(space, size)
+                if (fits) result.success(true)
                 else result.error("no_space", null, null)
             }
             return
@@ -459,10 +467,20 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             val src = if (sending) picked else null
             val size = call.argument<Number>("size")?.toLong() ?: 0L
             if (size !in 1..XftpFile.MAX) return result.error("too_big", null, null)
+            val offset = call.argument<Number>("offset")?.toLong() ?: 0L
             if (sending) {
-                if (src == null || src.token != call.argument<String>("token") || src.size != size)
+                if (src == null || src.token != call.argument<String>("token"))
                     return result.error("stale", null, null)
-                picked = queued.removeFirstOrNull()
+                if (src.size > XftpFile.MAX) {
+                    if (src.size > XftpFile.MAX_TOTAL || offset !in 0L until src.size ||
+                        offset % XftpFile.PART != 0L || size != minOf(XftpFile.PART, src.size - offset) ||
+                        (offset == 0L) != (src.parts == null)) return result.error("stale", null, null)
+                    if (offset == 0L) src.parts = XftpFile.Parts(src.size)
+                    // Retain the pick until Dart discards it, even on failure.
+                } else {
+                    if (src.size != size || offset != 0L) return result.error("stale", null, null)
+                    picked = queued.removeFirstOrNull()
+                }
             }
             worker.execute {
                 try {
@@ -474,8 +492,10 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                         }
                         check(file.createNewFile())
                         try {
-                            val key = requireNotNull(ctx.contentResolver.openInputStream(src.uri)).use { input ->
-                                file.outputStream().use { output -> XftpFile.seal(input, output, size) }
+                            val key = file.outputStream().use { output ->
+                                fun open() = requireNotNull(ctx.contentResolver.openInputStream(src.uri))
+                                src.parts?.sealNext(offset, size, output, ::open)
+                                    ?: open().use { input -> XftpFile.seal(input, output, size) }
                             }
                             check(file.length() == XftpFile.wireSize(size))
                             result.success(key)
@@ -490,7 +510,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                 } catch (_: Exception) {
                     result.error("failed", null, null)
                 } finally {
-                    src?.temporary?.delete()
+                    if (src?.parts == null) src?.temporary?.delete()
                 }
             }
             return
@@ -693,15 +713,23 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                 val cr = ctx.contentResolver
                 if (request.call.method == "xftpSave") {
                     val requestCall = request.call
-                    val file = requestCall.argument<String>("localId")?.let { XftpFile.attachment(ctx.noBackupFilesDir, it) }
-                        ?: XftpFile.privateFile(ctx.filesDir, requireNotNull(requestCall.argument<String>("path")))
-                    val key = requireNotNull(requestCall.argument<ByteArray>("key"))
                     val size = requireNotNull(requestCall.argument<Number>("size")).toLong()
-                    check(file.length() == XftpFile.wireSize(size))
+                    val parts = requestCall.argument<List<Map<String, Any>>>("parts")
                     var opened = false
+                    fun destination() = requireNotNull(cr.openOutputStream(uri, "wt")).also { opened = true }
                     try {
-                        XftpFile.export(file, key, size) {
-                            requireNotNull(cr.openOutputStream(uri, "wt")).also { opened = true }
+                        if (parts != null) {
+                            require(parts.size in 2..XftpFile.MAX_PARTS)
+                            XftpFile.exportParts(parts.map {
+                                XftpFile.Piece(XftpFile.privateFile(ctx.filesDir, it["path"] as String),
+                                    it["key"] as ByteArray, (it["size"] as Number).toLong())
+                            }, size, ::destination)
+                        } else {
+                            val file = requestCall.argument<String>("localId")?.let { XftpFile.attachment(ctx.noBackupFilesDir, it) }
+                                ?: XftpFile.privateFile(ctx.filesDir, requireNotNull(requestCall.argument<String>("path")))
+                            val key = requireNotNull(requestCall.argument<ByteArray>("key"))
+                            check(file.length() == XftpFile.wireSize(size))
+                            XftpFile.export(file, key, size, ::destination)
                         }
                     } catch (e: Exception) {
                         if (opened) runCatching { cr.delete(uri, null, null) }
@@ -777,7 +805,9 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                 }.getOrNull() ?: -1L
                 val stream = request.call.argument<Boolean>("stream") == true
                 if (documents) {
-                    val direct = DocumentIO.galleryStream(length) || stream
+                    val multipart = request.call.argument<Boolean>("xftp") == true && stream
+                    if (multipart && length > XftpFile.MAX_TOTAL) throw DocumentIO.TooLarge()
+                    val direct = multipart || DocumentIO.galleryStream(length) || stream
                     if (direct && request.call.argument<Boolean>("large") != true) throw DocumentIO.TooLarge()
                     if (direct && length <= 0) throw IOException()
                     val src = Source(uri, length, java.util.UUID.randomUUID().toString())

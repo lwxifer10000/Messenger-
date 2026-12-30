@@ -111,6 +111,37 @@ void main() {
     ]);
   });
 
+  test('228 XFTP continues a bounded search beyond 300 without resending', () async {
+    sdk.page = (n) => n == 4 ? [item(200)] : [
+      for (var i = 1; i <= 100; i++) item(500 - n * 100 + i, outgoing: false),
+    ];
+    int? cursor;
+    Future<SxFile?> scan() => client.findSentFile(
+      3, name, size,
+      matchesCaption: (text) => text == caption,
+      current: () => true,
+      before: cursor,
+      continueBefore: (next) => cursor = next,
+    );
+    expect(await scan(), isNull);
+    expect(cursor, 201);
+    expect(sdk.calls, hasLength(3));
+    expect((await scan())?.item, 200);
+    expect(sdk.calls.last, '/_get chat @3 before=201 count=100');
+    expect(sdk.calls.every((call) => call.startsWith('/_get chat @3 ')), isTrue);
+  });
+
+  test('228 XFTP non-advancing page cannot pin the history cursor', () async {
+    sdk.page = (_) => [for (var i = 1; i <= 100; i++) item(i, outgoing: false)];
+    expect(await client.findSentFile(
+      3, name, size, before: 1,
+      matchesCaption: (_) => false,
+      current: () => true,
+      continueBefore: (_) => fail('cursor did not move'),
+    ), isNull);
+    expect(sdk.calls, hasLength(1));
+  });
+
   test('227 XFTP late result after profile change is ignored', () async {
     var active = true;
     sdk.page = (_) {
