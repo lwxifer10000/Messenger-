@@ -36,13 +36,15 @@ extension AttachmentInventory on Db {
     int since = 0,
     String? transfer,
     bool oldestFirst = false,
+    bool largestFirst = false,
   }) async {
     final result = FileSummary();
     final blobs = <String>{};
     final terms = query.toLowerCase().split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
     void trim() {
       result.recent.sort((a, b) => compareFilePosition(
-          a.ts, a.id, b.ts, b.id, oldestFirst: oldestFirst));
+          largestFirst ? a.size : a.ts, a.id, largestFirst ? b.size : b.ts, b.id,
+          oldestFirst: !largestFirst && oldestFirst));
       if (result.recent.length > limit) result.recent.length = limit;
     }
     if (!current()) return null;
@@ -96,8 +98,8 @@ extension AttachmentInventory on Db {
         }
         final label = name.toLowerCase();
         if (!terms.every(label.contains)) continue;
-        if (after != null && compareFilePosition(timestamp, id,
-            after.$1, after.$2, oldestFirst: oldestFirst) <= 0) {
+        if (after != null && compareFilePosition(largestFirst ? size : timestamp, id,
+            after.$1, after.$2, oldestFirst: !largestFirst && oldestFirst) <= 0) {
           continue;
         }
         result.matches++;

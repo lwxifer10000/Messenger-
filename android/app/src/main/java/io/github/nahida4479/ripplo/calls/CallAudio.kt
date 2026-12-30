@@ -210,6 +210,37 @@ internal class CallAudio(
                         result.success(null)
                     }
                 }
+                "audioOutputs" -> {
+                    val options = runCatching {
+                        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                        am.availableCommunicationDevices.mapNotNull { device ->
+                            val kind = when (device.type) {
+                                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "speaker"
+                                AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "ear"
+                                AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE -> "USB"
+                                AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                                AudioDeviceInfo.TYPE_HEARING_AID -> "Bluetooth"
+                                AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "wired"
+                                else -> return@mapNotNull null
+                            }
+                            mapOf("id" to device.id, "kind" to kind,
+                                "active" to (am.communicationDevice?.id == device.id))
+                        }
+                    }
+                    result.success(options.getOrNull())
+                }
+                "audioSelect" -> {
+                    result.success(runCatching {
+                        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                        val id = call.argument<Int>("id")
+                        val device = am.availableCommunicationDevices.firstOrNull { it.id == id }
+                            ?: return@runCatching false
+                        if (am.communicationDevice?.id == id) return@runCatching true
+                        val ok = am.setCommunicationDevice(device)
+                        if (ok) selectedSpeaker = true
+                        ok
+                    }.getOrDefault(false))
+                }
                 "audioRoute" -> {
                     val manager = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
                     val route = runCatching { speaker(manager, call.argument<Boolean>("on")) }

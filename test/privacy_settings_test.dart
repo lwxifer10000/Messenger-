@@ -57,6 +57,13 @@ void main() {
     s['privateAlerts'] = 'false';
     expect(s.privateAlerts, isTrue);
   });
+  test('223 omit call and attachment identifiers from diagnostics', () {
+    final log = privateDiagnostic('sessionId=demo\nxfItem=321\ndeviceName=phoneX\nqueued=2');
+    expect(log, isNot(contains('demo')));
+    expect(log, isNot(contains('321')));
+    expect(log, isNot(contains('phoneX')));
+    expect(log, contains('queued=2'));
+  });
   test('222 redact quoted IDs and location fields', () {
     final safe = privateDiagnostic('{"peerId":"Alice"}\nlatitude=44.11\ncallId=abc\nqueued=2');
     for (final value in ['Alice', '44.11', 'abc']) {

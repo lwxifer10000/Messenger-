@@ -818,6 +818,44 @@ class Calls {
     _set({'audioRate': q.bitrate, 'videoLevel': q.level, ...route});
   }
 
+  String? _outputSession(String id) {
+    final c = _cur;
+    final audio = c?.audio;
+    if (c == null || !c.live || c.done || c.idB64 != id || audio is! OpusCallAudio) return null;
+    return audio.activeVoiceToken;
+  }
+
+  Future<List<({int id, String kind, bool active})>> outputs(String id) async {
+    final session = _outputSession(id);
+    if (session == null) return [];
+    try {
+      final rows = await const MethodChannel('ripplo/audio')
+          .invokeListMethod<dynamic>('audioOutputs', {'session': session})
+          .timeout(const Duration(seconds: 2));
+      if (rows == null || _outputSession(id) != session) return [];
+      return [
+        for (final row in rows)
+          (id: row['id'] as int, kind: row['kind'] as String, active: row['active'] == true),
+      ];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<bool> selectOutput(String id, int device) async {
+    final session = _outputSession(id);
+    if (session == null) return false;
+    try {
+      final ok = await const MethodChannel('ripplo/audio').invokeMethod<bool>(
+          'audioSelect', {'session': session, 'id': device}).timeout(const Duration(seconds: 3));
+      if (ok != true || _outputSession(id) != session) return false;
+      await speaker();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<bool> speaker([bool? on]) async {
     final c = _cur;
     final audio = c?.audio;

@@ -18,6 +18,30 @@ HistoryRow document(int n) => {
 void main() {
   setUpAll(setUpGoldens);
 
+  test('223 size cursor preserves ties and skips hidden attachments', () async {
+    final db = Db(MemoryRawStore(), Vault(List.filled(32, 4)));
+    addTearDown(db.close);
+    for (var i = 0; i < 53; i++) {
+      await db.putMsg({...document(i),
+        'att': {'kind': 'file', 'name': 'demo', 'size': 100 + i % 3}});
+    }
+    final found = <String>{};
+    (int, String)? cursor;
+    var previous = 1000;
+    for (var n = 0; n < 6; n++) {
+      final result = await db.fileSummary('peer', current: () => true,
+          hidden: (id) => id == 'doc3', limit: 10, after: cursor, largestFirst: true);
+      for (final item in result!.recent) {
+        expect(item.size, lessThanOrEqualTo(previous));
+        expect(found.add(item.id), isTrue);
+        previous = item.size;
+        cursor = (item.size, item.id);
+      }
+    }
+    expect(found.length, 52);
+    expect(found.contains('doc3'), isFalse);
+  });
+
   test('222 comparison visits filtered pages without retaining filenames', () async {
     final db = Db(MemoryRawStore(), Vault(List.filled(32, 6)));
     addTearDown(db.close);

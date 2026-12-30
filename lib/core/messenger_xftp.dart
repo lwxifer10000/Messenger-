@@ -68,7 +68,40 @@ class XftpTransfers {
   final _parked = <String, Msg>{};
   final _inFlight = <String, Msg>{};
   final _active = <String>{};
-  final _timers = <String, (Timer, Msg)>{};
+  final _timers = <String, (int, Msg)>{};
+  Timer? _wake;
+  int _nextWake = 0;
+  bool _draining = false;
+
+  void _arm(int due) {
+    if (_draining || (_wake != null && due >= _nextWake)) return;
+    _wake?.cancel();
+    _nextWake = due;
+    _wake = Timer(Duration(milliseconds: max(0, due - _clock.elapsedMilliseconds)), () {
+      _wake = null;
+      _draining = true;
+      final now = max(due, _clock.elapsedMilliseconds);
+      try {
+        final ready = _timers.entries.where((e) => e.value.$1 <= now).toList();
+        for (final entry in ready) {
+          if (_timers[entry.key] != entry.value) continue;
+          _timers.remove(entry.key);
+          _dispatch(entry.value.$2);
+        }
+      } finally {
+        _draining = false;
+        if (_timers.isNotEmpty) _arm(_timers.values.map((e) => e.$1).reduce(min));
+      }
+    });
+  }
+
+  void _cancelCheck(String id) {
+    _timers.remove(id);
+    if (_timers.isEmpty) {
+      _wake?.cancel();
+      _wake = null;
+    }
+  }
   final _failures = <String, int>{};
   MobileFallback get _mobile => _core.mobile;
   SimplexChat? get _engine => _mobile._client;
@@ -291,34 +324,39 @@ class XftpTransfers {
       return;
     }
     _parked.remove(m.id);
-    _timers[m.id] = (Timer(Duration(seconds: seconds), () {
-      _timers.remove(m.id);
-      if (m.unsent || _core._delivery.closed) return;
-      if (_mobile.offline) {
-        _parked[m.id] = m;
-      } else {
-        // Bound native status reads during a bulk restore. Receipts and
-        // explicit user actions bypass the background polling budget.
-        final budget = pollingLimit(
-          conserve: _mobile._lowPower,
-          call: _core.state.call != null || _core.groupCalls.busy,
-          mobile: _core.internet.path == InternetPath.mobile,
-          queued: _core.state.outbox.isNotEmpty,
-        );
-        if (_inFlight.length >= budget && m['xfReceiptPending'] != true) {
-          _schedule(m, _mobile._lowPower ? 4 : 2);
-          return;
-        }
-        fire(_poll(m));
+    // Round up to a shared 100 ms slot. Do not advance backoff deadlines.
+    final due = ((_clock.elapsedMilliseconds + seconds * 1000 + 99) ~/ 100) * 100;
+    _timers[m.id] = (due, m);
+    _arm(due);
+  }
+
+  void _dispatch(Msg m) {
+    if (m.unsent || _core._delivery.closed) return;
+    if (_mobile.offline) {
+      _parked[m.id] = m;
+    } else {
+      // Bound native status reads during a bulk restore. Receipts and
+      // explicit user actions bypass the background polling budget.
+      final budget = pollingLimit(
+        conserve: _mobile._lowPower,
+        call: _core.state.call != null || _core.groupCalls.busy,
+        mobile: _core.internet.path == InternetPath.mobile,
+        queued: _core.state.outbox.isNotEmpty,
+      );
+      if (_inFlight.length >= budget && m['xfReceiptPending'] != true) {
+        _schedule(m, _mobile._lowPower ? 4 : 2);
+        return;
       }
-    }), m);
+      fire(_poll(m));
+    }
   }
 
   bool waitingForNetwork(String id) => _parked.containsKey(id);
 
   void _parkOffline() {
-    for (final (timer, message) in _timers.values) {
-      timer.cancel();
+    _wake?.cancel();
+    _wake = null;
+    for (final (_, message) in _timers.values) {
       if (!message.unsent && Db.tracksFile(message)) _parked[message.id] = message;
     }
     _timers.clear();
@@ -336,7 +374,7 @@ class XftpTransfers {
       }
     }
     for (final entry in _timers.entries.toList()) {
-      final (timer, m) = entry.value;
+      final m = entry.value.$2;
       if (!_failures.containsKey(m.id) || _active.contains(m.id) ||
           m.unsent || !available(m.chatId) ||
           (m['xfReceiptPending'] != true &&
@@ -344,8 +382,7 @@ class XftpTransfers {
                   (m.status != 'xftpSending' && m['xfDownloading'] != true)))) {
         continue;
       }
-      timer.cancel();
-      _timers.remove(entry.key);
+      _cancelCheck(entry.key);
       _failures.remove(m.id);
       _schedule(m, 1 + (slot++ ~/ 4));
     }
@@ -626,7 +663,7 @@ class XftpTransfers {
     }
     _rates.remove(m.id);
     _parked.remove(m.id);
-    _timers.remove(m.id)?.$1.cancel();
+    _cancelCheck(m.id);
     _failures.remove(m.id);
     m.status = 'delivered';
     m.delivered = 1;
@@ -645,7 +682,7 @@ class XftpTransfers {
     final id = row['id'] as String;
     _rates.remove(id);
     _parked.remove(id);
-    _timers.remove(id)?.$1.cancel();
+    _cancelCheck(id);
     _failures.remove(id);
     if (row['from'] != 'me' &&
         row['xfSaved'] != true &&
@@ -669,9 +706,8 @@ class XftpTransfers {
   }
 
   void _close() {
-    for (final timer in _timers.values) {
-      timer.$1.cancel();
-    }
+    _wake?.cancel();
+    _wake = null;
     _parked.clear();
     _inFlight.clear();
     _rates.clear();

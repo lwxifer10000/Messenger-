@@ -1379,7 +1379,7 @@ class MobileFallback {
         _suspendedSince.remove(k);
       } else if (clock - (_suspendedSince[k] ??= clock) >=
           (slots.contains(k.$2)
-              ? min(3000, gap) : gap)) {
+              ? min(_changingNetwork || _negotiating ? 1500 : 3000, gap) : gap)) {
         repair = true;
       }
     }
@@ -1395,7 +1395,7 @@ class MobileFallback {
     // review. Keep the existing global reconnect budget and avoid ping traffic.
     if (urgent.isNotEmpty && (suspended > 0 || (_changingNetwork &&
         sample.any((k) => slots.contains(k.$2) && !_subscriptions.containsKey(k))))) {
-      _nextHealth = min(_nextHealth, clock + 3000);
+      _nextHealth = min(_nextHealth, clock + (_changingNetwork || _negotiating ? 1500 : 3000));
     }
     if (before != (subscribed, suspended)) _core.state.touch();
     // A verified recovery ends the exponential penalty. Preserve the
@@ -3596,6 +3596,7 @@ class MobileFallback {
   String pendingReason(String id, Msg m) {
     if (m.attachmentMissing) return 'file213';
     if (m.retryPaused || m['manualRetryOnly'] == true) return 'paused213';
+    if (offline || _core.internet.radioOnly) return 'rtcOffline';
     if (_core._heldForTor(m)) return 'torPending';
     final route = monitorRoute(id);
     if (route != 'connected' && route != 'smpUnknown208') return route;

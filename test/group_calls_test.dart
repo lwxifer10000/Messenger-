@@ -50,6 +50,18 @@ class SlowMesh extends FakeMesh {
 }
 
 void main() {
+  test('223 suppress isolated impulses and steady noise per speaker', () {
+    final a = VoiceGate(), b = VoiceGate();
+    final loud = Int16List.fromList(List.filled(960, 1200));
+    expect(a.active(loud), isFalse);
+    expect(a.active(loud), isTrue);
+    expect(b.active(loud), isFalse);
+    for (var n = 0; n < 120; n++) {
+      a.active(loud);
+    }
+    expect(a.active(loud), isFalse);
+    expect(a.active(Int16List(960)), isFalse);
+  });
   test('222 local voice level ignores silence and detects sustained audio', () {
     expect(groupVoiceActivity(Int16List(960)), isFalse);
     expect(groupVoiceActivity(Int16List.fromList(List.filled(960, -900))), isTrue);

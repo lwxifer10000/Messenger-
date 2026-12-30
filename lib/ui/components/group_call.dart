@@ -127,6 +127,7 @@ class _GroupOverlayState extends State<GroupOverlay> {
   int days = 7;
   bool choosing = false;
   String? removing, focused;
+  bool followVoice = false;
   bool adding = false;
   static const pip = MethodChannel('messenger/callPip');
   String? mini;
@@ -304,7 +305,9 @@ class _GroupOverlayState extends State<GroupOverlay> {
           ),
         );
       }
-      final target = focused;
+      final speaking = followVoice ? calls.participants.where((id) =>
+          calls.speaking(id) && calls.image(id) != null).firstOrNull : null;
+      final target = focused ?? speaking;
       final pinned = target != null && calls.participants.contains(target) &&
           calls.image(target) != null ? target : null;
       final candidates =
@@ -424,6 +427,15 @@ class _GroupOverlayState extends State<GroupOverlay> {
                             calls.addParticipant(p);
                           },
                         ),
+                    if (calls.live && calls.participants.any((id) => calls.image(id) != null))
+                      RBtn(sm: true,
+                        text: locale.value == 'ro'
+                            ? (followVoice ? 'Oprește urmărirea' : 'Urmărește vorbitorul')
+                            : (followVoice ? 'Stop following' : 'Follow speaker'),
+                        onTap: () => setState(() {
+                          followVoice = !followVoice;
+                          focused = null;
+                        })),
                     const SizedBox(height: 12),
                     LayoutBuilder(
                       builder: (context, b) => Wrap(
@@ -462,6 +474,7 @@ class _GroupOverlayState extends State<GroupOverlay> {
                                                   : (peer == pinned ? 'Collapse' : 'Enlarge'),
                                               child: GestureDetector(
                                                 onTap: () => setState(() {
+                                                  followVoice = false;
                                                   focused = peer == pinned ? null : peer;
                                                 }),
                                                 child: _image(calls.image(peer)!,

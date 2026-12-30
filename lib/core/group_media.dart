@@ -15,9 +15,29 @@ bool groupVoiceActivity(Int16List samples) {
   return energy > ((samples.length + 3) ~/ 4) * 420 * 420;
 }
 
+// Only level history is retained. Reject isolated clicks, steady hum and
+// persistent room noise independently for each remote decoder.
+class VoiceGate {
+  double _floor = 120;
+  int _hits = 0;
+  bool active(Int16List pcm) {
+    if (pcm.isEmpty) return false;
+    var sum = 0;
+    for (var i = 0; i < pcm.length; i += 4) {
+      sum += pcm[i].abs();
+    }
+    final level = sum / ((pcm.length + 3) ~/ 4);
+    final strong = level > _floor * 1.8 && groupVoiceActivity(pcm);
+    _floor += (level - _floor) * (strong ? .018 : .12);
+    _hits = strong ? _hits + 1 : 0;
+    return _hits >= 2;
+  }
+}
+
 /// Separate Opus state per source. Android mixes the streaming AudioTracks.
 class GroupPlayout {
   static const channel = MethodChannel('messenger/callVideo');
+  final _gates = <int, VoiceGate>{};
   final _decoders = <int, OpusDec>{};
   bool _closed = false;
   void Function(int)? onVoice;
@@ -26,10 +46,11 @@ class GroupPlayout {
     final frames = unpackFrames(packed);
     final decoder = _decoders.putIfAbsent(source, groupDecoder);
     final pcm = BytesBuilder(copy: true);
+    final gate = _gates.putIfAbsent(source, VoiceGate.new);
     var active = false;
     for (final frame in frames) {
       final s = decoder.decode(frame);
-      active = active || groupVoiceActivity(s);
+      active = gate.active(s) || active;
       pcm.add(Uint8List.sublistView(s));
     }
     if (active) onVoice?.call(source);
@@ -47,6 +68,7 @@ class GroupPlayout {
       d.destroy();
     }
     _decoders.clear();
+    _gates.clear();
     await channel.invokeMethod<void>('groupSilence');
   }
 }

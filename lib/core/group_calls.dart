@@ -1274,7 +1274,8 @@ class GroupCalls extends ChangeNotifier {
         compactVideo = compactVideo || (path.fresh(at) && path.roundTrip >= 700);
         if (path.fresh(at) && path.roundTrip >= 350) {
           if (at < (r.nextPicture[peer] ?? 0)) return;
-          r.nextPicture[peer] = at + (path.roundTrip >= 700 ? 450 : 280);
+          r.nextPicture[peer] = at + (path.roundTrip >= 1200 ? 700 :
+              path.roundTrip >= 700 ? 450 : 280);
         } else {
           r.nextPicture.remove(peer);
         }

@@ -112,6 +112,7 @@ class CallButton extends StatelessWidget {
     required this.symbol,
     required this.label,
     required this.onTap,
+    this.onLongPress,
     this.toggled,
     this.incoming = false,
   });
@@ -119,6 +120,7 @@ class CallButton extends StatelessWidget {
   final CallSymbol symbol;
   final String label;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
   final bool? toggled;
   final bool incoming;
 
@@ -156,6 +158,7 @@ class CallButton extends StatelessWidget {
       label: label,
       toggled: toggled,
       onTap: onTap,
+      onLongPress: onLongPress,
       radius: incoming ? 32 : 24,
       builder: (context, pressed) => SizedBox.square(
         dimension: incoming ? 64 : 48,

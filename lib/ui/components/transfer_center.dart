@@ -85,7 +85,9 @@ class _TransferCenterState extends State<TransferCenter> {
   (int, int, int)? storage;
   int stale = 0;
   bool confirmClean = false, selecting = false, large = false, month = false;
-  bool oldest = false;
+  bool oldest = false, largest = false;
+  int candidates = 0;
+  (int, String) cursor(AttachmentInfo item) => (largest ? item.size : item.ts, item.id);
   String? phase;
   final picked = <String>{};
   final hashes = <String, String>{};
@@ -173,7 +175,7 @@ class _TransferCenterState extends State<TransferCenter> {
     var finished = false;
     setState(() {
       running = true;
-      checked = unavailable = 0;
+      checked = unavailable = candidates = 0;
       owners.clear();
       hashes.clear();
       compared = false;
@@ -182,6 +184,9 @@ class _TransferCenterState extends State<TransferCenter> {
       await walk((item) async {
         sizes[item.size] = (sizes[item.size] ?? 0) + 1;
       });
+      if (!valid()) return;
+      candidates = sizes.values.where((n) => n > 1).fold<int>(0, (a, b) => a + b);
+      setState(() {});
       await walk((item) async {
         if (!valid()) return;
         final chat = core.chatOf(item.peer);
@@ -212,6 +217,14 @@ class _TransferCenterState extends State<TransferCenter> {
         }
         if ((checked + unavailable) % 8 == 0) setState(() {});
       });
+      if (!valid()) return;
+      // Retain only verified matches after the explicit comparison.
+      final seen = <String>{}, duplicate = <String>{};
+      for (final hash in hashes.values) {
+        if (!seen.add(hash)) duplicate.add(hash);
+      }
+      hashes.removeWhere((_, hash) => !duplicate.contains(hash));
+      owners.removeWhere((id, _) => !hashes.containsKey(id));
       finished = true;
     } catch (_) {
       if (ticket == generation) failed = true;
@@ -230,7 +243,8 @@ class _TransferCenterState extends State<TransferCenter> {
     }
   }
   int order(AttachmentInfo a, AttachmentInfo b) =>
-      compareFilePosition(a.ts, a.id, b.ts, b.id, oldestFirst: oldest);
+      compareFilePosition(largest ? a.size : a.ts, a.id,
+          largest ? b.size : b.ts, b.id, oldestFirst: !largest && oldest);
 
   void selectOrOpen(AttachmentInfo item) {
     final chat = core.chatOf(item.peer);
@@ -307,7 +321,7 @@ class _TransferCenterState extends State<TransferCenter> {
       summaries.clear();
       running = scanned = failed = false;
       selected = kind = phase = null;
-      month = large = oldest = false;
+      month = large = oldest = largest = false;
       pages.clear();
     });
   }
@@ -406,7 +420,7 @@ class _TransferCenterState extends State<TransferCenter> {
         final data = await db.fileSummary(chat.id,
             current: () => current() && visible(chat),
             hidden: (id) => hidden(chat, id),
-            query: query, kind: kind, oldestFirst: oldest, transfer: phase,
+            query: query, kind: kind, oldestFirst: oldest, largestFirst: largest, transfer: phase,
             since: since, minBytes: large ? 10485760 : 0, limit: remaining < pageSize ? pageSize : remaining,
             after: pages.lastOrNull);
         if (!current()) return;
@@ -498,8 +512,8 @@ class _TransferCenterState extends State<TransferCenter> {
       final chosen = window.where((f) => picked.contains(f.id));
       final sum = chosen.fold<int>(0, (n, f) => n + f.size);
       final more = totals.fold<int>(0, (n, e) => n + e.value.matches) > start + shown;
-      final seen = <String>{};
-      final visibleIds = recent.map((item) => item.id).toSet();
+      final keepers = <String, String>{};
+      final visibleIds = recent.where((item) => hashes.containsKey(item.id)).map((item) => item.id).toSet();
       if (compared && sameSearch) {
         for (final entry in owners.entries) {
           final chat = chats[entry.value];
@@ -508,11 +522,18 @@ class _TransferCenterState extends State<TransferCenter> {
           }
         }
       }
-      final duplicates = <String>{
-        for (final id in visibleIds)
-          if (hashes[id] case final hash?)
-            if (!seen.add(hash)) hash,
-      };
+      final duplicates = <String>{};
+      for (final id in visibleIds) {
+        final hash = hashes[id];
+        if (hash == null) continue;
+        final keeper = keepers[hash];
+        if (keeper != null) duplicates.add(hash);
+        if (keeper == null || id.compareTo(keeper) < 0) keepers[hash] = id;
+      }
+      final copies = window.where((item) {
+        final hash = hashes[item.id];
+        return hash != null && duplicates.contains(hash) && keepers[hash] != item.id;
+      }).toList();
       final types = <String?, String>{
         null: _tr('Toate', 'All'), 'image': _tr('Foto', 'Photos'),
         'video': 'Video', 'audio': 'Audio', 'file': _tr('Fișiere', 'Files'),
@@ -532,7 +553,7 @@ class _TransferCenterState extends State<TransferCenter> {
               } else if (reusable) {
                 unawaited(moveWindow(recent, start + shown));
               } else if (window.isNotEmpty) {
-                pages.add((window.last.ts, window.last.id));
+                pages.add(cursor(window.last));
                 unawaited(scan(paging: true));
               }
             });
@@ -603,7 +624,9 @@ class _TransferCenterState extends State<TransferCenter> {
               ('≥ 10 MiB', large, () => large = !large),
               (_tr('Finalizate', 'Completed'), phase == 'done', () => phase = phase == 'done' ? null : 'done'),
               (_tr('Eșuate', 'Failed'), phase == 'failed', () => phase = phase == 'failed' ? null : 'failed'),
-              (_tr('Vechi întâi', 'Oldest first'), oldest, () => oldest = !oldest),
+              (_tr('Vechi întâi', 'Oldest first'), oldest, () { oldest = !oldest; largest = false; }),
+              (_tr('Mari întâi', 'Largest first'), largest, () { largest = !largest; oldest = false; }),
+              (_tr('În curs', 'In progress'), phase == 'other', () => phase = phase == 'other' ? null : 'other'),
             ])
               RBtn(sm: true, text: label, kind: activeFilter ? RBtnKind.primary : RBtnKind.ghost,
                 onTap: running ? null : () => filter(change)),
@@ -638,10 +661,18 @@ class _TransferCenterState extends State<TransferCenter> {
             if (sameSearch && (recent.length > 1 || pages.isNotEmpty))
               RBtn(sm: true, text: _tr('Compară toate rezultatele', 'Compare all results'),
                 onTap: () => compareFiles(recent)),
-            if (running && scanned && checked + unavailable > 0)
-              RSheetText('${_tr("În curs de verificare", "Checking")} · ${checked + unavailable}'),
+            if (running && scanned && candidates > 0)
+              RSheetText('${_tr("În curs de verificare", "Checking")} · ${checked + unavailable}/$candidates · ${((checked + unavailable) * 100 ~/ candidates).clamp(0, 100)}%'),
             if (compared && sameSearch)
               RSheetText('${_tr("Verificate", "Checked")} · $checked · ${_tr("Indisponibile", "Unavailable")} · $unavailable'),
+            if (compared && sameSearch && copies.isNotEmpty)
+              RBtn(sm: true, text: _tr('Selectează copiile vizibile', 'Select visible copies'),
+                onTap: () => setState(() {
+                  selecting = true;
+                  picked..clear()..addAll(copies.map((item) => item.id));
+                })),
+            if (selecting && chosen.isNotEmpty)
+              RSheetText(chosen.map((item) => '${chats[item.peer]!.name} · ${item.name}').join('\n')),
             if (window.isNotEmpty)
               RBtn(sm: true, text: selecting
                   ? '${_tr("Gata", "Done")} · ${chosen.length} · ${fileSizeLabel(sum)}'
@@ -696,7 +727,7 @@ class _TransferCenterState extends State<TransferCenter> {
                   unawaited(moveWindow(recent, start + shown));
                   return;
                 }
-                pages.add((window.last.ts, window.last.id));
+                pages.add(cursor(window.last));
                 unawaited(scan(paging: true));
               }),
           ],

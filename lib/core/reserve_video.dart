@@ -12,7 +12,13 @@ extension _ReserveVideo on SimplexCalls {
     s.trialClock.start();
     if (!s.torTest && !s.caller) {
       s.retryDirect?.cancel();
-      s.retryDirect = Timer.periodic(const Duration(seconds: 45), (_) => _tryDirect(s));
+      s.retryDirect = Timer.periodic(const Duration(seconds: 45), (timer) {
+        if (!_usingReserve(s) || s.torTest) return;
+        // A network change has its own immediate trial in _recover.
+        if (_core.mobile._lowPower && timer.tick.isOdd &&
+            s.trialGeneration == _core.internet.generation) return;
+        _tryDirect(s);
+      });
     }
     if (s.onion == null) return;
     late final OnionAudio channel;

@@ -207,8 +207,42 @@ class _CallOverlayState extends State<CallOverlay> {
     onTap: () => api.setMuted(!c.muted),
   );
 
+  Future<void> _outputs(CallInfo call) async {
+    final id = call.id;
+    if (id == null) return;
+    final options = await api.core.calls.outputs(id);
+    if (!mounted || _state.call?.id != id) return;
+    if (options.isEmpty) {
+      toast(t('callRouteError'));
+      return;
+    }
+    final ro = locale.value == 'ro';
+    String label(String kind) => switch (kind) {
+      'speaker' => t('callSpeaker'),
+      'ear' => ro ? 'Cască telefon' : 'Earpiece',
+      'wired' => ro ? 'Căști cu fir' : 'Wired headset',
+      _ => kind,
+    };
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (ctx) => Dialog(backgroundColor: ctx.rc.bg,
+        child: SingleChildScrollView(padding: const EdgeInsets.all(16),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            RLabel(ro ? 'Ieșire audio' : 'Audio output'),
+            for (final device in options)
+              RBtn(text: '${device.active ? "✓ " : ""}${label(device.kind)}',
+                  onTap: () => Navigator.pop(ctx, device.id)),
+            RBtn(text: t('cancel'), kind: RBtnKind.ghost, onTap: () => Navigator.pop(ctx)),
+          ]))),
+    );
+    if (!mounted || picked == null || _state.call?.id != id) return;
+    final ok = await api.core.calls.selectOutput(id, picked);
+    if (!ok && mounted && _state.call?.id == id) toast(t('callRouteError'));
+  }
+
   Widget _speaker(CallInfo c) => CallButton(
     key: const ValueKey('callSpeaker'),
+    onLongPress: () => _outputs(c),
     symbol: CallSymbol.speaker,
     label: t('callSpeaker'),
     toggled: c['speaker'] == true,

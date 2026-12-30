@@ -251,7 +251,13 @@ class _LiveContactsMapState extends State<LiveContactsMap>
         });
         return;
       }
-      setState(() => own = point);
+      final previous = own;
+      if (previous != null && previous.lat == point.lat && previous.lon == point.lon &&
+          previous.accuracy == point.accuracy) {
+        own = point;
+      } else {
+        setState(() => own = point);
+      }
       watchdog();
     }, map: true);
     if (!mounted || request != generation) return;
