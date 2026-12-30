@@ -1,0 +1,40 @@
+package io.github.nahida4479.ripplo.calls
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class CameraDemandTest {
+    @Test fun noFramesWhileIdleAndNoBufferedFrameOnReturn() {
+        val demand = CameraDemand()
+        assertFalse(demand.active(0))
+        assertFalse(demand.request(100))
+        assertTrue(demand.active(1000))
+        assertFalse(demand.active(1001))
+        assertFalse(demand.request(3000))
+        assertTrue(demand.request(3035))
+        assertTrue(demand.active(3935))
+        assertFalse(demand.active(3936))
+    }
+
+    @Test fun normalPreviewDemandKeepsCaptureActive() {
+        val demand = CameraDemand()
+        demand.request(0)
+        for (now in 200L..60_000L step 200L) {
+            assertTrue(demand.request(now))
+        }
+    }
+
+    @Test fun decodeAtSmallestPowerOfTwoThatPreservesTargetHeight() {
+        assertEquals(4, CameraDemand.sampleSize(720, 144))
+        assertEquals(2, CameraDemand.sampleSize(720, 240))
+        assertEquals(1, CameraDemand.sampleSize(480, 720))
+        for (source in listOf(144, 240, 360, 480, 540, 720)) {
+            for (height in listOf(144, 240, 360, 480, 720)) {
+                val sample = CameraDemand.sampleSize(source, height)
+                assertEquals(1, Integer.bitCount(sample))
+                assertTrue(source / sample >= minOf(source, height))
+                assertTrue(source / (2 * sample) < height)
+            }
+        }
+    }
+}

@@ -210,11 +210,13 @@ class _CallOverlayState extends State<CallOverlay> {
   Future<void> _outputs(CallInfo call) async {
     final id = call.id;
     if (id == null || _state.call?.id != id) return;
+    final speaker = call['speaker'];
     await _picker.currentState?.open(
       api.core.calls.outputs(id),
       Listenable.merge([_state, callInPip]),
       () => mounted && _state.ready && !_state.lockedCall && !callInPip.value &&
-          _state.call?.id == id && _state.call?.status == 'active',
+          _state.call?.id == id && _state.call?.status == 'active' &&
+          _state.call?['speaker'] == speaker,
     );
   }
 

@@ -156,6 +156,70 @@ class _Phone {
 }
 
 void main() {
+  testWidgets('226 preview started under Tor pressure stays local after recovery', (tester) async {
+    final preview = Completer<Uint8List?>();
+    final source = _Camera()..waiting = preview;
+    var blocked = true;
+    final sent = <Uint8List>[];
+    final video = CallVideo(
+      source, (_) {}, (frame, token) async {
+        sent.add(frame);
+        return true;
+      }, () => 3, hd: true, speed: () => 2700,
+      reserveHeight: () => 720, previewOnly: () => blocked,
+    );
+    video.tick(3);
+    video.toggle();
+    await tester.pump();
+    expect(source.levels, [1]);
+    blocked = false;
+    source.waiting = null;
+    preview.complete(Uint8List.fromList(_image)..[3] = 77);
+    await tester.pump();
+    expect(source.levels, [1, 3]);
+    expect(sent.single, same(_image));
+    video.close();
+    await tester.pump();
+  });
+
+  testWidgets('226 brief peer pause and handover invalidate pending frames', (tester) async {
+    final beforePause = Completer<Uint8List?>();
+    final source = _Camera()..waiting = beforePause;
+    final sent = <Uint8List>[];
+    final video = CallVideo(
+      source, (_) {}, (frame, token) async {
+        sent.add(frame);
+        return true;
+      }, () => 3, hd: true, speed: () => 8000,
+    );
+    video.tick(3);
+    video.toggle();
+    await tester.pump();
+    final original = video.streamEpoch;
+    expect(video.canSendFrame(original), isTrue);
+    expect(video.receive(1, Uint8List.fromList([254])), isTrue);
+    expect(video.receive(2, Uint8List.fromList([253])), isTrue);
+    expect(video.canSendFrame(original), isFalse);
+    final beforeChange = Completer<Uint8List?>();
+    source.waiting = beforeChange;
+    beforePause.complete(Uint8List.fromList(_image)..[3] = 88);
+    await tester.pump();
+    expect(sent, isEmpty);
+    expect(source.levels, [3, 3]);
+    final resumed = video.streamEpoch;
+    expect(video.canSendFrame(resumed), isTrue);
+    video.suspendForHandover();
+    video.tick(3);
+    expect(video.canSendFrame(resumed), isFalse);
+    source.waiting = null;
+    beforeChange.complete(Uint8List.fromList(_image)..[3] = 99);
+    await tester.pump();
+    expect(sent.single, same(_image));
+    video.close();
+    await tester.pump();
+    expect(video.canSendFrame(video.streamEpoch), isFalse);
+  });
+
   testWidgets('225 Tor pressure keeps local preview and resumes without a burst', (tester) async {
     final source = _Camera();
     var blocked = true;

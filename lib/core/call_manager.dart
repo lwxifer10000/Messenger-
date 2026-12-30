@@ -773,6 +773,9 @@ class Calls {
 
   Future<bool> _sendVideo(_Call c, Uint8List image, int token) async {
     if (!c.live || !c.videoCapable) return false;
+    final video = c.video;
+    final epoch = video?.streamEpoch;
+    final frame = isVideoImage(image);
     // Keep AES-GCM nonce spaces separate: audio 0/1, video 2/3.
     final sealed = await sealFrame(
       c.key!,
@@ -782,7 +785,9 @@ class Calls {
       image,
     );
     final control = image.isNotEmpty && image.first == directTag;
-    if (!c.live ||
+    if (!c.live || !identical(_cur, c) ||
+        (frame && (video == null || epoch == null ||
+            !identical(video, c.video) || !video.canSendFrame(epoch))) ||
         (!control &&
             (c.video?.generation != token || _quality(c).level == 0))) {
       return false;

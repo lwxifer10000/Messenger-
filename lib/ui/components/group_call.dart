@@ -564,7 +564,8 @@ class _GroupOverlayState extends State<GroupOverlay> {
                                 calls.outputs(),
                                 Listenable.merge([calls, core.state, callInPip]),
                                 () => mounted && core.state.ready && !core.state.lockedCall &&
-                                    !callInPip.value && calls.live && !calls.away,
+                                    !callInPip.value && calls.live && !calls.away &&
+                                    calls.speaker == enabled,
                               ),
                               child: RIconBtn(
                                 label: t('callSpeaker'),

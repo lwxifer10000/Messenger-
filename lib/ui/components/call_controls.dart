@@ -16,31 +16,37 @@ class CallOutputPicker extends StatefulWidget {
   State<CallOutputPicker> createState() => CallOutputPickerState();
 }
 
+// A session can survive several openings (for example after leaving PiP).
+// Bind every pending result and gesture to one specific opening.
+class _OutputRequest {
+  _OutputRequest(this.audio, this.changes, this.allowed);
+
+  final CallAudioOutputs audio;
+  final Listenable changes;
+  final bool Function() allowed;
+  bool get valid => allowed() && audio.current;
+}
+
 class CallOutputPickerState extends State<CallOutputPicker> {
-  CallAudioOutputs? _request;
-  Listenable? _changes;
-  bool Function()? _allowed;
+  _OutputRequest? _request;
   AppLifecycleListener? _life;
   List<({int id, String kind, bool active})> _options = const [];
 
-  bool get _valid => mounted && _allowed?.call() == true && _request?.current == true;
-
   void _detach() {
-    _changes?.removeListener(_check);
-    _changes = null;
+    _request?.changes.removeListener(_check);
     _life?.dispose();
     _life = null;
-    _allowed = null;
     _request = null;
     _options = const [];
   }
 
   void _check() {
-    if (!_valid) _close();
+    final request = _request;
+    if (request != null && !request.valid) _close(request);
   }
 
-  void _close() {
-    if (mounted && _request != null) setState(_detach);
+  void _close(_OutputRequest request) {
+    if (mounted && identical(_request, request)) setState(_detach);
   }
 
   @override
@@ -50,7 +56,7 @@ class CallOutputPickerState extends State<CallOutputPicker> {
   }
 
   Future<void> open(CallAudioOutputs audio, Listenable changes, bool Function() allowed) async {
-    if (_request != null || !allowed() ||
+    if (!mounted || _request != null || !allowed() ||
         WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
       return;
     }
@@ -58,37 +64,37 @@ class CallOutputPickerState extends State<CallOutputPicker> {
       toast(t('callRouteError'));
       return;
     }
-    _request = audio;
-    _allowed = allowed;
-    _changes = changes..addListener(_check);
+    final request = _OutputRequest(audio, changes, allowed);
+    _request = request;
+    changes.addListener(_check);
     _life = AppLifecycleListener(onStateChange: (state) {
-      if (state != AppLifecycleState.resumed) _close();
+      if (state != AppLifecycleState.resumed) _close(request);
     });
     final options = await audio.devices();
-    if (!identical(_request, audio)) return;
-    if (!_valid || options.isEmpty) {
-      if (_valid) toast(t('callRouteError'));
-      _close();
+    if (!identical(_request, request)) return;
+    if (!request.valid || options.isEmpty) {
+      if (request.valid) toast(t('callRouteError'));
+      _close(request);
       return;
     }
     setState(() => _options = options);
   }
 
-  Future<void> _select(CallAudioOutputs audio, int id) async {
-    if (!identical(_request, audio) || _options.isEmpty || !_valid) return;
+  Future<void> _select(_OutputRequest request, int id) async {
+    if (!identical(_request, request) || _options.isEmpty || !request.valid) return;
     // Consume this tap before yielding. The Android request owns the slot
     // until it returns, unless this call ends or the app is hidden.
     setState(() => _options = const []);
-    final ok = await audio.select(id);
-    if (!identical(_request, audio)) return;
-    if (!ok && _valid) toast(t('callRouteError'));
-    _close();
+    final ok = await request.audio.select(id);
+    if (!identical(_request, request)) return;
+    if (!ok && request.valid) toast(t('callRouteError'));
+    _close(request);
   }
 
   @override
   Widget build(BuildContext context) {
-    final audio = _request;
-    if (audio == null || _options.isEmpty || !_valid) return const SizedBox.shrink();
+    final request = _request;
+    if (request == null || _options.isEmpty || !request.valid) return const SizedBox.shrink();
     final ro = locale.value == 'ro';
     final title = ro ? 'Ieșire audio' : 'Audio output';
     String label(String kind) => switch (kind) {
@@ -99,14 +105,15 @@ class CallOutputPickerState extends State<CallOutputPicker> {
     };
     return BlockSemantics(
       child: RSheet(
+        key: ObjectKey(request),
         label: title,
-        onDismiss: _close,
+        onDismiss: () => _close(request),
         children: [
           RSheetTitle(title),
           for (final device in _options)
             RBtn(text: '${device.active ? "✓ " : ""}${label(device.kind)}',
-                onTap: () => _select(audio, device.id)),
-          RBtn(text: t('cancel'), kind: RBtnKind.ghost, onTap: _close),
+                onTap: () => _select(request, device.id)),
+          RBtn(text: t('cancel'), kind: RBtnKind.ghost, onTap: () => _close(request)),
         ],
       ),
     );

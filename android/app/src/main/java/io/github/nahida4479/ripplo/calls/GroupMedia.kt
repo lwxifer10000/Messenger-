@@ -23,7 +23,8 @@ internal class GroupMedia {
     private val pending = AtomicInteger()
     private val generation = AtomicInteger()
     private val latest = AtomicReference<ByteArray?>()
-    @Volatile private var lastDemand = 0L
+    private val demand = CameraDemand()
+    private var captureHeight = 0
     @Volatile private var failed = false
     private var device: CameraDevice? = null
     private var reader: ImageReader? = null
@@ -105,9 +106,9 @@ internal class GroupMedia {
     }
 
     fun next(result: MethodChannel.Result) {
-        lastDemand = android.os.SystemClock.elapsedRealtime()
+        val recent = demand.request(android.os.SystemClock.elapsedRealtime())
         if (failed) result.error("groupCamera", null, null)
-        else result.success(latest.getAndSet(null))
+        else result.success(latest.getAndSet(null).takeIf { recent })
     }
 
     @SuppressLint("MissingPermission")
@@ -116,7 +117,7 @@ internal class GroupMedia {
         val token = generation.incrementAndGet()
         val manager = activity.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val rotation = (activity.display?.rotation ?: Surface.ROTATION_0) * 90
-        lastDemand = android.os.SystemClock.elapsedRealtime()
+        demand.request(android.os.SystemClock.elapsedRealtime())
         failed = false
         latest.set(null)
         handler.post {
@@ -136,6 +137,7 @@ internal class GroupMedia {
                     .getOutputSizes(ImageFormat.JPEG).filter { if (adaptive) it.width <= 1280 && it.height <= 720
                         else it.width <= 640 && it.height <= 480 }
                     .maxBy { it.width * it.height }
+                captureHeight = size.height
                 val turns = ((props[CameraCharacteristics.SENSOR_ORIENTATION]!! + (if (front) rotation else -rotation) + 360) % 360) / 90
                 val images = ImageReader.newInstance(size.width, size.height, ImageFormat.JPEG, 2)
                 reader = images
@@ -179,7 +181,7 @@ internal class GroupMedia {
                                                 val now = android.os.SystemClock.elapsedRealtime()
                                                 // Stop producing unconsumed JPEGs. A returning viewer
                                                 // requests a fresh frame, never a pre-pause snapshot.
-                                                if (!adaptive && now - lastDemand > 900L) {
+                                                if (!demand.active(now)) {
                                                     latest.set(null)
                                                     handler.postDelayed({ capture() }, 300L)
                                                     return
@@ -215,10 +217,15 @@ internal class GroupMedia {
         require(height in setOf(144, 240, 360, 480, 720))
         val token = generation.get()
         handler.post {
-            val data = latest.getAndSet(null)
             val frame = runCatching {
-                if (data == null || token != generation.get()) return@runCatching null
-                val raw = android.graphics.BitmapFactory.decodeByteArray(data, 1, data.size - 1)
+                if (token != generation.get()) return@runCatching null
+                val recent = demand.request(android.os.SystemClock.elapsedRealtime())
+                val data = latest.getAndSet(null) ?: return@runCatching null
+                if (!recent) return@runCatching null
+                val options = android.graphics.BitmapFactory.Options().apply {
+                    inSampleSize = CameraDemand.sampleSize(captureHeight, height)
+                }
+                val raw = android.graphics.BitmapFactory.decodeByteArray(data, 1, data.size - 1, options)
                     ?: return@runCatching null
                 val h = minOf(height, raw.height)
                 val w = minOf(1280, raw.width * h / raw.height)

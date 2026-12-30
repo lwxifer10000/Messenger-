@@ -1,5 +1,25 @@
 part of 'messenger_core.dart';
 
+/// A receive command can outlive its reply. The SDK may still report the
+/// original invitation on the first status reads, including after a restart.
+/// Count only successful reads of that same row, never network failures.
+class XftpInvitationChecks {
+  final _seen = Expando<int>();
+
+  int? retrySeconds(Map<String, Object?> row, String status) {
+    final count = _seen[row] ?? 0;
+    if (status != 'rcvInvitation' || row['xfDownloading'] != true ||
+        row['xfSaved'] == true || row['unsent'] == true ||
+        row['xfDetached'] == true) {
+      if (count != 0) _seen[row] = null;
+      return null;
+    }
+    if (count >= 3) return null;
+    _seen[row] = count + 1;
+    return 2 << count;
+  }
+}
+
 /// Native SimpleX file items live on a specific paired lane. A receipt is
 /// emitted only after the local encrypted file has been fully authenticated.
 class XftpTransfers {
@@ -12,6 +32,7 @@ class XftpTransfers {
 
   XftpTransfers._(this._core);
   final _Base _core;
+  final _invitations = XftpInvitationChecks();
   final _rates = <String, (int, int, int, int)>{};
   final _clock = Stopwatch()..start();
 
@@ -557,6 +578,13 @@ class XftpTransfers {
         await _core.persistMsg(m);
         return;
       }
+      // Re-read only an already requested download. Never send /freceive
+      // again. If the invitation persists, fall through to manual retry.
+      final retry = _invitations.retrySeconds(m, f.status);
+      if (retry != null) {
+        _schedule(m, retry);
+        return;
+      }
       if (f.status == 'rcvComplete' && f.path == f.name) {
         final ok = await documentChannel.invokeMethod<bool>(
           'xftpCheck',
@@ -568,7 +596,7 @@ class XftpTransfers {
         await _commitReceived(m, valid);
         return;
       }
-      if (f.status == 'rcvInvitation' && accept) {
+      if (f.status == 'rcvInvitation' && accept && m['xfDownloading'] != true) {
         if (await File(_path(_id(m))).exists()) {
           throw const SxException('xftpError');
         }

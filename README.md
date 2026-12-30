@@ -1,4 +1,14 @@
-# Messenger 0.66.225 · candidat Android ARM64
+# Messenger 0.66.226 · candidat Android ARM64
+
+Pachetul este `org.meshchat.messenger.stable` (6826). Compilarea de verificare produce un APK nesemnat.
+
+- După redeschiderea selectorului audio, rezultatele și apăsările din sesiunea anterioară sunt ignorate. Lista se închide dacă se schimbă starea difuzorului.
+- Un cadru capturat doar pentru previzualizare rămâne local chiar dacă rețeaua se eliberează în timpul capturii. După o pauză sau o schimbare de rută, trimiterea se reia cu un cadru nou.
+- Android reduce dimensiunea imaginilor JPEG la decodare pentru rezoluțiile mici. Captura JPEG adaptivă intră în pauză când aplicația nu mai cere cadre timp de peste 900 ms.
+- Când SimpleX afișează temporar o invitație pentru o descărcare XFTP deja solicitată, Messenger repetă citirea stării de cel mult trei ori, la intervale de 2, 4 și 8 secunde. Comanda de acceptare nu se repetă automat.
+- Verificările pe telefoane reale rămân necesare pentru Bluetooth, USB, trecerile între Wi-Fi și date mobile în apel și consumul bateriei.
+
+## Istoric 0.66.225
 
 Pachetul este `org.meshchat.messenger.stable` (6825). Compilarea de verificare produce un APK nesemnat.
 

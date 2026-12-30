@@ -467,6 +467,12 @@ class CallVideo {
   // lifecycle and privacy actions) invalidates the loop and the pending frame.
   Completer<void>? _handover;
   int _streamEpoch = 0;
+  // A camera generation can span several routes and peer visibility changes.
+  // Only an image from the same uninterrupted interval may leave the device.
+  int get streamEpoch => _streamEpoch;
+  bool get _previewOnly => _withholdVideo || previewOnly?.call() == true;
+  bool canSendFrame(int epoch) => !_closed && _enabled && !_audioOnly &&
+      _handover == null && epoch == _streamEpoch && !_previewOnly;
 
   void suspendForHandover() {
     if (_closed) return;
@@ -537,6 +543,7 @@ class CallVideo {
       _clearRemote();
     } else if (plain.length == 1 && plain.first == _noVideo) {
       if (media != null && _enabled) stop();
+      if (!_withholdVideo) _streamEpoch++;
       _clearRemote();
       _peerHold
         ..reset()
@@ -692,7 +699,7 @@ class CallVideo {
         final epoch = _streamEpoch;
         // Preserve the local preview during audio priority or a full Tor
         // window. No high-resolution JPEG or media send for a blocked slot.
-        final limited = _withholdVideo || previewOnly?.call() == true;
+        final limited = _previewOnly;
         final available = captureLevel;
         final quality = limited && available > 0 ? 1 : available;
         if (quality == 0) {
@@ -712,8 +719,16 @@ class CallVideo {
         if (frame == null) throw StateError('camera');
         if (isVideoImage(frame) && captureLevel >= quality) {
           local.value = frame;
-          if (_withholdVideo || previewOnly?.call() == true) {
-            // A pause may also begin while a frame is being captured.
+          if (token != generation) return;
+          if (epoch != _streamEpoch) continue;
+          final blocked = _previewOnly;
+          if (limited || blocked) {
+            // A preview remains local even if the queue clears mid-capture.
+            // Resume with a fresh frame, never with the buffered preview.
+            if (!blocked) {
+              nextFrame = clock.elapsedMilliseconds;
+              continue;
+            }
             await _delay(200);
             nextFrame = clock.elapsedMilliseconds;
             continue;

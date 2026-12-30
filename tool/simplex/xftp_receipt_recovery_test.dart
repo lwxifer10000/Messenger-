@@ -1,7 +1,7 @@
 // Exercise two real Messenger cores with a synthetic SMP mailbox. Start at
 // the post-verification crash boundary, without any real attachment or relay.
 import 'dart:async';
-import 'package:ripplo/core/messenger_core.dart' show XftpTransfers;
+import 'package:ripplo/core/messenger_core.dart' show XftpInvitationChecks, XftpTransfers;
 import 'package:ripplo/crypto/database_vault.dart' show Vault;
 import 'package:ripplo/data/app_database.dart' show Db, MemoryRawStore;
 import 'package:ripplo/simplex/chat.dart' show SxException;
@@ -15,6 +15,49 @@ class _Files extends Mailbox {
 }
 
 void main() {
+  test('226 stale XFTP invitation after a lost reply only retries status', () async {
+    final checks = XftpInvitationChecks();
+    final row = <String, Object?>{};
+    var submissions = 0;
+    Future<void> start() => XftpTransfers.trackDownload(
+      row, persist: () async {},
+      submit: () async {
+        submissions++;
+        throw TimeoutException('lost reply');
+      },
+    );
+    expect(checks.retrySeconds(row, 'rcvInvitation'), isNull);
+    await expectLater(start(), throwsA(isA<TimeoutException>()));
+    expect(checks.retrySeconds(row, 'rcvInvitation'), 2);
+    await start();
+    expect(checks.retrySeconds(row, 'rcvInvitation'), 4);
+    expect(checks.retrySeconds(row, 'rcvAccepted'), isNull);
+    expect(checks.retrySeconds(row, 'rcvTransfer'), isNull);
+    expect(checks.retrySeconds(row, 'rcvComplete'), isNull);
+    expect(row, {'xfDownloading': true});
+    expect(submissions, 1);
+  });
+
+  test('226 XFTP stale invitation checks are bounded and isolated by row', () {
+    final checks = XftpInvitationChecks();
+    final row = <String, Object?>{'xfDownloading': true};
+    final other = Map<String, Object?>.of(row);
+    expect(checks.retrySeconds(row, 'rcvInvitation'), 2);
+    expect(checks.retrySeconds(other, 'rcvInvitation'), 2);
+    expect(checks.retrySeconds(row, 'rcvInvitation'), 4);
+    expect(checks.retrySeconds(row, 'rcvInvitation'), 8);
+    expect(checks.retrySeconds(row, 'rcvInvitation'), isNull);
+    expect(checks.retrySeconds(row, 'rcvInvitation'), isNull);
+    row.remove('xfDownloading');
+    expect(checks.retrySeconds(row, 'rcvInvitation'), isNull);
+    row['xfDownloading'] = true;
+    expect(checks.retrySeconds(row, 'rcvInvitation'), 2);
+    expect(checks.retrySeconds(other, 'rcvError'), isNull);
+    for (final flag in ['xfSaved', 'xfDetached', 'unsent']) {
+      expect(checks.retrySeconds({...row, flag: true}, 'rcvInvitation'), isNull);
+    }
+  });
+
   test('225 acceptance survives a lost SDK reply without a second submission', () async {
     final raw = MemoryRawStore(), vault = Vault(List.filled(32, 7));
     final db = Db(raw, vault);
