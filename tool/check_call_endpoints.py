@@ -5,7 +5,7 @@ import zipfile
 
 BANNED = (b'stun.cloudflare.com', b'stunserver2025.stunprotocol.org',
           b'turn.cloudflare.com', b'rtc.live.cloudflare.com')
-PUBLIC_STUN = re.compile(rb'stuns?:[a-z0-9.-]+:[0-9]{2,5}')
+PUBLIC_STUN = re.compile(rb'(?:stun|turn)s?:(?://)?(?:[a-z0-9.-]+|\[[0-9a-f:]+\]):[0-9]{1,5}')
 
 def check(path):
     dex = dart = False
@@ -15,7 +15,7 @@ def check(path):
                 dex = True
             elif name.endswith('/libapp.so'):
                 dart = True
-            else:
+            elif not name.endswith('.so'):
                 continue
             data = apk.read(name).lower()
             if any(host in data for host in BANNED) or PUBLIC_STUN.search(data):

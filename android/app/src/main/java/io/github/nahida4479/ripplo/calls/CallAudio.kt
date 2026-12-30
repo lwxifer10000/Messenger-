@@ -222,7 +222,16 @@ internal class CallAudio(
                     result.success(null)
                 }
                 "audioFallback" -> {
-                    if (onDirectMute == null) fallback()
+                    if (onDirectMute == null) {
+                        try {
+                            fallback()
+                        } catch (_: IllegalStateException) {
+                            // The old input disappeared. Keep the output and session for a bounded retry.
+                            stopCapture()
+                            result.error("route", "input unavailable", null)
+                            return
+                        }
+                    }
                     result.success(null)
                 }
                 "audioStop" -> {

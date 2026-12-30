@@ -1341,6 +1341,11 @@ class MobileFallback {
         if (_automatic(m)) ...?m.undelivered?.whereType<String>(),
       for (final k in _pendingInbox.keys) k.$1,
     };
+    // Slow down idle sampling only after every known subscription is healthy.
+    if (_lowPower && urgent.isEmpty && !_changingNetwork && known.isNotEmpty && known.length <= 4 &&
+        known.every((k) => _subscriptions[k] == true)) {
+      _nextHealth = clock + gap + gap ~/ 2;
+    }
     final slots = <int>{
       for (final id in urgent) ...[
         if (_slots[id] case final int slot) slot,
@@ -1388,7 +1393,8 @@ class MobileFallback {
     }
     // During handover a failed subscription is more urgent than an idle
     // review. Keep the existing global reconnect budget and avoid ping traffic.
-    if (suspended > 0 && urgent.isNotEmpty) {
+    if (urgent.isNotEmpty && (suspended > 0 || (_changingNetwork &&
+        sample.any((k) => slots.contains(k.$2) && !_subscriptions.containsKey(k))))) {
       _nextHealth = min(_nextHealth, clock + 3000);
     }
     if (before != (subscribed, suspended)) _core.state.touch();

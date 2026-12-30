@@ -134,6 +134,7 @@ class _Room {
     awaitingProgress.remove(p);
     clockOffsets.remove(p);
     incomingRoute.remove(p);
+    speakingUntil.remove(p);
     challenges.remove(p);
     answered.remove(p);
     received.remove(p);
@@ -153,6 +154,8 @@ class _Room {
   final clockOffsets = <String, int>{};
   final awaitingProgress = <String>{};
   final player = GroupPlayout();
+  final speakingUntil = <String, int>{};
+  Timer? speechExpiry;
   final clock = Stopwatch()..start();
   final pending = <(String, int, String?, int)>{};
   Timer? invitationTimer;
@@ -239,6 +242,25 @@ class GroupCalls extends ChangeNotifier {
   String? get group => _room?.group;
   List<String> get participants =>
       _room == null ? [] : [_room!.self, ..._room!.peers];
+  bool speaking(String peer) {
+    final r = _room;
+    return r != null && !away && r.ready(peer) &&
+        (r.speakingUntil[peer] ?? 0) > r.clock.elapsedMilliseconds;
+  }
+
+  void _expireSpeech(_Room r) {
+    if (!identical(_room, r)) return;
+    final now = r.clock.elapsedMilliseconds;
+    final before = r.speakingUntil.length;
+    r.speakingUntil.removeWhere((_, until) => until <= now);
+    r.speechExpiry = null;
+    if (r.speakingUntil.isNotEmpty) {
+      final delay = r.speakingUntil.values.reduce(min) - now;
+      r.speechExpiry = Timer(Duration(milliseconds: delay), () => _expireSpeech(r));
+    }
+    if (r.speakingUntil.length != before) notifyListeners();
+  }
+
   String? mediaRoute(String peer) =>
       connected(peer) ? _room?.incomingRoute[peer] : null;
 
@@ -480,6 +502,15 @@ class GroupCalls extends ChangeNotifier {
       r.identities[peer] = _core.contactOf(peer)?.ik;
     }
     _room = r;
+    r.player.onVoice = (index) {
+      if (!identical(_room, r) || away || index < 0 || index >= r.members.length) return;
+      final peer = r.members[index];
+      if (!r.peers.contains(peer)) return;
+      final highlight = !speaking(peer);
+      r.speakingUntil[peer] = r.clock.elapsedMilliseconds + 550;
+      if (r.speechExpiry == null) _expireSpeech(r);
+      if (highlight) notifyListeners();
+    };
     _refreshNotice();
     r.invitationTimer = Timer(
       Duration(
@@ -1768,7 +1799,13 @@ class GroupCalls extends ChangeNotifier {
     try {
       await audio.fallback().timeout(const Duration(seconds: 5));
     } catch (_) {
-      if (identical(_room, r)) {
+      if (!identical(_room, r)) return;
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      if (!identical(_room, r)) return;
+      try {
+        await audio.fallback().timeout(const Duration(seconds: 5));
+      } catch (_) {
+        if (!identical(_room, r)) return;
         _leave(reason: 'mic');
         _report('err_call_mic');
       }
@@ -1897,6 +1934,7 @@ class GroupCalls extends ChangeNotifier {
     r.deadline?.cancel();
     // The host has not sent invitations when cancelling the initial prompt.
     if (!r.host || r.joined) _all(r, 'leave');
+    r.speechExpiry?.cancel();
     _room = null;
     if (_core.mesh.isNative) {
       fire(_camera.stop());

@@ -445,7 +445,10 @@ class Calls {
       final audio = c.audio!;
       if (audio is OpusCallAudio) {
         audio.onRouteChanged = () {
-          if (identical(_cur, c) && c.live) js.fire(speaker());
+          if (identical(_cur, c) && c.live) {
+            c.nextRouteCheck = _elapsed + 1500;
+            js.fire(speaker());
+          }
         };
         audio.onSystemEnd = () {
           if (identical(_cur, c) && !c.done) hangup();
@@ -837,7 +840,15 @@ class Calls {
     try {
       await c.audio!.fallback().timeout(const Duration(seconds: 5));
     } catch (_) {
-      if (identical(_cur, c) && c.live) _finish(c, 'mic', 'end');
+      // A Bluetooth handoff can temporarily remove both input devices.
+      if (!identical(_cur, c) || !c.live || c.done) return;
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      if (!identical(_cur, c) || !c.live || c.done) return;
+      try {
+        await c.audio!.fallback().timeout(const Duration(seconds: 5));
+      } catch (_) {
+        if (identical(_cur, c) && c.live) _finish(c, 'mic', 'end');
+      }
     } finally {
       c.recoveringMic = false;
     }

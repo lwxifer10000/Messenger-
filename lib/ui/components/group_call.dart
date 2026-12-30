@@ -439,6 +439,10 @@ class _GroupOverlayState extends State<GroupOverlay> {
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
                                 color: c.surface2,
+                                border: Border.all(
+                                  color: calls.speaking(peer) ? c.accent : c.surface2,
+                                  width: 2,
+                                ),
                                 borderRadius: BorderRadius.circular(
                                   kRadiusCard,
                                 ),

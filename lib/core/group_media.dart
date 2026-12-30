@@ -4,20 +4,35 @@ import 'call_audio_engine.dart';
 import 'call_video.dart';
 import '../crypto/call_frame_encryption.dart';
 
+// Only track local activity, never store decoded audio or send level metadata.
+bool groupVoiceActivity(Int16List samples) {
+  if (samples.isEmpty) return false;
+  var energy = 0;
+  for (var i = 0; i < samples.length; i += 4) {
+    final sample = samples[i];
+    energy += sample * sample;
+  }
+  return energy > ((samples.length + 3) ~/ 4) * 420 * 420;
+}
+
 /// Separate Opus state per source. Android mixes the streaming AudioTracks.
 class GroupPlayout {
   static const channel = MethodChannel('messenger/callVideo');
   final _decoders = <int, OpusDec>{};
   bool _closed = false;
+  void Function(int)? onVoice;
   Future<void> play(int source, Uint8List packed) async {
     if (_closed) return;
     final frames = unpackFrames(packed);
     final decoder = _decoders.putIfAbsent(source, groupDecoder);
     final pcm = BytesBuilder(copy: true);
+    var active = false;
     for (final frame in frames) {
       final s = decoder.decode(frame);
+      active = active || groupVoiceActivity(s);
       pcm.add(Uint8List.sublistView(s));
     }
+    if (active) onVoice?.call(source);
     await channel.invokeMethod<void>('groupPlay', {
       'source': source,
       'pcm': pcm.takeBytes(),
@@ -27,6 +42,7 @@ class GroupPlayout {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    onVoice = null;
     for (final d in _decoders.values) {
       d.destroy();
     }

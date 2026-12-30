@@ -51,6 +51,28 @@ class SlowMesh extends FakeMesh {
 }
 
 void main() {
+  test('222 local voice level ignores silence and detects sustained audio', () {
+    expect(groupVoiceActivity(Int16List(960)), isFalse);
+    expect(groupVoiceActivity(Int16List.fromList(List.filled(960, -900))), isTrue);
+    expect(groupVoiceActivity(Int16List(0)), isFalse);
+  });
+  test('222 warm Tor fallback and adaptive XFTP polling', () {
+    for (final mobile in [true, false]) {
+      expect(reserveDelayMs(mobile: mobile, hot: true),
+          lessThan(reserveDelayMs(mobile: mobile, hot: false)));
+    }
+    for (final power in [true, false]) {
+      for (final call in [true, false]) {
+        for (final queued in [true, false]) {
+          for (final mobile in [true, false]) {
+            expect(XftpTransfers.pollingLimit(conserve: power, call: call,
+                mobile: mobile, queued: queued),
+                power || call ? 1 : mobile || queued ? 2 : 3);
+          }
+        }
+      }
+    }
+  });
   test('221 group camera budget protects voice without slowing healthy peers', () {
     int gap({bool conserve = false, bool complete = true, int peers = 2,
         bool slow = false}) => groupCaptureInterval(conserve: conserve,

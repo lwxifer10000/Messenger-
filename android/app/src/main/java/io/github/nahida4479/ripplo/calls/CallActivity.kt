@@ -32,13 +32,20 @@ class CallActivity : Activity() {
         const val EXTRA_PEER = "peer"
         const val EXTRA_UNTIL = "until"
         const val EXTRA_TOKEN = "token"
-        private var current: WeakReference<CallActivity>? = null
+        @Volatile private var current: WeakReference<CallActivity>? = null
 
         @JvmStatic
         fun dismiss() {
-            current?.get()?.let { activity -> activity.runOnUiThread { activity.finish() } }
+            val activity = current?.get() ?: return
+            val presentation = activity.presentation ?: return
+            activity.runOnUiThread {
+                if (current?.get() === activity && activity.presentation === presentation &&
+                    !activity.isFinishing) activity.finish()
+            }
         }
     }
+
+    @Volatile private var presentation: Intent? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -50,7 +57,6 @@ class CallActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
         render(intent)
     }
 
@@ -60,9 +66,12 @@ class CallActivity : Activity() {
         val token = incoming.getStringExtra(EXTRA_TOKEN)
         val title = incoming.getStringExtra(EXTRA_TITLE)
         if (callId == null || peer == null || token == null || !Opener.matches(token, peer, callId)) {
-            finish()
+            // An obsolete full-screen intent cannot replace a newer live offer.
+            if (presentation == null) finish()
             return
         }
+        presentation = incoming
+        setIntent(incoming)
         fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
         val density = resources.displayMetrics.density
         val root = LinearLayout(this)

@@ -98,7 +98,10 @@ class _TransferCenterState extends State<TransferCenter> {
   int checked = 0, unavailable = 0;
   bool compared = false;
 
-  bool get reusable => allowed && completeIndex && !running &&
+  final owners = <String, String>{};
+  int sinceFilter = 0;
+  bool get reusable => completeIndex && sameSearch;
+  bool get sameSearch => allowed && !running &&
       scannedQuery == search.text.trim() && revision == core.db.catalogRevision;
 
   Future<void> moveWindow(List<AttachmentInfo> recent, int next) async {
@@ -118,6 +121,7 @@ class _TransferCenterState extends State<TransferCenter> {
     }
   }
 
+  bool pendingScroll = false;
   Future<void> extend(List<AttachmentInfo> recent) async {
     if (!reusable || offset + shown >= recent.length || shown >= 96) return;
     final ticket = generation;
@@ -131,27 +135,47 @@ class _TransferCenterState extends State<TransferCenter> {
   }
 
   Future<void> compareFiles(List<AttachmentInfo> items) async {
-    if (!reusable) return;
+    if (!sameSearch) return;
     final ticket = ++generation;
     final db = core.db;
     bool valid() => ticket == generation && allowed && identical(core.dbOrNull, db) &&
         revision == db.catalogRevision;
     final sizes = <int, int>{};
-    for (final item in items) {
-      sizes[item.size] = (sizes[item.size] ?? 0) + 1;
+    Future<void> walk(Future<void> Function(AttachmentInfo) visit) async {
+      if (completeIndex) {
+        for (final item in items) {
+          if (!valid()) return;
+          await visit(item);
+        }
+        return;
+      }
+      // Scan encrypted pages twice, keeping only size counts, IDs and hashes.
+      for (final peer in summaries.keys.toList()) {
+        if (!valid()) return;
+        final chat = core.chatOf(peer);
+        if (chat == null || !visible(chat)) continue;
+        await db.fileSummary(peer, current: () => valid() && visible(chat),
+            hidden: (id) => hidden(chat, id), query: scannedQuery ?? '',
+            kind: kind, transfer: phase, minBytes: large ? 10485760 : 0,
+            since: sinceFilter, limit: 0, visit: visit);
+      }
     }
+    var finished = false;
     setState(() {
       running = true;
       checked = unavailable = 0;
       compared = false;
     });
     try {
-      for (final item in items) {
+      await walk((item) async {
+        sizes[item.size] = (sizes[item.size] ?? 0) + 1;
+      });
+      await walk((item) async {
         if (!valid()) return;
         final chat = core.chatOf(item.peer);
-        if (sizes[item.size] == 1 || chat == null) continue;
+        if ((sizes[item.size] ?? 0) < 2 || chat == null) return;
         bool current() => valid() && visible(chat) && !hidden(chat, item.id);
-        if (!current()) continue;
+        if (!current()) return;
         String? hash = hashes[item.id];
         try {
           if (hash == null && item.blob != null && item.size <= 20971520) {
@@ -166,22 +190,29 @@ class _TransferCenterState extends State<TransferCenter> {
         } catch (_) {
           // Missing or unauthenticated files are never marked as identical.
         }
-        if (!current()) continue;
+        if (!current()) return;
         if (hash != null) {
           hashes[item.id] = hash;
+          owners[item.id] = item.peer;
           checked++;
         } else {
           unavailable++;
         }
         if ((checked + unavailable) % 8 == 0) setState(() {});
-      }
+      });
+      finished = true;
+    } catch (_) {
+      if (ticket == generation) failed = true;
     } finally {
       if (mounted && ticket == generation) {
-        final ok = valid();
+        final ok = finished && valid();
         setState(() {
           running = false;
           compared = ok;
-          if (!ok) hashes.clear();
+          if (!ok) {
+            hashes.clear();
+            owners.clear();
+          }
         });
       }
     }
@@ -290,11 +321,15 @@ class _TransferCenterState extends State<TransferCenter> {
     if (chat != null && visible(chat)) Navigator.pop(context, id);
   }
 
-  void pickingReset() {
+  void pickingReset({bool keepComparison = false}) {
     confirmClean = selecting = false;
     picked.clear();
-    hashes.clear();
-    compared = completeIndex = false;
+    if (!keepComparison) {
+      hashes.clear();
+      owners.clear();
+      compared = false;
+    }
+    completeIndex = false;
     offset = 0;
     shown = pageSize;
   }
@@ -306,15 +341,17 @@ class _TransferCenterState extends State<TransferCenter> {
     releaseImages();
     if (!paging) pages.clear();
     final query = search.text.trim();
+    final keep = paging && compared && sameSearch;
     scannedQuery = query;
     revision = db.catalogRevision;
-    final since = month ? DateTime.now().subtract(const Duration(days: 30)).millisecondsSinceEpoch : 0;
+    if (!paging) sinceFilter = month ? DateTime.now().subtract(const Duration(days: 30)).millisecondsSinceEpoch : 0;
+    final since = sinceFilter;
     bool current() => ticket == generation && allowed && identical(core.dbOrNull, db);
     setState(() {
       traffic = null;
       storage = null;
       stale = 0;
-      pickingReset();
+      pickingReset(keepComparison: keep);
       summaries.clear();
       running = true;
       scanned = failed = false;
@@ -449,9 +486,18 @@ class _TransferCenterState extends State<TransferCenter> {
       final sum = chosen.fold<int>(0, (n, f) => n + f.size);
       final more = totals.fold<int>(0, (n, e) => n + e.value.matches) > start + shown;
       final seen = <String>{};
+      final visibleIds = recent.map((item) => item.id).toSet();
+      if (compared && sameSearch) {
+        for (final entry in owners.entries) {
+          final chat = chats[entry.value];
+          if (chat != null && visible(chat) && !hidden(chat, entry.key)) {
+            visibleIds.add(entry.key);
+          }
+        }
+      }
       final duplicates = <String>{
-        for (final f in recent)
-          if (hashes[f.id] case final hash?)
+        for (final id in visibleIds)
+          if (hashes[id] case final hash?)
             if (!seen.add(hash)) hash,
       };
       final types = <String?, String>{
@@ -461,9 +507,21 @@ class _TransferCenterState extends State<TransferCenter> {
       return NotificationListener<ScrollUpdateNotification>(
         onNotification: (event) {
           if (event.depth == 0 && (event.scrollDelta ?? 0) > 0 &&
-              event.metrics.extentAfter < 160 && more && reusable && shown < 96) {
+              event.metrics.extentAfter < 160 && more && sameSearch && !pendingScroll &&
+              !selecting && event.metrics.axis == Axis.vertical) {
+            pendingScroll = true;
+            final ticket = generation;
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted && reusable && !selecting) unawaited(extend(recent));
+              pendingScroll = false;
+              if (!mounted || ticket != generation || !sameSearch || selecting) return;
+              if (reusable && shown < 96) {
+                unawaited(extend(recent));
+              } else if (reusable) {
+                unawaited(moveWindow(recent, start + shown));
+              } else if (window.isNotEmpty) {
+                pages.add((window.last.ts, window.last.id));
+                unawaited(scan(paging: true));
+              }
             });
           }
           return false;
@@ -564,10 +622,10 @@ class _TransferCenterState extends State<TransferCenter> {
                   selected = e.key;
                   unawaited(scan());
                 }),
-            if (reusable && recent.length > 1)
+            if (sameSearch && (recent.length > 1 || pages.isNotEmpty))
               RBtn(sm: true, text: _tr('Compară toate rezultatele', 'Compare all results'),
                 onTap: () => compareFiles(recent)),
-            if (compared && reusable)
+            if (compared && sameSearch)
               RSheetText('${_tr("Verificate", "Checked")} · $checked · ${_tr("Indisponibile", "Unavailable")} · $unavailable'),
             if (window.isNotEmpty)
               RBtn(sm: true, text: selecting
@@ -585,8 +643,8 @@ class _TransferCenterState extends State<TransferCenter> {
               ]),
             RSection('${_tr("Rezultate", "Matches")} · ${pages.isEmpty ? start + window.length : pages.length * pageSize + window.length}'),
             if (!completeIndex && pages.isEmpty && recent.length >= cacheLimit)
-              RSheetText(_tr('Restrânge filtrele pentru a compara fișierele.',
-                  'Narrow the filters to compare files.')),
+              RSheetText(_tr('Compararea include toate paginile și poate dura.',
+                  'Comparison covers all pages and may take some time.')),
             for (final item in window)
               REntry(item.kind == 'image' ? LucideIcons.picture : LucideIcons.folder,
                 item.name.isEmpty ? types[item.kind]! : item.name,

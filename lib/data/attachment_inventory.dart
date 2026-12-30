@@ -30,6 +30,7 @@ extension AttachmentInventory on Db {
     String query = '',
     String? kind,
     int limit = 60,
+    Future<void> Function(AttachmentInfo)? visit,
     (int, String)? after,
     int minBytes = 0,
     int since = 0,
@@ -100,9 +101,14 @@ extension AttachmentInventory on Db {
           continue;
         }
         result.matches++;
-        result.recent.add((peer: peer, id: id, kind: type, name: name,
+        final AttachmentInfo item = (peer: peer, id: id, kind: type, name: name,
             size: size, ts: timestamp, transfer: phase,
-            incoming: incoming, repeated: duplicate, blob: stored));
+            incoming: incoming, repeated: duplicate, blob: stored);
+        if (visit != null) {
+          if (!current()) return null;
+          await visit(item);
+        }
+        if (limit > 0) result.recent.add(item);
       }
       if (result.recent.length > limit) trim();
       await Future<void>.delayed(Duration.zero);

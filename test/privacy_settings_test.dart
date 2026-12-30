@@ -57,6 +57,13 @@ void main() {
     s['privateAlerts'] = 'false';
     expect(s.privateAlerts, isTrue);
   });
+  test('222 redact quoted IDs and location fields', () {
+    final safe = privateDiagnostic('{"peerId":"Alice"}\nlatitude=44.11\ncallId=abc\nqueued=2');
+    for (final value in ['Alice', '44.11', 'abc']) {
+      expect(safe, isNot(contains(value)));
+    }
+    expect(safe, contains('queued=2'));
+  });
   test('221 keep ICE credentials and local keys out of diagnostics', () {
     final safe = privateDiagnostic('a=ice-pwd:shortPass\nxfKey=keyTest\nlocalKey=valueTest\nqueued=2');
     for (final item in ['shortPass', 'keyTest', 'valueTest']) {

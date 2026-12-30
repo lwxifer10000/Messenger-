@@ -3,6 +3,13 @@ part of 'messenger_core.dart';
 /// Native SimpleX file items live on a specific paired lane. A receipt is
 /// emitted only after the local encrypted file has been fully authenticated.
 class XftpTransfers {
+  static int pollingLimit({required bool conserve, required bool call,
+      required bool mobile, required bool queued}) {
+    if (call || conserve) return 1;
+    if (mobile || queued) return 2;
+    return 3;
+  }
+
   XftpTransfers._(this._core);
   final _Base _core;
   final _rates = <String, (int, int, int, int)>{};
@@ -24,7 +31,7 @@ class XftpTransfers {
   void _sample(Msg m, SxFile f) {
     final bytes = f.transferred;
     final old = _rates[m.id];
-    if (bytes == null || bytes == f.size) {
+    if (bytes == null || bytes < 0 || bytes >= f.size) {
       if (_rates.remove(m.id) != null) _core.state.touch();
       return;
     }
@@ -39,7 +46,7 @@ class XftpTransfers {
     final measured = old != null && old.$2 == f.size && bytes > old.$1 && dt >= 500 && dt <= 10000
         ? (bytes - old.$1) * 1000 ~/ dt : 0;
     final speed = old != null && old.$2 == f.size && old.$4 > 0 && measured > 0
-        ? (old.$4 * 2 + measured) ~/ 3 : measured;
+        ? (dt >= 4000 ? measured : (old.$4 * 2 + measured) ~/ 3) : measured;
     _rates[m.id] = (bytes, f.size, now, speed);
     if (old == null || bytes != old.$1 || speed != old.$4) _core.state.touch();
   }
@@ -292,8 +299,14 @@ class XftpTransfers {
       } else {
         // Bound native status reads during a bulk restore. Receipts and
         // explicit user actions bypass the background polling budget.
-        if (_inFlight.length >= 3 && m['xfReceiptPending'] != true) {
-          _schedule(m, 2);
+        final budget = pollingLimit(
+          conserve: _mobile._lowPower,
+          call: _core.state.call != null || _core.groupCalls.busy,
+          mobile: _core.internet.path == InternetPath.mobile,
+          queued: _core.state.outbox.isNotEmpty,
+        );
+        if (_inFlight.length >= budget && m['xfReceiptPending'] != true) {
+          _schedule(m, _mobile._lowPower ? 4 : 2);
           return;
         }
         fire(_poll(m));

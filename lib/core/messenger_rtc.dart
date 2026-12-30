@@ -1,5 +1,9 @@
 part of 'messenger_core.dart';
 
+// A negotiated warm onion route needs less time than a cold startup.
+int reserveDelayMs({required bool mobile, required bool hot}) =>
+    hot ? (mobile ? 1500 : 3000) : (mobile ? 4000 : 7000);
+
 class _RtcSession {
   _RtcSession(this.peer, this.id, this.caller);
   final String peer, id;
@@ -966,9 +970,11 @@ class SimplexCalls {
         }
         s.deadline?.cancel();
         s.deadline = Timer(
-          Duration(seconds: _core.internet.path == InternetPath.mobile
-              ? (s.hot ? 2 : 4) : (s.hot ? 4 : 7)),
-          () => _propose(s),
+          Duration(milliseconds: reserveDelayMs(
+              mobile: _core.internet.path == InternetPath.mobile, hot: s.hot)),
+          () {
+            if (needed() && !s.reserve && _eligible(s)) _propose(s);
+          },
         );
       }
       return _negotiate(s, null, {

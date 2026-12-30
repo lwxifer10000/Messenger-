@@ -18,6 +18,25 @@ HistoryRow document(int n) => {
 void main() {
   setUpAll(setUpGoldens);
 
+  test('222 comparison visits filtered pages without retaining filenames', () async {
+    final db = Db(MemoryRawStore(), Vault(List.filled(32, 6)));
+    addTearDown(db.close);
+    for (var i = 0; i < 145; i++) {
+      await db.putMsg(document(i));
+    }
+    final seen = <String>{};
+    final summary = await db.fileSummary('peer', current: () => true,
+        hidden: (id) => id == 'doc102', limit: 0, since: 32, query: 'pdf',
+        visit: (item) async { expect(seen.add(item.id), isTrue); });
+    expect(summary!.recent, isEmpty);
+    expect(seen.length, 112);
+    expect(seen, isNot(contains('doc102')));
+    var count = 0;
+    expect(await db.fileSummary('peer', current: () => count < 4,
+        hidden: (_) => false, limit: 0, visit: (_) async { count++; }), isNull);
+    expect(count, 4);
+  });
+
   test('220 encrypted catalog pages, ties, updates, deletion and filters', () async {
     final raw = MemoryRawStore();
     final vault = Vault(List.filled(32, 7));

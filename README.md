@@ -1,4 +1,14 @@
-# Messenger 0.66.221 · candidat Android ARM64
+# Messenger 0.66.222 · candidat Android ARM64
+
+Pachetul Stable este `org.meshchat.messenger.stable` (6822). Compilarea din Actions produce un APK nesemnat.
+
+- Apeluri cu protecție împotriva închiderii unei invitații noi de către un eveniment vechi. Reîncercare limitată la schimbarea intrării audio și trecere mai rapidă la ruta Tor pregătită.
+- Activitatea audio din grup se estimează local din nivelul sunetului. Zgomotul poate declanșa indicatorul.
+- Compararea galeriei parcurge și colecțiile mai mari de 2.048 de rezultate. Datele de comparare rămân volatile.
+- Verificările de stare XFTP se adaptează la apeluri, energie, rețea și coada de mesaje. Limita protocolului rămâne 999.900.000 de octeți. API-ul integrat permite anularea, fără pauză nativă garantată.
+- Verificarea statică a adreselor STUN și TURN include bibliotecile native. Verificarea traficului pe dispozitive rămâne separată.
+
+## Istoric 0.66.221
 
 Pachetul Stable este `org.meshchat.messenger.stable` (6821). Compilarea din Actions produce un APK nesemnat. Pentru actualizarea de la 0.66.220 este necesară semnarea cu aceeași cheie. Păstrează datele aplicației.
 
