@@ -2105,115 +2105,6 @@ class MobileFallback {
 
   bool _idleQueued = false;
 
-  void _idleExit() {
-    if (_idleQueued || !_background || !_maintain || offline) return;
-    _idleQueued = true;
-    Timer.run(() {
-      _idleQueued = false;
-      _processIdleExit();
-    });
-  }
-
-  void _processIdleExit() {
-    if (!_background || !_maintain || offline) return;
-    for (final binding in _private.values) {
-      binding.link.wakeNostr(recovery: true);
-    }
-    // Keep the background policy and any transport retry deadlines. Mark an
-    // inbox pass even if a native query is still in flight.
-    _notified = true;
-    _lastInbox = _lastSync = _lastProbeScan = 0;
-    _idleSweeps = 0;
-    _resumeInbox();
-    fire(sync());
-  }
-
-  void _visibility(Map<String, Object?> event) {
-    final background = event['background'];
-    if (_closed) return;
-    final previousPower = _lowPower;
-    if (event['lowPower'] is bool) _lowPower = event['lowPower'] == true;
-    if (background is! bool || background == _background) {
-      // Battery Saver can change without a visibility transition.
-      if (_background && previousPower != _lowPower && enabled) {
-        _scheduleMaintenance();
-      }
-      return;
-    }
-    _background = background;
-    _idleSweeps = 0;
-    if (!background) {
-      _nextContactSnapshot = 0;
-      _lastProbeScan = 0;
-      _resumeInbox();
-      for (final binding in _private.values) {
-        binding.link.wakeNostr(recovery: true);
-      }
-    }
-    if (!enabled) {
-      if (_privateAllowed) {
-        _watch();
-        if (!background) fire(sync());
-      }
-      return;
-    }
-    _watch();
-    if (background) {
-      // Flush the last foreground inbox/outbox race before idle backoff.
-      if (_core.state.settings.backgroundRelay && !offline && _pendingTraffic) {
-        _notified = true;
-        _lastSync = 0;
-        fire(sync());
-      }
-      return;
-    }
-    // Even a short absence can swallow the native activity event. Queue an
-    // inbox pass, including if sync is currently awaiting a native command.
-    _notified = true;
-    final away = event['awayMs'];
-    if (away is int && away >= 15000) {
-      // Android reports route changes independently. On a healthy route a
-      // foreground transition should not tear down every SMP subscription.
-      final cutoff =
-          _retryClock.elapsedMilliseconds -
-          _sampler.freshnessMs(
-            _lanes.values.fold<int>(0, (n, l) => n + l.length),
-            _core.tm('smpHealth'),
-          );
-      final recent = <int>{
-        for (final entry in _observedAt.entries)
-          if (entry.value >= cutoff && _subscriptions[entry.key] == true)
-            entry.key.$1,
-      };
-      if (failed ||
-          offline ||
-          _reported != _epoch ||
-          _client?.running != true ||
-          _receiver == null ||
-          suspended != 0 ||
-          _deferredRebind ||
-          _ready.isEmpty ||
-          !_ready.values.every(
-            (peer) =>
-                recent.contains(peer) ||
-                _subscriptions.entries.any((e) => e.key.$1 == peer && e.value),
-          )) {
-        _network();
-        return;
-      }
-      // Expired positive evidence is a reason for a targeted probe,
-      // not for resetting every active subscription.
-      for (final entry in _ready.entries) {
-        if (!recent.contains(entry.value) && _recentChecks.length < 512) {
-          _recentChecks[entry.key] = _retryClock.elapsedMilliseconds + 45000;
-        }
-      }
-      _lastSync = 0;
-      _nextHealth = 0;
-    }
-    fire(sync());
-  }
-
   void _listen(SimplexChat engine) {
     if (_receiver != null ||
         _retryClock.elapsedMilliseconds < _receiverRetryAt) {
@@ -2266,28 +2157,10 @@ class MobileFallback {
     _watch();
   }
 
-  void _watch() {
-    _scheduleMaintenance();
-    _core.state.touch();
-  }
-
   int _quietPolls = 0, _calm = 0;
   int _idleStart = 0, _idleEvents = 0, _warningUntil = 0;
   bool get frequentWakes => _retryClock.elapsedMilliseconds < _warningUntil;
 
-  void _observeWake() {
-    final clock = _retryClock.elapsedMilliseconds;
-    if (!_background || _interactive || _receiver == null ||
-        _receipts.isNotEmpty || _negotiating || _hasWork) {
-      _idleStart = _idleEvents = 0;
-      return;
-    }
-    if (_idleEvents++ == 0) _idleStart = clock;
-    final elapsed = clock - _idleStart;
-    if (elapsed < 60000) return;
-    if (_idleEvents * 1000 > elapsed) _warningUntil = clock + 120000;
-    _idleEvents = 0;
-  }
   int _extraPages = 0;
 
   // A timed-out native response must never update a newer route. Use the

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_state.dart';
+import '../../core/direct_document.dart' show documentChannel;
 import '../../core/messenger_core.dart' show Core;
 import '../../data/app_database.dart';
 import '../../data/attachment_file_cache.dart' show playbackEpoch;
@@ -63,6 +64,7 @@ class _TransferCenterState extends State<TransferCenter> {
       }
     }
   }
+  (int, int)? traffic;
   bool running = false, failed = false, scanned = false;
   String? selected, kind;
   late final AppLifecycleListener life;
@@ -90,6 +92,7 @@ class _TransferCenterState extends State<TransferCenter> {
     releaseImages();
     search.clear();
     setState(() {
+      traffic = null;
       summaries.clear();
       running = scanned = failed = false;
       selected = null;
@@ -125,11 +128,23 @@ class _TransferCenterState extends State<TransferCenter> {
     final query = search.text.trim();
     bool current() => ticket == generation && allowed && identical(core.dbOrNull, db);
     setState(() {
+      traffic = null;
       summaries.clear();
       running = true;
       scanned = failed = false;
     });
     try {
+      try {
+        final data = await documentChannel.invokeMethod<Object?>('appTraffic')
+            .timeout(const Duration(seconds: 1));
+        if (!current()) return;
+        if (data case [int rx, int tx] when rx >= 0 && tx >= 0) {
+          setState(() => traffic = (rx, tx));
+        }
+      } catch (_) {
+        // Traffic counters are optional and independent of file history.
+      }
+      if (!current()) return;
       final chats = state.chats.toList();
       for (final chat in chats) {
         if (!current()) return;
@@ -182,7 +197,11 @@ class _TransferCenterState extends State<TransferCenter> {
     listenable: Listenable.merge([state, core.documents]),
     builder: (context, _) {
       final title = _tr('Transferuri și fișiere', 'Transfers and files');
-      if (!allowed) return const SizedBox.shrink();
+      if (!allowed) {
+        return RSheet(onDismiss: () => Navigator.pop(context), children: [
+          RBtn(text: t('close'), onTap: () => Navigator.pop(context)),
+        ]);
+      }
       final chats = {for (final c in state.chats) if (!c.vaultHidden && !c.excluded) c.id: c};
       final active = core.documents.current;
       final queued = state.outbox.values.where((m) =>
@@ -221,13 +240,19 @@ class _TransferCenterState extends State<TransferCenter> {
                 chats[m.chatId]!.name, onTap: () => open(m.chatId),
                 subtitle: RHint([
                   'XFTP', fileSizeLabel(m.att?.size ?? 0),
-                  if (core.xftp.progress(m) case final sample?) '${sample.percent}%',
+                  if (core.xftp.progress(m) case final sample?) ...[
+                    '${sample.percent}%',
+                    if (sample.speed > 0) '${fileSizeLabel(sample.speed)}/s',
+                    if (sample.seconds case final int seconds) transferTime(seconds),
+                  ],
                   if (m['xfReceiptPending'] == true) _tr('Confirmare', 'Receipt'),
                 ].join(' · '))),
           ]),
           RSection(_tr('Galerie și spațiu', 'Gallery and storage')),
           RSheetText(_tr('Analiză locală la cerere. Dimensiunile sunt cele ale atașamentelor din istoric, fără traficul de rețea sau spațiul liber pe disc.',
               'On-demand local scan. Sizes describe attachments in history. Network overhead and free disk space are excluded.')),
+          if (traffic case (final rx, final tx))
+            RSheetText('${_tr("Trafic total al aplicației de la pornirea telefonului", "App traffic since device boot")} · ↓ ${fileSizeLabel(rx)} · ↑ ${fileSizeLabel(tx)}'),
           RField(hint: _tr('Caută în numele fișierelor', 'Search file names'),
             controller: search, privateInput: true, enabled: !running,
             onSubmitted: (_) => scan()),

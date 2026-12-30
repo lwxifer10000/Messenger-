@@ -14,12 +14,13 @@ void main() {
   testWidgets('people refresh pauses off route and in background', (
     tester,
   ) async {
+    final radarState = RipploState();
     final mesh = FakeMesh();
     bridge.mesh = mesh;
     int reads() => mesh.calls.where((name) => name == 'getNeighbors').length;
     await pumpScreen(
       tester,
-      PeopleView(state: RipploState()),
+      PeopleView(state: radarState),
       theme: Brightness.light,
     );
     await tester.pump(const Duration(seconds: 3));
@@ -50,10 +51,18 @@ void main() {
     nav.pop();
     await tester.pumpAndSettle();
     expect(reads(), 5);
+    radarState.settings['nearbyOff'] = true;
+    await tester.pump();
+    mesh.notifyNeighbors();
+    await tester.pump(const Duration(seconds: 32));
+    expect(reads(), 5);
+    radarState.settings['nearbyOff'] = false;
+    await tester.pump();
+    expect(reads(), 6);
     await tester.tap(find.byKey(const ValueKey('people.back')));
     await tester.pump();
     await tester.pump(const Duration(seconds: 20));
-    expect(reads(), 5);
+    expect(reads(), 6);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

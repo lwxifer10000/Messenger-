@@ -258,7 +258,7 @@ class Db {
 
   static bool tracksFile(Map m) =>
       !retiredCopy(m) && m['unsent'] != true &&
-      m['deliveryRoute'] == 'xftp' &&
+      m['deliveryRoute'] == 'xftp' && m['xfDetached'] != true &&
       (m['status'] == 'xftpSending' || m['status'] == 'xftpUnknown' ||
           m['xfDownloading'] == true || m['xfReceiptPending'] == true);
 
@@ -269,9 +269,24 @@ class Db {
     final rows = <HistoryRow>[];
     for (final key in await keysByPrefix('transfers', 'xf219')) {
       final id = key.substring('xf219/'.length);
-      final row = reset ? null : await get('messages', id);
+      final row = await get('messages', id);
       if (row is HistoryRow && row['id'] == id && tracksFile(row)) {
-        rows.add(row);
+        if (reset) {
+          // A later history load must not revive an old native item.
+          row['xfDetached'] = true;
+          for (final field in const [
+            'xfLane', 'xfItem', 'xfFile', 'xfDownloading', 'xfReceiptPending',
+          ]) {
+            row.remove(field);
+          }
+          if (row['status'] == 'xftpSending') row['status'] = 'xftpUnknown';
+          if (row['xfSaved'] != true && row['localFile'] == null) {
+            row['attachmentMissing'] = true;
+          }
+          await putMsg(row);
+        } else {
+          rows.add(row);
+        }
       } else {
         await del('transfers', key);
       }

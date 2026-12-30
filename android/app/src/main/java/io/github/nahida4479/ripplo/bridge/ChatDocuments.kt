@@ -340,6 +340,13 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
 
     @Suppress("DEPRECATION")
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        if (call.method == "appTraffic") {
+            val uid = android.os.Process.myUid()
+            val rx = android.net.TrafficStats.getUidRxBytes(uid)
+            val tx = android.net.TrafficStats.getUidTxBytes(uid)
+            result.success(if (rx >= 0 && tx >= 0) listOf(rx, tx) else null)
+            return
+        }
         if (call.method == "privateVideo"  || call.method == "privateImage") {
             val ctx = host?.activity?.applicationContext ?: return result.error("unavailable", null, null)
             val bytes = call.arguments as? ByteArray ?: return result.error("invalid", null, null)

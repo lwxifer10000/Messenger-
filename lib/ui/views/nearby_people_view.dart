@@ -118,6 +118,7 @@ class _PeopleViewState extends State<PeopleView> {
   @override
   void initState() {
     super.initState();
+    _state.addListener(_policy);
     widget.lock?.addListener(_syncPolling);
     _lifecycle = AppLifecycleListener(onStateChange: (_) => _syncPolling());
   }
@@ -132,6 +133,11 @@ class _PeopleViewState extends State<PeopleView> {
   @override
   void didUpdateWidget(PeopleView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.state != widget.state) {
+      (oldWidget.state ?? api.state).removeListener(_policy);
+      _stopPolling();
+      _state.addListener(_policy);
+    }
     if (oldWidget.lock != widget.lock) {
       oldWidget.lock?.removeListener(_syncPolling);
       widget.lock?.addListener(_syncPolling);
@@ -139,9 +145,18 @@ class _PeopleViewState extends State<PeopleView> {
     _syncPolling();
   }
 
+  bool _disabled = false;
+
+  void _policy() {
+    if (_disabled != (_state.settings.maximum || _state.settings.nearbyOff)) {
+      _syncPolling();
+    }
+  }
+
   void _syncPolling() {
+    _disabled = _state.settings.maximum || _state.settings.nearbyOff;
     final state = WidgetsBinding.instance.lifecycleState;
-    if (!widget.live ||
+    if (_disabled || !widget.live ||
         _mode != 1 ||
         widget.lock?.locked == true ||
         !_current ||
@@ -162,6 +177,7 @@ class _PeopleViewState extends State<PeopleView> {
 
   @override
   void dispose() {
+    _state.removeListener(_policy);
     _stopPolling();
     widget.lock?.removeListener(_syncPolling);
     _lifecycle.dispose();

@@ -2033,7 +2033,7 @@ abstract class _Base {
         await _recoverUnlistedChats();
       }
       await recoverOutbox(reset: restored);
-      await xftp._restoreChecks(restored);
+      if (restored) await db.fileChecks(reset: true);
       if (state.settings.maximum) await _pinTorOutbox();
       // Serialize local recovery with incoming chunks, without waiting for a peer.
       if (restored) {
@@ -2098,6 +2098,7 @@ abstract class _Base {
       if (!restored) {
         await rtc._restore(false);
         await mobile._restore(false);
+        await xftp._restoreChecks();
       }
     }
     state.ready = true;

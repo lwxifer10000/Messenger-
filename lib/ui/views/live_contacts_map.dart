@@ -187,7 +187,11 @@ class _LiveContactsMapState extends State<LiveContactsMap>
     positions.stop();
     final request = ++generation;
     final fix = await gps.read(chatPoint: true, radar: true);
-    if (!mounted || request != generation || fix == null) return;
+    if (!mounted || request != generation) return;
+    if (fix == null) {
+      setState(() => locating = false);
+      return;
+    }
     if (!widget.visible || widget.local?.active == true) {
       setState(stopGPS);
       return;

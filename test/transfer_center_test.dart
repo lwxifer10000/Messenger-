@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:ripplo/core/direct_document.dart' show documentChannel;
 import 'package:ripplo/crypto/database_vault.dart';
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/ui/components/transfer_center.dart';
@@ -13,6 +14,7 @@ HistoryRow document(int n) => {
 };
 
 void main() {
+  setUpAll(setUpGoldens);
   test('219 encrypted inventory filters recalled, hidden and missing items', () async {
     final db = Db(MemoryRawStore(), Vault(List.filled(32, 4)));
     addTearDown(db.close);
@@ -35,7 +37,8 @@ void main() {
     final raw = MemoryRawStore();
     final vault = Vault(List.filled(32, 3));
     final db = Db(raw, vault);
-    final file = {...document(1), 'deliveryRoute': 'xftp', 'status': 'xftpSending'};
+    final file = {...document(1), 'deliveryRoute': 'xftp', 'status': 'xftpSending',
+      'xfFile': 5, 'xfItem': 8, 'xfLane': 7};
     await db.putMsg(file);
     expect(await db.isQueued('doc1'), isFalse);
     await db.close();
@@ -46,6 +49,12 @@ void main() {
     expect(await reopened.fileChecks(reset: false), isEmpty);
     await reopened.putMsg(file);
     expect(await reopened.fileChecks(reset: true), isEmpty);
+    final detached = await reopened.get('messages', 'doc1') as Map;
+    expect(detached['xfDetached'], isTrue);
+    expect(detached['xfLane'], isNull);
+    expect(detached['xfFile'], isNull);
+    expect(detached['xfItem'], isNull);
+    expect(detached['att'], file['att']);
     expect(await reopened.fileChecks(reset: false), isEmpty);
     await reopened.putMsg(file);
     await reopened.delMsg('doc1');
@@ -59,6 +68,10 @@ void main() {
     addTearDown(() => setLocale(previous));
     final phone = (await tester.runAsync(() => user('Ada')))!;
     final core = phone.core;
+    final bridge = tester.binding.defaultBinaryMessenger;
+    bridge.setMockMethodCallHandler(documentChannel, (call) async =>
+        call.method == 'appTraffic' ? [1024, 2048] : null);
+    addTearDown(() => bridge.setMockMethodCallHandler(documentChannel, null));
     try {
       final s = phone.state;
       s.insecureStorage = false;
@@ -67,10 +80,12 @@ void main() {
       await tester.runAsync(() => core.db.putMsg(document(3)));
       await pumpScreen(tester, TransferCenter(core), theme: Brightness.dark);
       expect(find.text('Analizează'), findsOneWidget);
+      await tester.ensureVisible(find.text('Analizează'));
       await tester.tap(find.text('Analizează'));
       for (var n = 0; n < 6; n++) {
         await tester.pump(const Duration(milliseconds: 50));
       }
+      expect(find.textContaining('Trafic total'), findsOneWidget);
       expect(find.text('Plan 3.PDF'), findsOneWidget);
       s.chats.first['vaultHidden'] = true;
       await tester.pump();

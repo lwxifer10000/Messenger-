@@ -262,8 +262,9 @@ class XftpTransfers {
       final (timer, m) = entry.value;
       if (!_failures.containsKey(m.id) || _active.contains(m.id) ||
           m.unsent || !available(m.chatId) ||
-          (m.status != 'xftpSending' && m['xfDownloading'] != true) ||
-          m['xfSaved'] == true) {
+          (m['xfReceiptPending'] != true &&
+              (m['xfSaved'] == true ||
+                  (m.status != 'xftpSending' && m['xfDownloading'] != true)))) {
         continue;
       }
       timer.cancel();
@@ -273,9 +274,9 @@ class XftpTransfers {
     }
   }
 
-  Future<void> _restoreChecks(bool restored) async {
+  Future<void> _restoreChecks() async {
     final session = _core._delivery;
-    for (final row in await _core.db.fileChecks(reset: restored)) {
+    for (final row in await _core.db.fileChecks(reset: false)) {
       if (session.closed) return;
       final peer = row['chatId'];
       if (peer is! String || _core.chatOf(peer)?.type != 'direct' ||
@@ -295,7 +296,10 @@ class XftpTransfers {
 
   void _resume(Iterable<Msg> messages) {
     for (final m in messages) {
-      if (m.unsent || _active.contains(m.id) || m.externalCopy) continue;
+      if (m.unsent || _active.contains(m.id) || m.externalCopy ||
+          m['xfDetached'] == true) {
+        continue;
+      }
       if (m.status == 'xftpUnknown') {
         _failures.remove(m.id);
         m.status = 'xftpSending';
@@ -486,7 +490,7 @@ class XftpTransfers {
           }) ??
           false;
     }
-    if (m['deliveryRoute'] != 'xftp') return false;
+    if (m['deliveryRoute'] != 'xftp' || m['xfDetached'] == true) return false;
     if (m.from != 'me' && m['xfSaved'] != true) {
       m.remove('xfFailed');
       await _poll(m, accept: true);
