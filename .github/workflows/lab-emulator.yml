@@ -31,7 +31,14 @@ jobs:
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           image="system-images;android-35;google_apis;x86_64"
           "$tools/sdkmanager" --install platform-tools emulator "$image"
-          echo no | "$tools/avdmanager" create avd --name test225 -k "$image" --force
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd="$ANDROID_AVD_HOME/test225.avd"
+          echo no | "$tools/avdmanager" create avd --name test225 -k "$image" -p "$avd" --device pixel_6 --force
+          test -s "$avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avd" > "$ANDROID_AVD_HOME/test225.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx test225
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           "$ANDROID_HOME/emulator/emulator" -accel-check
       - name: Download and identify published ARM64 APKs
@@ -116,6 +123,8 @@ jobs:
         run: |
           set -euo pipefail
           adb start-server
+          "$ANDROID_HOME/emulator/emulator" -list-avds
+          trap 'tail -50 "$RUNNER_TEMP/avd.log"' ERR
           "$ANDROID_HOME/emulator/emulator" -avd test225 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072 -cores 2 -camera-front none -camera-back none > "$RUNNER_TEMP/avd.log" 2>&1 </dev/null &
           pid=$!
           for attempt in {1..120}; do
@@ -125,7 +134,7 @@ jobs:
           done
           adb shell getprop sys.boot_completed | tr -d '\r' | grep -Fx 1
           adb shell getprop ro.product.cpu.abilist
-          adb shell cmd connectivity airplane-mode enable
+          adb shell cmd connectivity airplane-mode enable || adb shell svc data disable
           adb shell svc wifi disable
           adb shell input keyevent 82
       - name: Install Stable then update in place without clearing the app
@@ -133,6 +142,7 @@ jobs:
         timeout-minutes: 5
         run: |
           set -euo pipefail
+          trap 'adb logcat -d -b crash | tail -35; adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" |head' ERR
           pkg=org.meshchat.messenger.stable
           adb shell getprop ro.product.cpu.abilist | grep -F arm64-v8a
           for n in 224 225; do
