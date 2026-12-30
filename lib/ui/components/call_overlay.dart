@@ -504,9 +504,9 @@ class _CallOverlayState extends State<CallOverlay> {
             };
       final report = c['simplexCall'] == true && identical(_state, api.state)
           ? api.core.rtc.torReport : null;
-      final rtt = c['directRtc'] == true
-          ? stats?['roundTripMs']
-          : c['relayRttMs'] ?? report?['rttMs'];
+      final directRtt = stats?['roundTripMs'];
+      final relayRtt = c['relayRttMs'] ?? report?['rttMs'];
+      final rtt = c['directRtc'] == true ? directRtt : relayRtt;
       final loss = stats?['lossPercent'];
       final jitter = stats?['voiceJitterMs'];
       final poorLink = (loss is int && loss >= 10) ||

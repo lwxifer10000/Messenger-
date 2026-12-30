@@ -668,7 +668,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     // Sample only on lifecycle transitions, no extra polling or receiver.
     private fun visibilityState(background: Boolean): JSONObject {
         val state = JSONObject().put("background", background)
-        return runCatching {
+        runCatching {
             val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
             val battery = context.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
             val level = battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
@@ -678,7 +678,8 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
                 val at = System.currentTimeMillis()
                 deviceExec.execute { runCatching { UsageHistory.observe(context, level, at) } }
             }
-        }.getOrDefault(state)
+        }
+        return state
     }
 
     fun onHostPause(inPip: Boolean) {

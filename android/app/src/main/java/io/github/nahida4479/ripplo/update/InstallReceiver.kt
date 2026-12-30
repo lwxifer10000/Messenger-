@@ -42,20 +42,20 @@ class InstallReceiver : BroadcastReceiver() {
                         if (auto >= 0) {
                             UpdateEngine.discardConfirmation(ctx, auto)
                         } else {
-                            UpdateEngine.finishManual(ctx, manual, false, -1, "cannot show installer")
+                            UpdateEngine.manualPromptFailed(ctx, manual, "cannot show installer")
                         }
                     }
                 } else {
                     try {
                         ctx.startActivity(confirm)
                     } catch (e: RuntimeException) {
-                        UpdateEngine.finishManual(ctx, manual, false, -1, "cannot open installer")
+                        UpdateEngine.manualPromptFailed(ctx, manual, "cannot open installer")
                     }
                 }
             } else if (auto >= 0) {
                 UpdateEngine.discardConfirmation(ctx, auto)
             } else {
-                UpdateEngine.finishManual(ctx, manual, false, -1, "cannot open installer")
+                UpdateEngine.manualPromptFailed(ctx, manual, "cannot open installer")
             }
             return
         }

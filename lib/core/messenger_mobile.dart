@@ -4603,7 +4603,9 @@ class MobileFallback {
   void _wakeExhausted(String id) {
     final clock = _retryClock.elapsedMilliseconds;
     if (_closed || !available(id) || blockedFor(id) ||
-        clock < (_renewedAfter[id] ?? 0)) return;
+        clock < (_renewedAfter[id] ?? 0)) {
+      return;
+    }
     final time = now();
     for (final row in _askedReceipt.entries) {
       if (row.key.$1 != id || row.value.tries != 5 || _checking.contains(row.key)) continue;

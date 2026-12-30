@@ -213,6 +213,9 @@ internal object UpdateEngine {
     fun apply(ctx: Context, url: String?, sha: String?, progress: Progress?, call: Call?, autoTag: String? = null) {
         ReleaseSource.validate(url)
         if (sha == null || !sha.matches(SHA256)) throw IllegalArgumentException("invalid_update")
+        // The shared busy flag protects the whole download. Reconcile first
+        // so an unacknowledged system prompt cannot cost another APK download.
+        if (call != null && (!reconcile(ctx, true) || !reconcile(ctx, false))) throw Exception("busy")
         val source = requireNotNull(url)
         val apk = ReleaseDownload.target(ctx.cacheDir, sha)
         ReleaseDownload.fetch(apk, sha, MAX_APK, { offset -> openApk(source, offset) }) {
@@ -290,6 +293,24 @@ internal object UpdateEngine {
     }
 
     @Synchronized
+    fun manualPromptFailed(ctx: Context, id: Int, message: String) {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (id < 0 || prefs.getInt(MANUAL_SESSION, -1) != id) return
+        // The confirmation could not be displayed. If Android still owns
+        // a live or non-abandonable session, keep tracking it for reconcile.
+        val released = runCatching {
+            val pi = ctx.packageManager.packageInstaller
+            val info = pi.getSessionInfo(id) ?: return@runCatching true
+            if (info.installerPackageName != ctx.packageName || info.appPackageName != ctx.packageName ||
+                info.isActive || info.isStaged) return@runCatching false
+            pi.abandonSession(id)
+            pi.getSessionInfo(id) == null
+        }.getOrDefault(false)
+        if (released) finishManual(ctx, id, false, -1, message)
+        else RipploMeshPlugin.installResult(false, -1, message)
+    }
+
+    @Synchronized
     private fun reconcile(ctx: Context, manual: Boolean): Boolean {
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val pi = ctx.packageManager.packageInstaller
@@ -322,7 +343,6 @@ internal object UpdateEngine {
     }
 
     private fun install(ctx: Context, apk: File, call: Call?, autoTag: String?) {
-        if (call != null && (!reconcile(ctx, true) || !reconcile(ctx, false))) throw Exception("busy")
         val pi = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(ctx.packageName)
