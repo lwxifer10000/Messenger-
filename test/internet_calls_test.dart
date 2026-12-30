@@ -796,7 +796,7 @@ void main() {
         );
       }
       final recoverVideo = mode == '227 video recovery';
-      final proxy = AudioProxy(allowReset: mode == 'onionAckLoss' || recoverVideo);
+      final proxy = AudioProxy(allowReset: mode == 'onionAckLoss');
       await proxy.start();
       addTearDown(proxy.close);
       a.core.rtc.audioControl = b.core.rtc.audioControl = proxy;
@@ -862,8 +862,7 @@ void main() {
           for (var loss = 1; loss <= 3; loss++) {
             // The first loopback tunnel carries audio. Cut only the most
             // recent video tunnel, including both ends of the proxy.
-            final pair = proxy.sockets.reversed.take(2).toList();
-            for (final socket in pair) { socket.destroy(); }
+            proxy.cutVideo();
             await waitFor(() => cameraA.stops == loss &&
                 cameraB.stops == loss && proxy.removed == loss, 4000);
             for (final u in [a, b]) {
@@ -917,9 +916,7 @@ void main() {
           expect(cameraB.starts, 3);
           // A manual reconnect does not replenish the automatic budget.
           // Either side may request another fresh video-only route.
-          for (final socket in proxy.sockets.reversed.take(2).toList()) {
-            socket.destroy();
-          }
+          proxy.cutVideo();
           await waitFor(() => a.core.rtc.canRetryTorVideo &&
               b.core.rtc.canRetryTorVideo && proxy.removed == 4, 4000);
           expect(b.core.rtc.retryTorVideo(session), true);
@@ -934,6 +931,7 @@ void main() {
           await waitFor(() => voiceB.played.length > heard);
           speaking.cancel();
           expect([left, right, replacementA, replacementB].any((l) => l.started), false);
+          proxy.expectHangup();
           a.core.hangUp();
           await waitFor(() => proxy.removed == 6);
           expect(a.core.rtc.retryTorVideo(session), false);

@@ -8,8 +8,31 @@ class AudioProxy implements AudioOnionControl {
   AudioProxy({this.allowReset = false});
   final bool allowReset;
 
-  bool _expectedReset(Object error) => allowReset && error is SocketException &&
-      error.osError?.errorCode == 104;
+  final _cut = <Socket>{};
+  bool _ending = false;
+
+  bool _expectedReset(Socket socket, Object error) {
+    if (error is! SocketException) return false;
+    final code = error.osError?.errorCode;
+    // Linux may report ECONNRESET on read or EPIPE on an in-flight write.
+    // Only the two deliberately severed sockets (or explicit teardown)
+    // may lose writes. A broken live audio tunnel must still fail the test.
+    if (_cut.contains(socket) || _ending) return code == 104 || code == 32;
+    return allowReset && code == 104;
+  }
+
+  void cutVideo() {
+    expect(sockets.length, greaterThanOrEqualTo(4));
+    expect(sockets.length.isEven, isTrue);
+    final pair = sockets.reversed.take(2).toList();
+    expect(pair.any(_cut.contains), isFalse);
+    _cut.addAll(pair);
+    for (final socket in pair) {
+      socket.destroy();
+    }
+  }
+
+  void expectHangup() => _ending = true;
 
   final id = 'a' * 56;
   late final ServerSocket proxy;
@@ -23,7 +46,7 @@ class AudioProxy implements AudioOnionControl {
       _watch(s);
       unawaited(_run(s).onError<SocketException>((error, trace) {
         s.destroy();
-        if (!_expectedReset(error)) {
+        if (!_expectedReset(s, error)) {
           Error.throwWithStackTrace(error, trace);
         }
       }));
@@ -36,7 +59,7 @@ class AudioProxy implements AudioOnionControl {
     // Forward a reset to the opposite endpoint, even during SOCKS setup.
     unawaited(socket.done.then<void>((_) {}).onError<SocketException>((error, trace) {
       socket.destroy();
-      if (!_expectedReset(error)) {
+      if (!_expectedReset(socket, error)) {
         Error.throwWithStackTrace(error, trace);
       }
     }));
@@ -48,6 +71,7 @@ class AudioProxy implements AudioOnionControl {
     var hello = false;
     await for (final data in socket) {
       if (target != null) {
+        if (_cut.contains(target)) break;
         target.add(data);
         continue;
       }
@@ -65,10 +89,12 @@ class AudioProxy implements AudioOnionControl {
       socket.add([5,0,0,1,127,0,0,1,1,187]);
       // A discarded onion attempt may reset the upstream TCP stream.
       // Forward that disconnect to the client so its real retry logic runs.
-      target.listen(socket.add, onDone: socket.destroy, cancelOnError: true,
+      target.listen((data) {
+        if (!_cut.contains(socket)) socket.add(data);
+      }, onDone: socket.destroy, cancelOnError: true,
           onError: (Object error, StackTrace trace) {
         socket.destroy();
-        if (!_expectedReset(error)) {
+        if (!_expectedReset(socket, error)) {
           Error.throwWithStackTrace(error, trace);
         }
       });
