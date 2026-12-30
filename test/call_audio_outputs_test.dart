@@ -34,6 +34,7 @@ void main() {
       return true;
     });
     await pumpScreen(tester, CallOutputPicker(key: picker), theme: Brightness.dark);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     Future<void> open() async {
       await picker.currentState!.open(
         CallAudioOutputs(() => session.value, () async {}),
@@ -54,6 +55,13 @@ void main() {
     await open();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pump();
+    expect(find.text('USB'), findsNothing);
+    await picker.currentState!.open(
+      CallAudioOutputs(() => session.value, () async {}),
+      Listenable.merge([unlocked, session]), () => unlocked.value,
+    );
+    await tester.pump();
+    expect(find.text('USB'), findsNothing);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
     expect(find.text('USB'), findsNothing);
@@ -77,11 +85,14 @@ void main() {
       return result.future;
     });
     await pumpScreen(tester, CallOutputPicker(key: picker), theme: Brightness.dark);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     Future<void> open() => picker.currentState!.open(
       CallAudioOutputs(() => 'live', () async {}), active, () => active.value,
     );
     await Future.wait([open(), open()]);
     await tester.pumpAndSettle();
+    expect(discoveries, 1);
+    expect(find.text('USB'), findsOneWidget);
     final choose = tester.widget<RBtn>(find.ancestor(
       of: find.text('USB'), matching: find.byType(RBtn),
     )).onTap!;
