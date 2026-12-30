@@ -16,7 +16,9 @@ extension _ReserveVideo on SimplexCalls {
         if (!_usingReserve(s) || s.torTest) return;
         // A network change has its own immediate trial in _recover.
         if (_core.mobile._lowPower && timer.tick.isOdd &&
-            s.trialGeneration == _core.internet.generation) return;
+            s.trialGeneration == _core.internet.generation) {
+          return;
+        }
         _tryDirect(s);
       });
     }
