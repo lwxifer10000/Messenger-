@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:ripplo/core/group_media.dart';
 import 'support/fixtures.dart' show fixturePng;
@@ -78,6 +77,10 @@ void main() {
         bool slow = false}) => groupCaptureInterval(conserve: conserve,
         complete: complete, peers: peers, allSlow: slow);
     expect(gap(), 100);
+    expect(groupCaptureInterval(conserve: false, complete: true, peers: 2,
+        allSlow: false, fastLocal: true), 80);
+    expect(groupCaptureInterval(conserve: true, complete: true, peers: 2,
+        allSlow: false, fastLocal: true), 330);
     expect(gap(peers: 3), 200);
     expect(gap(conserve: true), 330);
     expect(gap(complete: false), 330);

@@ -3711,10 +3711,12 @@ class MobileFallback {
         _joining(id) || _busy.contains(id) || !_canSignal(id)) {
       return;
     }
-    final time = now();
+    final time = _retryClock.elapsedMilliseconds;
     final last = _lastProbe[id];
     // A lost first request must not outlast the call setup window.
-    final delay = _probeDelay[id] ?? 1500;
+    final dialing = (_negotiating && _core.state.call?.peer == id) ||
+        (_callPreview == id && time < _previewUntil && !_background);
+    final delay = min(_probeDelay[id] ?? 1500, dialing ? 3000 : 30000);
     if (last != null && time >= last && time - last < delay) return;
     _probeDelay[id] = last == null ? 1500 : min(30000, delay * 2);
     _lastProbe[id] = time;
@@ -3886,8 +3888,8 @@ class MobileFallback {
     final owner = _core.me.id.compareTo(id) < 0;
     if (!active()) return;
     if (!owner && msg['ready'] == true) {
-      if (now() - (_readyReply[id] ?? 0) > 1000) {
-        _readyReply[id] = now();
+      if (_retryClock.elapsedMilliseconds - (_readyReply[id] ?? -1001) > 1000) {
+        _readyReply[id] = _retryClock.elapsedMilliseconds;
         await _control(id, _routeRequest(id));
       }
       return;
@@ -4001,8 +4003,8 @@ class MobileFallback {
         if (saved == null && msg['ready'] == true) {
           // A proactive probe can precede peer opt-in. Reply once to the
           // peer's own readiness announcement even if our probe was recent.
-          if (now() - (_readyReply[id] ?? 0) > 1000) {
-            _readyReply[id] = _lastProbe[id] = now();
+          if (_retryClock.elapsedMilliseconds - (_readyReply[id] ?? -1001) > 1000) {
+            _readyReply[id] = _lastProbe[id] = _retryClock.elapsedMilliseconds;
             fire(_control(id, _routeRequest(id)));
           }
           return;

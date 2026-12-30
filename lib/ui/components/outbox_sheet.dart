@@ -72,6 +72,11 @@ class _OutboxSheetState extends State<OutboxSheet> {
         : m.awaitingRelay
         ? t(m.relaySubmitted ? 'mobileSubmitted' : 'mobilePending')
         : t('status_${m.status}');
+    final reason = identical(widget.state, api.state) && !paused &&
+            !m.attachmentMissing && !m.privateSubmitted &&
+            m.undelivered?.contains(m.chatId) == true &&
+            api.core.mobile.selected(m.chatId)
+        ? t(api.core.mobile.pendingReason(m.chatId, m)) : null;
     return RCard(
       key: ValueKey(m.id),
       pad: true,
@@ -115,11 +120,7 @@ class _OutboxSheetState extends State<OutboxSheet> {
         Text(
           [
             status,
-            if (identical(widget.state, api.state) && !paused &&
-                !m.attachmentMissing && !m.privateSubmitted &&
-                m.undelivered?.contains(m.chatId) == true &&
-                api.core.mobile.selected(m.chatId))
-              t(api.core.mobile.pendingReason(m.chatId, m)),
+            if (reason != null && reason != status) reason,
             if (m.total > 1)
               t('outProgress', {'n': m.delivered, 'total': m.total}),
           ].join(' · '),

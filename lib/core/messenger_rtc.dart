@@ -972,9 +972,8 @@ class SimplexCalls {
         s.deadline = Timer(
           Duration(milliseconds: reserveDelayMs(
               mobile: _core.internet.path == InternetPath.mobile, hot: s.hot)),
-          () {
-            if (needed() && !s.reserve && _eligible(s)) _propose(s);
-          },
+          // _propose owns the offline retry and revalidates identity and consent.
+          () => _propose(s),
         );
       }
       return _negotiate(s, null, {

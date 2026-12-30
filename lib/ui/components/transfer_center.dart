@@ -114,11 +114,21 @@ class _TransferCenterState extends State<TransferCenter> {
       picked.clear();
       selecting = false;
     });
+    revealResults(ticket);
     if (kind == 'image' && state.settings['hidePreviews'] != true) {
       await preview(recent.skip(offset).take(pageSize)
           .where((f) => f.blob != null && f.size <= 4194304).toList(),
           () => ticket == generation && reusable);
     }
+  }
+
+  final resultsAnchor = GlobalKey();
+  void revealResults(int ticket) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ticket != generation || !allowed) return;
+      final anchor = resultsAnchor.currentContext;
+      if (anchor != null) unawaited(Scrollable.ensureVisible(anchor));
+    });
   }
 
   bool pendingScroll = false;
@@ -164,6 +174,8 @@ class _TransferCenterState extends State<TransferCenter> {
     setState(() {
       running = true;
       checked = unavailable = 0;
+      owners.clear();
+      hashes.clear();
       compared = false;
     });
     try {
@@ -439,6 +451,7 @@ class _TransferCenterState extends State<TransferCenter> {
           running = false;
           scanned = true;
         });
+        if (paging) revealResults(ticket);
       }
     }
   }
@@ -507,7 +520,7 @@ class _TransferCenterState extends State<TransferCenter> {
       return NotificationListener<ScrollUpdateNotification>(
         onNotification: (event) {
           if (event.depth == 0 && (event.scrollDelta ?? 0) > 0 &&
-              event.metrics.extentAfter < 160 && more && sameSearch && !pendingScroll &&
+              event.metrics.extentAfter < (reusable && shown < 96 ? 160 : 1) && more && sameSearch && !pendingScroll &&
               !selecting && event.metrics.axis == Axis.vertical) {
             pendingScroll = true;
             final ticket = generation;
@@ -625,6 +638,8 @@ class _TransferCenterState extends State<TransferCenter> {
             if (sameSearch && (recent.length > 1 || pages.isNotEmpty))
               RBtn(sm: true, text: _tr('Compară toate rezultatele', 'Compare all results'),
                 onTap: () => compareFiles(recent)),
+            if (running && scanned && checked + unavailable > 0)
+              RSheetText('${_tr("În curs de verificare", "Checking")} · ${checked + unavailable}'),
             if (compared && sameSearch)
               RSheetText('${_tr("Verificate", "Checked")} · $checked · ${_tr("Indisponibile", "Unavailable")} · $unavailable'),
             if (window.isNotEmpty)
@@ -641,6 +656,7 @@ class _TransferCenterState extends State<TransferCenter> {
                         child: ClipRRect(borderRadius: BorderRadius.circular(12),
                           child: RawImage(image: image, width: 82, height: 82, fit: BoxFit.cover)))),
               ]),
+            SizedBox(key: resultsAnchor, height: 1),
             RSection('${_tr("Rezultate", "Matches")} · ${pages.isEmpty ? start + window.length : pages.length * pageSize + window.length}'),
             if (!completeIndex && pages.isEmpty && recent.length >= cacheLimit)
               RSheetText(_tr('Compararea include toate paginile și poate dura.',

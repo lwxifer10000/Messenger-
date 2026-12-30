@@ -55,6 +55,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
   ChatPoint? own;
   String? gpsError;
   bool routeChanged = false;
+  bool retryOnResume = false;
   bool locating = false, consent = false, fetching = false, failed = false;
   String? selected, selectedIdentity;
   bool needsSelection = false;
@@ -133,6 +134,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
   }
 
   void stopGPS() {
+    retryOnResume = false;
     positions.resetRetry();
     generation++;
     positions.stop();
@@ -154,7 +156,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
       if (!foreground) follow(null);
       if (!foreground && state != AppLifecycleState.inactive) stopGPS();
       if (foreground &&
-          (own != null || refresh != null && gpsError != null) &&
+          (retryOnResume || own != null || refresh != null && gpsError != null) &&
           !locating &&
           refresh?.isActive != true) {
         refresh = Timer(Duration.zero, locate);
@@ -182,6 +184,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
     setState(() {
       refresh?.cancel();
       refresh = null;
+      retryOnResume = false;
       locating = true;
       gpsError = null;
     });
@@ -191,6 +194,15 @@ class _LiveContactsMapState extends State<LiveContactsMap>
     if (!mounted || request != generation) return;
     if (fix == null) {
       setState(() => locating = false);
+      return;
+    }
+    if (!foreground && widget.visible && widget.local?.active != true) {
+      // Permission UI can briefly make Android inactive. Never start a
+      // stream there. Pausing or hiding the map cancels this retry.
+      setState(() {
+        locating = false;
+        retryOnResume = true;
+      });
       return;
     }
     if (!widget.visible || widget.local?.active == true) {
@@ -325,7 +337,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
         foreground && widget.visible && TickerMode.valuesOf(context).enabled;
     final local = widget.local;
     if ((!widget.visible || !TickerMode.valuesOf(context).enabled) &&
-        (locating || own != null || refresh != null || expiry != null || fetching || route != null) ||
+        (retryOnResume || locating || own != null || refresh != null || expiry != null || fetching || route != null) ||
         (local?.active == true &&
             (own != null || locating || refresh != null))) {
       stopGPS();

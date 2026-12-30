@@ -472,6 +472,7 @@ class _CallOverlayState extends State<CallOverlay> {
       final rtt = c['relayRttMs'] ?? report?['rttMs'];
       final loss = stats?['lossPercent'];
       final poorLink = (loss is int && loss >= 10) || (rtt is int && rtt >= 700);
+      final weakLabel = locale.value == 'ro' ? 'Conexiune slabă' : 'Weak connection';
       final latency = [
         if (route != null && rtt is int && rtt > 0)
           t('callRoundTrip', {'ms': rtt}),
@@ -806,7 +807,7 @@ class _CallOverlayState extends State<CallOverlay> {
                             ),
                           ),
                           if (route != null && c.status != 'ended')
-                            Text(poorLink ? '$route · ${locale.value == "ro" ? "Conexiune slabă" : "Weak connection"}' : route,
+                            Text(poorLink ? '$route · $weakLabel' : route,
                                 style: grey.copyWith(color: rc.accent)),
                           if (c.status == 'active' &&
                               const {

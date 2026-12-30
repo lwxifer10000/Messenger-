@@ -4,9 +4,9 @@ const _groupTag = 7;
 
 // Independent of the audio clock. One weak peer is paced separately in _frame.
 int groupCaptureInterval({required bool conserve, required bool complete,
-    required int peers, required bool allSlow}) {
+    required int peers, required bool allSlow, bool fastLocal = false}) {
   if (conserve || !complete || allSlow) return 330;
-  return peers >= 3 ? 200 : 100;
+  return peers >= 3 ? 200 : fastLocal ? 80 : 100;
 }
 
 bool _groupLocal(String? medium) =>
@@ -1111,6 +1111,10 @@ class GroupCalls extends ChangeNotifier {
       token,
       data,
     ]);
+    // The local JPEG is identical for every slow peer. Share only this
+    // broadcast's compression work; sealing still happens per recipient.
+    Future<Uint8List?>? reduced;
+    Future<Uint8List?> compact() => reduced ??= _camera.compact(data);
     // Bound each peer independently. A blocked write must not stall others.
     for (final peer in r.peers.where(r.ready)) {
       // A slow write on the retired path must not block the first media
@@ -1129,6 +1133,7 @@ class GroupCalls extends ChangeNotifier {
           id,
           seq,
           plain,
+          compact: kind == 1 ? compact : null,
         ).whenComplete(() => r.pending.remove(slot)),
       );
     }
@@ -1243,6 +1248,7 @@ class GroupCalls extends ChangeNotifier {
     int seq,
     Uint8List data, {
     bool? viaNet,
+    Future<Uint8List?> Function()? compact,
   }) async {
     final epoch = approved && r.announced ? r.request : null;
     try {
@@ -1280,10 +1286,11 @@ class GroupCalls extends ChangeNotifier {
         }
         r.compactAt[peer] = at;
         if (_core.mesh.isNative && data.length > 1800) {
-          final small = await _camera.compact(Uint8List.sublistView(data, 17));
+          final camera = r.cameraTimer;
+          final small = await (compact?.call() ?? _camera.compact(Uint8List.sublistView(data, 17)));
           if (!_valid(r) ||
               !r.peers.contains(peer) ||
-              r.cameraTimer == null ||
+              away || camera == null || !identical(camera, r.cameraTimer) ||
               small == null ||
               !isVideoImage(small)) {
             return;
@@ -1856,7 +1863,9 @@ class GroupCalls extends ChangeNotifier {
       }
       var lastValid = r.clock.elapsedMilliseconds;
       var nextCapture = 0;
-      r.cameraTimer = Timer.periodic(const Duration(milliseconds: 100), (
+      final localRoom = !r.online && r.peers.isNotEmpty && r.peers.length < 3 &&
+          r.peers.every((peer) => isCallWifi(_core.neighborOf(peer, null)?.medium));
+      r.cameraTimer = Timer.periodic(Duration(milliseconds: localRoom ? 80 : 100), (
         timer,
       ) async {
         if (r.shooting || !_valid(r)) return;
@@ -1869,6 +1878,9 @@ class GroupCalls extends ChangeNotifier {
         nextCapture = now + groupCaptureInterval(
           conserve: _core.mobile._lowPower, complete: r.complete,
           peers: r.peers.length,
+          fastLocal: localRoom && r.peers.every((peer) =>
+              isCallWifi(_core.neighborOf(peer, null)?.medium) &&
+              (r.routes[peer]?.retryMs ?? 55) < 100),
           allSlow: r.peers.isNotEmpty &&
               r.peers.every((peer) => (r.routes[peer]?.retryMs ?? 0) >= 200),
         );

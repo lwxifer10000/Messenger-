@@ -450,7 +450,11 @@ class _ChatsViewState extends State<ChatsView> {
                     (q.isEmpty || c.name.toLowerCase().contains(q)))
               c,
       ];
-      final queued = s.visibleOutbox.where((m) => m.waiting).length;
+      final pending = s.visibleOutbox.where((m) => m.waiting);
+      final queued = pending.length;
+      final torWait = queued > 0 && _live && api.core.mobile.enabled &&
+          !api.core.mobile.torReady && pending.any((m) => !m.retryPaused &&
+              !m.attachmentMissing && !m.relaySubmitted && m.awaitingRelay);
       final mq = MediaQuery.of(context);
       final centerH =
           mq.size.height -
@@ -581,7 +585,7 @@ class _ChatsViewState extends State<ChatsView> {
                     ),
                     children: [
                       const RIconFrame(LucideIcons.send),
-                      Expanded(child: RListName(t('outTitle'))),
+                      Expanded(child: RListName(t(torWait ? 'torPending' : 'outTitle'))),
                       RBadge('$queued'),
                     ],
                   ),

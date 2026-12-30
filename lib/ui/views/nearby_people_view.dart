@@ -98,6 +98,7 @@ class _PeopleViewState extends State<PeopleView> {
 
   Timer? _timer;
   Timer? _neighborBurst;
+  final _lastRead = Stopwatch();
   Unsub? _offNeighbor;
 
   void _stopPolling() {
@@ -163,10 +164,14 @@ class _PeopleViewState extends State<PeopleView> {
         (state != null && state != AppLifecycleState.resumed)) {
       _stopPolling();
     } else if (_timer == null) {
-      _timer = Timer.periodic(const Duration(seconds: 15), (_) => _sync());
+      _timer = Timer.periodic(const Duration(seconds: 15), (_) {
+        if (!_lastRead.isRunning || _lastRead.elapsedMilliseconds >= 12000) _sync();
+      });
       _offNeighbor = mesh.on('neighbor', (_) {
         if (_timer == null || _neighborBurst != null) return;
-        _neighborBurst = Timer(const Duration(milliseconds: 350), () {
+        final wait = _lastRead.isRunning
+            ? (1500 - _lastRead.elapsedMilliseconds).clamp(350, 1500) : 350;
+        _neighborBurst = Timer(Duration(milliseconds: wait), () {
           _neighborBurst = null;
           if (mounted && _timer != null) _sync();
         });
@@ -187,6 +192,7 @@ class _PeopleViewState extends State<PeopleView> {
   Future<void> _sync() async {
     if (_timer == null || _reading || _state.settings.maximum || _state.settings.nearbyOff) return;
     _reading = true;
+    _lastRead..reset()..start();
     final timer = _timer;
     try {
       final neighbors = await mesh.getNeighbors().timeout(const Duration(seconds: 8));

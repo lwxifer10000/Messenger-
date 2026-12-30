@@ -23,6 +23,7 @@ internal class GroupMedia {
     private val pending = AtomicInteger()
     private val generation = AtomicInteger()
     private val latest = AtomicReference<ByteArray?>()
+    @Volatile private var lastDemand = 0L
     @Volatile private var failed = false
     private var device: CameraDevice? = null
     private var reader: ImageReader? = null
@@ -104,6 +105,7 @@ internal class GroupMedia {
     }
 
     fun next(result: MethodChannel.Result) {
+        lastDemand = android.os.SystemClock.elapsedRealtime()
         if (failed) result.error("groupCamera", null, null)
         else result.success(latest.getAndSet(null))
     }
@@ -114,6 +116,7 @@ internal class GroupMedia {
         val token = generation.incrementAndGet()
         val manager = activity.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val rotation = (activity.display?.rotation ?: Surface.ROTATION_0) * 90
+        lastDemand = android.os.SystemClock.elapsedRealtime()
         failed = false
         latest.set(null)
         handler.post {
@@ -173,15 +176,22 @@ internal class GroupMedia {
                                         fun capture() {
                                             if (generation.get() != token) return
                                             try {
-                                                s.capture(request, null, handler)
                                                 val now = android.os.SystemClock.elapsedRealtime()
+                                                // Stop producing unconsumed JPEGs. A returning viewer
+                                                // requests a fresh frame, never a pre-pause snapshot.
+                                                if (!adaptive && now - lastDemand > 900L) {
+                                                    latest.set(null)
+                                                    handler.postDelayed({ capture() }, 300L)
+                                                    return
+                                                }
+                                                if (adaptive || latest.get() == null) s.capture(request, null, handler)
                                                 if (now >= nextCheck) {
                                                     nextCheck = now + 5000L
                                                     val conserve = runCatching {
                                                         power.isPowerSaveMode || power.currentThermalStatus >=
                                                             android.os.PowerManager.THERMAL_STATUS_SEVERE
                                                     }.getOrDefault(false)
-                                                    delay = if (adaptive) (if (conserve) 180L else 90L) else (if (conserve) 330L else 100L)
+                                                    delay = if (adaptive) (if (conserve) 180L else 90L) else (if (conserve) 330L else 80L)
                                                 }
                                                 handler.postDelayed({ capture() }, delay)
                                             } catch (_: Exception) { fail() }

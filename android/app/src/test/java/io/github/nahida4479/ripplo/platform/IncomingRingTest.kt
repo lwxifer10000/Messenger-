@@ -9,6 +9,21 @@ class IncomingRingTest {
     private val relay = IncomingRing.Offer("peer", "call", "Messenger", true, 1000)
     private val local = relay.copy(relay = false)
 
+    @Test fun delayedCommandsDoNotAffectNextCallFromSamePeer() {
+        repeat(100) { index ->
+            val old = relay.copy(id = "old-$index")
+            val fresh = relay.copy(id = "new-$index")
+            assertTrue(slots.show(old, "before-$index"))
+            assertEquals(old, slots.finish(old.peer, old.id, true))
+            assertTrue(slots.show(fresh, "after-$index"))
+            assertNull(slots.finish(old.peer, old.id, true))
+            assertNull(slots.take("before-$index", fresh.peer, fresh.id))
+            assertEquals(fresh, slots.take("after-$index", fresh.peer, fresh.id))
+            assertNull(slots.take("after-$index", fresh.peer, fresh.id))
+            assertEquals(fresh, slots.finish(fresh.peer, fresh.id, true))
+        }
+    }
+
     @Test fun localCancellationSurvivesReorderingButDoesNotBlockRelay() {
         slots.cancelLocal("peer", "call")
         assertFalse(slots.show(local, "late"))
