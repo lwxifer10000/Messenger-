@@ -741,16 +741,17 @@ class _CallsViewState extends State<CallsView> {
               continue;
             }
             final run = [record];
+            final bucket = age(stamp(record));
+            final label = day(stamp(record));
             while (i < rows.length &&
                 rows[i]['chatId'] == id &&
-                age(stamp(rows[i])) == age(stamp(record))) {
+                age(stamp(rows[i])) == bucket) {
               final next = rows[i]['callRecord'] as Map;
               if (['video', 'reason', 'dir'].any((k) => next[k] != call[k])) {
                 break;
               }
               run.add(rows[i++]);
             }
-            final label = day(stamp(record));
             if (section != label) {
               section = label;
               items.add(RSection(label));

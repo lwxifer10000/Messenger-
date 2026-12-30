@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HdPlayoutTest {
+    @Test fun batteryAndThermalLimitsWinOverFastNetwork() {
+        val rate = HdCadence()
+        assertNull(rate.sample("none", 10_000_000, true))
+        assertEquals(30, rate.sample(null, null, true))
+        repeat(8) { assertNull(rate.sample(null, null)) }
+        repeat(4) { assertNull(rate.sample("none", 10_000_000)) }
+        assertEquals(60, rate.sample("none", 10_000_000))
+    }
+
     // Model the keyed render update in WebRTC's EglThread.
     // A held window replaces the last swap, it never queues a frame list.
     private class Surface {

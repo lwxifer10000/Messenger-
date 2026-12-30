@@ -1252,6 +1252,7 @@ const Map<String, String> _en = {
   'xftpDownloading': 'Downloading…',
   'xftpPreparing': 'Preparing XFTP file…',
   'xftpLimit': 'For files over 999 MB use direct transfer.',
+  'xftpSpace': 'Free up storage on this phone and try again.',
   'xftpError':
       'XFTP unavailable. Check your connection, storage space and file availability.',
   'status_xftpUnknown': 'Upload unconfirmed. Tap to check again.',
@@ -2947,6 +2948,7 @@ const Map<String, String> _ro = {
   'xftpDownloading': 'Se descarcă…',
   'xftpPreparing': 'Se pregătește fișierul XFTP…',
   'xftpLimit': 'Pentru fișiere de peste 999 MB folosește transferul direct.',
+  'xftpSpace': 'Eliberează spațiu pe telefon și încearcă din nou.',
   'xftpError':
       'XFTP indisponibil. Verifică rețeaua, spațiul liber și disponibilitatea fișierului.',
   'status_xftpUnknown': 'Încărcare neconfirmată. Atinge pentru reverificare.',

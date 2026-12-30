@@ -21,6 +21,9 @@ internal object XftpFile {
         return size + 16 * ((size + BLOCK - 1) / BLOCK)
     }
 
+    fun hasSpace(available: Long, size: Long): Boolean =
+        size in 1..MAX && available >= wireSize(size) + 48L * 1024 * 1024
+
     fun privateFile(files: File, path: String): File {
         val root = File(files, "mobile-smp").canonicalFile
         val file = File(path).canonicalFile

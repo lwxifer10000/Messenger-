@@ -170,16 +170,16 @@ jobs:
           set -euo pipefail
           for workflow in communications.yml native-loopback.yml; do
             endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs"
-          while true; do
-            result=$(gh api -X GET "$endpoint" -f event=push -f branch="$GITHUB_REF_NAME" \
-              -f head_sha="$GITHUB_SHA" --jq '.workflow_runs | max_by(.id) | .conclusion // "pending"')
-            echo "$workflow status for $GITHUB_SHA = $result"
-            case "$result" in
-              success) break ;;
-              pending) sleep 30 ;;
-              *) exit 1 ;;
-            esac
-          done
+            while true; do
+              result=$(gh api -X GET "$endpoint" -f event=push -f branch="$GITHUB_REF_NAME" \
+                -f head_sha="$GITHUB_SHA" --jq '.workflow_runs | max_by(.id) | .conclusion // "pending"')
+              echo "$workflow status for $GITHUB_SHA = $result"
+              case "$result" in
+                success) break ;;
+                pending) sleep 30 ;;
+                *) exit 1 ;;
+              esac
+            done
           done
       - name: Retain unsigned ARM64 candidate for separate signing
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

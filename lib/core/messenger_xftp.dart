@@ -5,6 +5,37 @@ part of 'messenger_core.dart';
 class XftpTransfers {
   XftpTransfers._(this._core);
   final _Base _core;
+  final _rates = <String, (int, int, int, int)>{};
+  final _clock = Stopwatch()..start();
+
+  // Volatile only. A byte count is never proof of delivery.
+  ({int percent, int speed, int? seconds})? progress(Msg m) {
+    final sample = _rates[m.id];
+    if (sample == null || m.unsent ||
+        (m.status != 'xftpSending' && m['xfDownloading'] != true)) {
+      return null;
+    }
+    final (done, total, time, speed) = sample;
+    final rate = _clock.elapsedMilliseconds - time <= 10000 ? speed : 0;
+    return (percent: min(99, done * 100 ~/ total), speed: rate,
+        seconds: rate > 0 ? ((total - done) / rate).ceil() : null);
+  }
+
+  void _sample(Msg m, SxFile f) {
+    final bytes = f.transferred;
+    final old = _rates[m.id];
+    if (bytes == null || bytes == f.size) {
+      if (_rates.remove(m.id) != null) _core.state.touch();
+      return;
+    }
+    final now = _clock.elapsedMilliseconds;
+    final dt = old == null ? 0 : now - old.$3;
+    final speed = old != null && bytes > old.$1 && dt >= 500 && dt <= 10000
+        ? (bytes - old.$1) * 1000 ~/ dt : 0;
+    _rates[m.id] = (bytes, f.size, now, speed);
+    if (old == null || bytes != old.$1 || speed != old.$4) _core.state.touch();
+  }
+
   final _active = <String>{};
   final _timers = <String, (Timer, Msg)>{};
   final _failures = <String, int>{};
@@ -219,7 +250,9 @@ class XftpTransfers {
       if (!_failures.containsKey(m.id) || _active.contains(m.id) ||
           m.unsent || !available(m.chatId) ||
           (m.status != 'xftpSending' && m['xfDownloading'] != true) ||
-          m['xfSaved'] == true) continue;
+          m['xfSaved'] == true) {
+        continue;
+      }
       timer.cancel();
       _timers.remove(entry.key);
       _failures.remove(m.id);
@@ -310,6 +343,7 @@ class XftpTransfers {
         _failures.remove(m.id);
       }
       if (!valid()) return;
+      _sample(m, f);
       if (f.outgoing) {
         if (m.status != 'xftpSending') return;
         if (f.status == 'sndComplete') {
@@ -340,6 +374,12 @@ class XftpTransfers {
         }
         if (!valid() || !available(m.chatId)) return;
         if (automatic && !_core._autoAccept(m.chatId)) return;
+        final space = await documentChannel.invokeMethod<bool>(
+          'xftpCapacity', {'size': m.att!.size},
+        );
+        if (!valid() || !available(m.chatId)) return;
+        if (automatic && !_core._autoAccept(m.chatId)) return;
+        if (space != true) throw const SxException('xftpError');
         await _engine!.receiveFile(f);
       } else if (!const {'rcvAccepted', 'rcvTransfer'}.contains(f.status)) {
         throw const SxException('xftpError');
@@ -351,6 +391,7 @@ class XftpTransfers {
       }
       _schedule(m, 3);
     } catch (error) {
+      if (_rates.remove(m.id) != null && valid()) _core.state.touch();
       if (committing) {
         if (accept) rethrow;
         return;
@@ -444,6 +485,7 @@ class XftpTransfers {
         m.status == 'delivered') {
       return;
     }
+    _rates.remove(m.id);
     _timers.remove(m.id)?.$1.cancel();
     _failures.remove(m.id);
     m.status = 'delivered';
@@ -461,6 +503,7 @@ class XftpTransfers {
     }
     if (row['deliveryRoute'] != 'xftp') return;
     final id = row['id'] as String;
+    _rates.remove(id);
     _timers.remove(id)?.$1.cancel();
     _failures.remove(id);
     if (row['from'] != 'me' &&
@@ -488,6 +531,7 @@ class XftpTransfers {
     for (final timer in _timers.values) {
       timer.$1.cancel();
     }
+    _rates.clear();
     _timers.clear();
     _failures.clear();
   }

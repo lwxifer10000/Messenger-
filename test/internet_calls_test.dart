@@ -323,6 +323,7 @@ void main() {
           'Mara',
           voiceA,
           cameraA,
+          gateway: MailboxGateway(),
           client: await open('a'),
           rtc: () => left,
         );
@@ -330,6 +331,7 @@ void main() {
           'Ana',
           voiceB,
           cameraB,
+          gateway: MailboxGateway(),
           client: await open('b'),
           rtc: () => right,
         );
@@ -341,6 +343,7 @@ void main() {
         await waitFor(() => a.state.neighbors.any((n) => n['card'] != null));
         for (final u in ([a, b]..sort((x, y) => y.id.compareTo(x.id)))) {
           await u.core.mobile.enable(await u.core.mobile.policy());
+          u.core.rtc.approveDirectCall = (peers) async => true;
         }
         await waitFor(
           () => a.core.mobile.available(b.id) && b.core.mobile.available(a.id),
@@ -626,6 +629,11 @@ void main() {
       voiceB.say(i + 101);
       await waitFor(() => voiceA.played.contains(i + 101) &&
           voiceB.played.contains(i + 1), 5000);
+      for (final phone in [a, b]) {
+        final report = phone.core.rtc.torReport!;
+        expect(report['firstVoiceFrameMs'], greaterThanOrEqualTo(0));
+        expect(report.toString(), isNot(contains(phone.id)));
+      }
       (i.isEven ? a : b).core.hangUp();
       await waitFor(() => a.state.call == null && b.state.call == null &&
           left.closed && right.closed, 5000);

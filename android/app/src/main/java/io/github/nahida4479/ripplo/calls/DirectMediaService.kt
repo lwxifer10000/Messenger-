@@ -112,6 +112,24 @@ class DirectMediaService : Service() {
         private var controls: DataChannel? = null
         private var microphone: AudioSource? = null
         private val cadence = HdCadence()
+        private var powerCheckAt = 0L
+        private var conserve = false
+
+        // Reuse connected video stats. No background timer or location data.
+        private fun conserveVideo(now: Long): Boolean {
+            if (now >= powerCheckAt) {
+                powerCheckAt = now + 5000
+                runCatching {
+                    val power = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+                    val battery = context.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
+                    val level = battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                    conserve = power.isPowerSaveMode ||
+                        power.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_SEVERE ||
+                        (level in 0..20 && !battery.isCharging)
+                }
+            }
+            return conserve
+        }
         private val meter = HdMeter()
         private var hdSender: RtpSender? = null
         private var startedPicture = false
@@ -429,7 +447,7 @@ class DirectMediaService : Service() {
                     val available = (pair?.members?.get("availableOutgoingBitrate") as? Number)?.toLong()
                     if (outbound != null && cameraWanted) run {
                         if (!cameraWanted) return@run
-                        if (reason != null || available != null) cadence.sample(reason, available)?.let { fps ->
+                        cadence.sample(reason, available, conserveVideo(sampledAt))?.let { fps ->
                             runCatching {
                                 videoSource?.adaptOutputFormat(HdProfile.WIDTH, HdProfile.HEIGHT, fps)
                                 outputCap = fps

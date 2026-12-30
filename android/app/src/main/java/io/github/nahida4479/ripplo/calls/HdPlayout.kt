@@ -64,10 +64,12 @@ internal class HdCadence {
     private var pending = 0
     private var count = 0
 
-    fun sample(reason: String?, availableBps: Long?): Int? {
+    fun sample(reason: String?, availableBps: Long?, conserve: Boolean = false): Int? {
+        // Missing network samples cannot justify a quality increase.
+        if (!conserve && reason == null && availableBps == null) return null
         val bw = availableBps?.takeIf { it > 0 }
         val goal = when {
-            reason == "cpu" || (bw != null && bw <= 2_800_000L) -> 30
+            conserve || reason == "cpu" || (bw != null && bw <= 2_800_000L) -> 30
             reason == "bandwidth" -> when {
                 bw == null || bw < 3_300_000L -> 30
                 bw >= 5_000_000L -> target

@@ -6,6 +6,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class XftpFileTest {
+    @Test fun freeSpaceIncludesAuthenticationRecordsAndReserve() {
+        val size = 262145L
+        val required = 262177L + 48L * 1024 * 1024
+        check(!XftpFile.hasSpace(required - 1, size))
+        check(XftpFile.hasSpace(required, size))
+        check(!XftpFile.hasSpace(Long.MAX_VALUE, Long.MAX_VALUE))
+    }
+
     @Test fun privateReceive() {
         val key = ByteArray(32)
         val bytes = ByteArray(XftpFile.BLOCK * 2 + 17) { it.toByte() }

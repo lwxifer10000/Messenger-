@@ -148,6 +148,10 @@ class SimplexCalls {
       }.contains(stage) ? stage : 'other',
       'torReady': _core.mobile.torReady,
       'retries': _core.calls.retries,
+      'setupWaits': s.setupWaits,
+      'routeRevision': s.revision,
+      if (_core.state.call?['firstVoiceFrameMs'] case final int ms)
+        'firstVoiceFrameMs': ms,
       if (s.feedback?.variationMs case final int variation)
         'rttVariationMs': variation,
       if (_core.state.call?.stats?['lossPercent'] case final int loss)

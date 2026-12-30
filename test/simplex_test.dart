@@ -2832,6 +2832,19 @@ void main() {
       },
     };
     expect(SxFile.parse(item('$token.mxf'))?.item, 5);
+    final sample = item('$token.mxf');
+    final status = <String, Object>{
+      'type': 'rcvTransfer', 'rcvProgress': 12, 'rcvTotal': 22,
+    };
+    sample['file']['fileStatus'] = status;
+    expect(SxFile.parse(sample)?.transferred, 12);
+    for (final n in [-1, 23, '12']) {
+      status['rcvProgress'] = n;
+      expect(SxFile.parse(sample)?.transferred, isNull);
+    }
+    status['rcvProgress'] = 1;
+    status['rcvTotal'] = 3;
+    expect(SxFile.parse(sample)?.transferred, isNull);
     expect(SxFile.parse(item('../$token.mxf')), isNull);
     expect(SxFile.parse(item('$token.mxf', path: '/tmp/test')), isNull);
     expect(SxFile.parse(item('$token.mxf', protocol: 'smp')), isNull);
@@ -2981,6 +2994,10 @@ void main() {
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       bridge.setMockMethodCallHandler(documentChannel, (call) async {
         if (call.method == 'discardPick') return null;
+        if (call.method == 'xftpCapacity') {
+          expect(call.arguments['size'], size);
+          return true;
+        }
         final file = File(call.arguments['path'] as String);
         if (call.method == 'xftpSeal') {
           if (cp == null) {

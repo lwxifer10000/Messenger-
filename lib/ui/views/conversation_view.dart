@@ -1790,8 +1790,11 @@ class ChatViewState extends State<ChatView> {
         batch.removeAt(0);
         await core.xftp.send(pick.peer, pick.name, pick.size, pick.token);
       }
-    } catch (_) {
-      if (mounted) toast(t('xftpError'));
+    } catch (error) {
+      if (mounted && widget.live && !mediaLocked) {
+        toast(t(error is PlatformException && error.code == 'no_space'
+            ? 'xftpSpace' : 'xftpError'));
+      }
     } finally {
       if (batch.isNotEmpty && canContinue(batch.first.peer) &&
           tool == null && _xfPending.isEmpty) {
@@ -1896,8 +1899,11 @@ class ChatViewState extends State<ChatView> {
       }
       final saved = await api.core.xftp.open(m);
       if (saved && mounted) toast(t('documentSaved'));
-    } catch (_) {
-      if (mounted) toast(t('xftpError'));
+    } catch (error) {
+      if (mounted && widget.live && !mediaLocked) {
+        toast(t(error is PlatformException && error.code == 'no_space'
+            ? 'xftpSpace' : 'xftpError'));
+      }
     } finally {
       exporting = false;
     }
@@ -3849,6 +3855,17 @@ class ChatViewState extends State<ChatView> {
               : 'XFTP · ${t(action)}',
         ),
       );
+      if (widget.live && m['deliveryRoute'] == 'xftp') {
+        final sample = api.core.xftp.progress(m);
+        if (sample != null) {
+          kids.add(Text([
+            '${sample.percent}%',
+            if (sample.speed > 0) '${fileSizeLabel(sample.speed)}/s',
+            if (sample.seconds case final int eta)
+              t('streamEta', {'time': transferTime(eta)}),
+          ].join(' · '), style: _s(context, 12, fg)));
+        }
+      }
       if (m.from == 'me' && m.status != 'delivered') {
         kids.add(Text(t('status_${m.status}'), style: _s(context, 12, fg)));
       }

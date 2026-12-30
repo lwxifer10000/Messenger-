@@ -1453,6 +1453,9 @@ class Calls {
     c.lastRx = now;
     c.received++;
     c.lastSeq = seq;
+    if (!c.heard) {
+      _set({'firstVoiceFrameMs': max(0, now - c.liveAt)});
+    }
     c.heard = true;
     c.goneAt = 0;
     if (c.reconnecting) {

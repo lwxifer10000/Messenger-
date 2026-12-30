@@ -6,6 +6,7 @@ final xftpId = RegExp(r'^[a-f0-9]{32}$');
 
 class SxFile {
   final int item, file, size;
+  final int? transferred;
   final String name, status, caption;
   final bool outgoing;
   final String? path;
@@ -17,8 +18,9 @@ class SxFile {
     this.status,
     this.caption,
     this.outgoing,
-    this.path,
-  );
+    this.path, [
+    this.transferred,
+  ]);
 
   static SxFile? parse(Object? raw) {
     if (raw is! Map || raw['meta']?['itemDeleted'] != null) return null;
@@ -52,6 +54,12 @@ class SxFile {
         (path != null && path != name)) {
       return null;
     }
+    // Only expose byte counts for transfers with a matching encrypted size.
+    // Unknown SDK variants, chunks and incomplete metadata stay indeterminate.
+    final sending = content['type'] == 'sndMsgContent';
+    final prefix = sending ? 'snd' : 'rcv';
+    final progress = f['fileStatus']['${prefix}Progress'];
+    final total = f['fileStatus']['${prefix}Total'];
     return SxFile(
       item,
       id,
@@ -59,8 +67,11 @@ class SxFile {
       name,
       status,
       text,
-      content['type'] == 'sndMsgContent',
+      sending,
       path as String?,
+      status == '${prefix}Transfer' && total is int && total == size &&
+              progress is int && progress >= 0 && progress <= size
+          ? progress : null,
     );
   }
 }

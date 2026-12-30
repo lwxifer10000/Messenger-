@@ -214,6 +214,22 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         application = binding.applicationContext
+        val cache = application.cacheDir
+        worker.execute {
+            // Only disposable gallery/render files, never resumable encrypted parts.
+            val cutoff = System.currentTimeMillis() - 24 * 3600000L
+            for ((folder, prefixes) in listOf(
+                "att" to listOf("filtered-", "gallery-"),
+                "chat-photos" to listOf("in-", "view-")
+            )) {
+                runCatching {
+                    File(cache, folder).listFiles()?.forEach { file ->
+                        if (file.isFile && prefixes.any { file.name.startsWith(it) } &&
+                            file.lastModified() in 1L until cutoff) file.delete()
+                    }
+                }
+            }
+        }
         channel = MethodChannel(binding.binaryMessenger, "messenger/documents").also {
             it.setMethodCallHandler(this)
         }
@@ -391,6 +407,16 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                 return result.error("invalid", null, null)
             return transfer(application, Uri.EMPTY, call, result, false)
         }
+        if (call.method == "xftpCapacity") {
+            val size = call.argument<Number>("size")?.toLong() ?: 0L
+            worker.execute {
+                val space = runCatching { android.os.StatFs(application.filesDir.path).availableBytes }
+                    .getOrElse { return@execute result.error("failed", null, null) }
+                if (XftpFile.hasSpace(space, size)) result.success(true)
+                else result.error("no_space", null, null)
+            }
+            return
+        }
         if (call.method == "xftpSeal" || call.method == "xftpCheck") {
             val ctx = application
             val sending = call.method == "xftpSeal"
@@ -406,6 +432,10 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                 try {
                     val file = XftpFile.privateFile(ctx.filesDir, requireNotNull(call.argument<String>("path")))
                     if (src != null) {
+                        if (!XftpFile.hasSpace(android.os.StatFs(ctx.filesDir.path).availableBytes, size)) {
+                            result.error("no_space", null, null)
+                            return@execute
+                        }
                         check(file.createNewFile())
                         try {
                             val key = requireNotNull(ctx.contentResolver.openInputStream(src.uri)).use { input ->

@@ -51,3 +51,5 @@ echo 'Inbox recovery'
 flutter test --no-pub -j 1 --reporter expanded tool/simplex/inbox_wakeup_test.dart
 echo 'Receipt recovery after restart'
 flutter test --no-pub -j 1 --reporter expanded tool/simplex/receipt_restart_test.dart
+echo 'Native SMP call signaling, synthetic audio and video'
+TEST_CALL_SMP=1 flutter test --no-pub -j 1 --reporter expanded test/internet_calls_test.dart --plain-name 'recent calls with native SMP'

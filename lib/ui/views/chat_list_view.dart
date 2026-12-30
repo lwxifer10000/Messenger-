@@ -741,12 +741,12 @@ class _ChatsViewState extends State<ChatsView> {
   Widget _row(BuildContext context, RipploState s, Chat c) {
     final contact = s.contact(c.id);
     final kind = c.lastKind;
-    final last = s
+    final privacy = s.settings['hidePreviews'] == true;
+    final last = privacy ? null : s
         .msgs(c.id)
         ?.reversed
         .where((m) => m.ts == c.lastTs && !m.unsent && m['reaction'] == null)
         .firstOrNull;
-    final privacy = s.settings['hidePreviews'] == true;
     final typing = s.typing[c.id];
     final active = typing is List && typing.isNotEmpty ? typing.first : null;
     final activity = s.settings['hideActivity'] == true

@@ -1,18 +1,31 @@
-# Messenger 0.66.217 · candidat Android ARM64
+# Messenger 0.66.218 · candidat Android ARM64
 
-Pachetul Stable este `org.meshchat.messenger.stable` (6817). Compilarea din Actions produce un APK nesemnat. Pentru actualizarea de la 0.66.216 este necesară semnarea cu aceeași cheie. Păstrează datele aplicației.
+Pachetul Stable este `org.meshchat.messenger.stable` (6818). Compilarea din Actions produce un APK nesemnat. Pentru actualizarea de la 0.66.217 este necesară semnarea cu aceeași cheie. Păstrează datele aplicației.
 
 ## Validare înainte de Stable
 
-Candidatul 0.66.217 are nevoie de verificare pe două dispozitive. Pentru fiecare scenariu, notați versiunea fiecărui dispozitiv, rețeaua, rezultatul și durata. Evitați să colectați identități, coordonate sau conținutul conversațiilor.
+Candidatul 0.66.218 are nevoie de verificare pe două dispozitive. Pentru fiecare scenariu, notați versiunea fiecărui dispozitiv, rețeaua, rezultatul și durata. Evitați să colectați identități, coordonate sau conținutul conversațiilor.
 
 - Răspundeți în ultimele secunde. După confirmare, verificați că apelul se poate conecta după expirarea soneriei inițiale. Dacă rețeaua se întrerupe complet, verificați că așteptarea se încheie și că butonul de închidere rămâne funcțional.
-- Apelați în ambele sensuri, audio și video, cu ecranul aprins și blocat. Verificați o singură acceptare la două apăsări, dispariția soneriei și sunetul bidirecțional. Repetați cu un telefon pe 0.66.216.
+- Apelați în ambele sensuri, audio și video, cu ecranul aprins și blocat. Verificați o singură acceptare la două apăsări, dispariția soneriei și sunetul bidirecțional. Repetați cu un telefon pe 0.66.217.
 - Schimbați Wi-Fi cu date mobile în timp ce sună și în timpul apelului. Verificați revenirea prin Tor când conexiunea directă e indisponibilă. În Maximum Privacy verificați că apelul direct necesită acord.
 - Testați alertele private, conversațiile ascunse și blocarea aplicației. Verificați că istoricul rămâne ascuns inclusiv la închiderea apelului.
 - Întrerupeți transferul unei fotografii, al unui PDF și al unui videoclip, reporniți aplicația și verificați integritatea și numărul de copii. Testați anularea, trimiterea de text în paralel și continuarea cozii XFTP după o eroare.
 - Verificați vizibilitatea Radar de pe al doilea telefon la oprire manuală și la expirarea celor zece minute, inclusiv după trecerea în fundal.
-- Comparați consumul și memoria cu 0.66.216 în condiții identice, în repaus, în apel și cu animațiile activate. Înregistrați separat timpul până la primul sunet și până la confirmarea fișierului.
+- Comparați consumul și memoria cu 0.66.217 în condiții identice, în repaus, în apel și cu animațiile activate. Înregistrați separat timpul până la primul sunet și până la confirmarea fișierului.
+
+## Verificări 0.66.218
+
+- Compilarea Android pentru ramurile `build/messenger-smp-stable-*` păstrează candidatul numai după succesul verificărilor Flutter și al integrării native pe același commit. Semnarea și publicarea rămân separate.
+- În testele de integrare, serverele SMP și XFTP comunică într-un spațiu de rețea local izolat, printr-un proxy de test. Testul Tor separat verifică administrarea locală a serviciilor onion. Aceste teste nu măsoară latența internetului.
+- Testele de stres folosesc 100 de apeluri simulate, cel puțin 100 de întreruperi de rețea, 100.000 de mesaje și un flux direct criptat de 2.000.000.000 de octeți în memorie, cu verificare SHA-256. Limita XFTP rămâne 999.900.000 de octeți. Progresul, viteza și durata estimată apar numai dacă motorul furnizează contoare compatibile. Confirmarea livrării rămâne separată.
+- Raportul de apel măsoară primul cadru audio recepționat după conectare, când acesta trece prin decodorul aplicației. Nu măsoară timpul de redare în difuzor.
+
+### Măsurători pe dispozitive
+
+Pe același telefon folosiți `python3 tool/android_observation.py --serial SERIAL` înainte și după 24 de ore de repaus, apoi separat pentru 60 de minute de apel video. Salvați local rezultatele și comparați cu `python3 tool/android_observation.py --compare start.json end.json`. Repetați intervalele pe fiecare versiune și comparați numai condiții similare. Scoateți cablul între probe. Consumul reflectă întregul telefon. Memoria PSS poate lipsi când procesul este oprit.
+
+Verificați separat Doze, microfonul, difuzorul, Bluetooth, reconectarea cu ambii participanți în rețele mobile diferite, TalkBack și afișarea la 60, 90 și 120 Hz. Testați restaurarea unei copii de siguranță pe un profil de test, fără a suprascrie date personale. Comparați identitatea, contactele, mesajele, atașamentele și setările de confidențialitate.
 
 [Diagnostic și recuperare SimpleX 0.66.214](RECOVERY-0.66.214.md)
 

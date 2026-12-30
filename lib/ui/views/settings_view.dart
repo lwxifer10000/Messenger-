@@ -1821,6 +1821,10 @@ class _SettingsViewState extends State<SettingsView> {
               'Tor video ↑${report["torVideoTx"]} ↓${report["torVideoRx"]} B',
               'Tor ↑${report["torTxKbps"]} ↓${report["torRxKbps"]} kb/s',
               'RTT ${report["rttMs"] == 0 ? "—" : report["rttMs"]} ms · ${_tr("Goluri audio", "Audio gaps")} ${report["audioGaps"]}',
+              if (report['firstVoiceFrameMs'] case final int ms)
+                '${_tr("Primul cadru audio după conectare", "First audio frame after connection")} $ms ms',
+              if (report['routeRevision'] case final int revision)
+                '${_tr("Revizia conexiunii", "Connection revision")} $revision',
               if (report['rttVariationMs'] case final int variation)
                 '${_tr("Variație RTT", "RTT variation")} $variation ms',
               if (report['lossPercent'] case final int loss)
