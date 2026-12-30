@@ -615,8 +615,18 @@ class MeshBridge
   Future<Map<String, Object?>> deviceCheck({required bool media}) async =>
       _map(await _call('deviceCheck212', {'media': media}));
 
+  Future<Map<String, Object?>> inspectArchive(String code, {Map<String, Object?>? attachment}) async {
+    final report = _map(await _call('backupRestore', {
+      'code': code, 'verifyOnly': true, 'attachment': ?attachment,
+    }));
+    return report['verified'] == true && !report.containsKey('trial') ? report : const {};
+  }
+
   Future<bool> verifyArchive(String code) async =>
-      _map(await _call('backupRestore', {'code': code, 'verifyOnly': true}))['verified'] == true;
+      (await inspectArchive(code))['verified'] == true;
+
+  Future<bool> dbRestoreBlob(String key, Uint8List sealed) async =>
+      _map(await _call('dbRestoreBlob', {'key': key, 'value': b64(sealed)}))['inserted'] == true;
 
   Future<Map<String, bool>> deliveryHealth() async {
     final snapshot = _map(await _call('deliveryHealth'));

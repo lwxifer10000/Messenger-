@@ -1064,6 +1064,12 @@ void main() {
       await video.media!.onNative(MethodCall('connected', {'token': id}));
       expect(a.state.call?['directRtc'], true);
       expect(a.state.call?['mediaRoute'], 'wifi');
+      await notify('voiceStats', {'roundTripMs': 138, 'voiceJitterMs': 17,
+          'lossPercent': 3, 'unexpected': 'omit'});
+      expect(a.state.call?.stats?['roundTripMs'], 138);
+      expect(a.state.call?.stats?['voiceJitterMs'], 17);
+      expect(a.state.call?.stats?['lossPercent'], 3);
+      expect(a.state.call?.stats?['unexpected'], isNull);
       await notify('uploadLimited', true);
       expect(a.state.call?['uploadLimited'], true);
       await tester.pump();
@@ -1120,6 +1126,28 @@ void main() {
     await a.calls.onMedia(b.sent[0], null, relayPeer: 'b');
     expect(a.voice.order, [1]);
   }
+
+  test('voice spacing follows batch duration and resets across discontinuities', () {
+    final timing = VoiceTiming();
+    expect(timing.jitterMs, isNull);
+    expect(timing.reorderMs, 18);
+    for (var i = 0; i < 8; i++) {
+      timing.observe(i.isEven ? 40 : 60, i.isEven ? fastCallBatch : callBatch);
+    }
+    expect(timing.jitterMs, 0);
+    expect(timing.reorderMs, 8);
+    expect(timing.videoLimit, 3);
+    for (var i = 0; i < 32; i++) {
+      timing.observe(i.isEven ? 75 : 5, fastCallBatch);
+    }
+    expect(timing.jitterMs, greaterThan(32));
+    expect(timing.videoLimit, 1);
+    expect(timing.reorderMs, 18);
+    timing.observe(1000, callBatch);
+    expect(timing.jitterMs, isNull);
+    expect(timing.videoLimit, 3);
+    expect(timing.reorderMs, 18);
+  });
 
   testWidgets('short inversion restores genuine speech once, in order', (
     tester,
@@ -1250,7 +1278,8 @@ void main() {
     a.state.call = {
       ...?a.state.call,
       'simplexCall': true,
-      'stats': {...?a.state.call?.stats, 'reordered': 3, 'missed': 1},
+      'stats': {...?a.state.call?.stats, 'reordered': 3, 'missed': 1,
+          'voiceJitterMs': 13, 'concealed': 2, 'playoutDrops': 1},
     };
     await pumpScreen(
       tester,
@@ -1276,6 +1305,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('48 kbps'), findsOneWidget);
+    expect(find.textContaining(t('callVoiceJitter', {'ms': 13})), findsOneWidget);
+    expect(find.textContaining(t('callVoiceRecovery',
+        {'concealed': 2, 'dropped': 1})), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await end(tester);
@@ -1959,6 +1991,7 @@ void main() {
       CallOverlay(
         state: a.state,
         video: a.calls.video,
+        onSetMuted: a.calls.setMuted,
         onRing: (_) {},
         onKeepAwake: (_) {},
       ),
@@ -1988,6 +2021,14 @@ void main() {
     expect(callInPip.value, true);
     await event('dismiss', 'stale');
     expect(callInPip.value, true);
+    await event('lock', 'stale');
+    expect(a.state.call!.muted, false);
+    await event('lock', id);
+    expect(a.state.call!.muted, true);
+    expect(a.calls.video!.audioOnly, true);
+    expect(callInPip.value, true);
+    await event('unmute', id);
+    expect(a.state.call!.muted, true);
     await event('dismiss', id);
     expect(callInPip.value, false);
     expect(a.calls.video!.audioOnly, true);

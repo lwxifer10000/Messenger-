@@ -156,6 +156,7 @@ class ReserveCamera implements FrameCamera {
   static const _channel = MethodChannel('messenger/callVideo');
   int _epoch = 0;
   int width = 0, actualHeight = 0;
+  bool deviceLimited = false;
 
   @override
   Future<bool> permission() => permissions.permission();
@@ -178,6 +179,7 @@ class ReserveCamera implements FrameCamera {
       if (frame != null && token == _epoch) {
         width = frame['width'] as int;
         actualHeight = frame['height'] as int;
+        deviceLimited = frame['deviceLimited'] == true;
         return frame['bytes'] as Uint8List;
       }
       await Future<void>.delayed(const Duration(milliseconds: 35));
@@ -509,8 +511,11 @@ class CallVideo {
       sentFps = elapsed > 0 ? (_framesOut * 1000 / elapsed).round() : 0;
       receivedFps = elapsed > 0 ? (_framesIn * 1000 / elapsed).round() : 0;
       if (reserveHeight != null && elapsed > 0) {
+        final source = camera;
         update({'videoStats': {
           'codec': 'JPEG',
+          if (source is ReserveCamera && source.deviceLimited && sentFps > 0)
+            'deviceLimited': true,
           'kbps': (_sentBytes * 8 / elapsed).round(),
           'rxKbps': (_receivedBytes * 8 / elapsed).round(),
           if (_txWidth > 0 && sentFps > 0) 'width': _txWidth,

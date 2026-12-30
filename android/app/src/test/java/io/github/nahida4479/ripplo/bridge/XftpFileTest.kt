@@ -6,6 +6,89 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class XftpFileTest {
+    @Test fun resumedSourceStartsAtVerifiedBoundaryEvenOnPipes() {
+        val content = ByteArray(XftpFile.BLOCK + 29) { it.toByte() }
+        val step = (XftpFile.BLOCK / 2).toLong()
+        val size = content.size.toLong()
+        val hashes = XftpFile.fingerprints(content.inputStream(), size, step)
+        assertEquals(96, hashes.size)
+        val changed = content.copyOf().also { it[1] = (it[1].toInt() xor 4).toByte() }
+        assertFalse(hashes.contentEquals(XftpFile.fingerprints(changed.inputStream(), size, step)))
+        val pipe = object : java.io.ByteArrayInputStream(content) {
+            override fun skip(n: Long) = 0L
+        }
+        val source = XftpFile.Parts(size, step, hashes, step)
+        val restored = ByteArrayOutputStream()
+        var opens = 0
+        for ((offset, length) in listOf(step to step, step * 2 to 29L)) {
+            val out = ByteArrayOutputStream()
+            val key = source.sealNext(offset, length, out) { opens++; pipe }
+            XftpFile.open(out.toByteArray().inputStream(), restored, key, length)
+        }
+        assertEquals(1, opens)
+        assertArrayEquals(content.copyOfRange(step.toInt(), content.size), restored.toByteArray())
+    }
+
+    @Test fun changedSourceAfterReselectionNeverCommits() {
+        val bytes = ByteArray(9)
+        val hashes = XftpFile.fingerprints(bytes.inputStream(), 9, 4)
+        bytes[5] = 1
+        val folder = java.nio.file.Files.createTempDirectory("xftp-verify").toFile()
+        try {
+            val file = File(folder, "sealed.mxf")
+            val source = XftpFile.Parts(9, 4, hashes, 4)
+            assertThrows(IllegalStateException::class.java) {
+                XftpFile.stage(file) { output ->
+                    source.sealNext(4, 4, output) { bytes.inputStream() }
+                }
+            }
+            assertTrue(folder.listFiles().orEmpty().isEmpty())
+            assertThrows(IllegalArgumentException::class.java) {
+                XftpFile.Parts(9, 2, hashes, 4)
+            }
+            assertThrows(java.io.EOFException::class.java) {
+                XftpFile.fingerprints(bytes.inputStream(), 10, 4)
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                XftpFile.fingerprints(bytes.inputStream(), 8, 4)
+            }
+            assertThrows(IllegalStateException::class.java) {
+                XftpFile.fingerprints(bytes.inputStream(), 9, 4) { false }
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test fun startupCleansInterruptedStagingOnlyAndReservesOnlyRemainingBytes() {
+        val files = java.nio.file.Files.createTempDirectory("xftp-clean").toFile()
+        try {
+            val dir = File(files, "mobile-smp/${"a".repeat(64)}/files").also { it.mkdirs() }
+            val stored = File(dir, "${"b".repeat(32)}.mxf")
+            val previous = File(dir, stored.name + ".partial229").also { it.writeText("interrupted") }
+            val other = File(dir, "user.partial229").also { it.writeText("other") }
+            stored.writeText("keep")
+            XftpFile.cleanStaging(files)
+            assertFalse(previous.exists())
+            assertEquals("keep", stored.readText())
+            assertEquals("other", other.readText())
+            val active = File(dir, "${"c".repeat(32)}.mxf")
+            XftpFile.stage(active) { out ->
+                out.write(42)
+                XftpFile.cleanStaging(files)
+                ByteArray(32)
+            }
+            assertArrayEquals(byteArrayOf(42), active.readBytes())
+            val total = 2 * XftpFile.PART + 1
+            val space = 2 * XftpFile.wireSize(1) + 48L * 1024 * 1024
+            assertTrue(XftpFile.hasPartsSpace(space, total, total - 1))
+            assertFalse(XftpFile.hasPartsSpace(space, total, 0))
+            assertFalse(XftpFile.hasPartsSpace(space, total, total - 2))
+        } finally {
+            files.deleteRecursively()
+        }
+    }
+
     @Test fun nonSeekableSourceIsReadOnceAndAuthenticatedBeforeJoining() {
         val content = ByteArray(XftpFile.BLOCK * 2 + 35) { (it * 127).toByte() }
         var opens = 0

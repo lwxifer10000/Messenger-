@@ -144,6 +144,19 @@ class _UsageCardState extends State<UsageCard> {
       return '${(value / 1048576).toStringAsFixed(2)} MiB';
     }
 
+    String window(String title, Map values) {
+      final low = values['min'], high = values['max'];
+      final samples = values['samples'];
+      return [
+        title,
+        "Wi-Fi · ${bytes(values['wifi'])}",
+        "${t('d209Mobile')} · ${bytes(values['mobile'])}",
+        if (low is int && high is int && samples is int)
+          tr('Baterie observată · $low–$high% în $samples intervale',
+              'Observed battery · $low–$high% across $samples intervals'),
+      ].join('\n');
+    }
+
     final initial = data['initial'];
     final level = data['level'];
     final battery = level is! int
@@ -164,6 +177,13 @@ class _UsageCardState extends State<UsageCard> {
       if (data['saver'] == true) tr('Economisire activă', 'Battery saver on'),
       tr('Nivelul bateriei reflectă consumul întregului telefon.',
           'Battery levels reflect the whole phone.'),
+      if (data['day'] case final Map day)
+        window(tr('Ultimele 24 de ore', 'Last 24 hours'), day),
+      if (data['week'] case final Map week)
+        window(tr('Ultimele 7 zile', 'Last 7 days'), week),
+      if (data['week'] is Map)
+        tr('Trafic Messenger estimat de Android. Niveluri grupate la 30 min, doar când aplicația le observă. — indică date indisponibile.',
+            'Messenger data estimated by Android. Battery levels grouped in 30-minute intervals when observed. — means unavailable.'),
     ].join('\n');
   }
 

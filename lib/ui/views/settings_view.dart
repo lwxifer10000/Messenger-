@@ -1400,6 +1400,7 @@ class _SettingsViewState extends State<SettingsView> {
                 ? api.core.mobile
                 : null;
             final radioOnly = relay != null && api.core.internet.radioOnly;
+            final oldest = relay?.oldestWaitingSeconds;
             final restricted =
                 health['restricted'] == true ||
                 health['dataSaver'] == true ||
@@ -1415,10 +1416,10 @@ class _SettingsViewState extends State<SettingsView> {
                           'pending': relay.suspended,
                           'missing': relay.unpaired,
                         }),
-                      if (relay.oldestWaitingSeconds case final seconds?)
+                      if (oldest case final seconds?)
                         _tr('Cel mai vechi mesaj în așteptare · $seconds s',
                             'Oldest pending message · $seconds s'),
-                      if (relay.oldestWaitingSeconds != null)
+                      if (oldest != null)
                         switch (relay.deliveryStage) {
                           'network' => t('rtcOffline'),
                           'tor' => t('smpTorWait'),
@@ -1431,6 +1432,12 @@ class _SettingsViewState extends State<SettingsView> {
                           'queued' => t('queued213'),
                           _ => t('routeWaiting'),
                         },
+                      for (final delay in relay.delayedMessages.entries)
+                        _tr('Peste 30 s · ${delay.value} · ${t(delay.key)}',
+                            'Over 30 s · ${delay.value} · ${t(delay.key)}'),
+                      if (relay.recoveredReceipts > 0)
+                        _tr('Confirmări recuperate · ${relay.recoveredReceipts}',
+                            'Recovered receipts · ${relay.recoveredReceipts}'),
                       if (relay.receiptDeferrals > 0)
                         _tr('Verificări amânate de limita cozii · ${relay.receiptDeferrals}',
                             'Checks deferred by queue limits · ${relay.receiptDeferrals}'),

@@ -50,6 +50,7 @@ class BackupCard extends StatefulWidget implements Margined {
 }
 
 class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
+  Map<String, Object?> _inspection = const {};
   bool _saving = false;
   bool _hidden = false;
   final _window = RecoveryWindow();
@@ -61,7 +62,7 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached;
     if (!_hidden) return;
-    if (_step == 'code' || _step == 'check') _close();
+    if (_step == 'code' || _step == 'check' || _step == 'inspection') _close();
     if (_step == 'restore' || _step == 'verifyArchive') {
       setState(() => _restoreCode.clear());
     }
@@ -172,6 +173,7 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
     _window.release();
     _stopSaving();
     _step = null;
+    _inspection = const {};
     _code = '';
     _check = '';
     _input.clear();
@@ -216,12 +218,21 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
     final platform = _mesh;
     if (!_restoreOk || platform is! bridge.MeshBridge) return;
     await _run(() async {
-      final verified = await platform.verifyArchive(
+      final report = await platform.inspectArchive(
           _restoreCode.text.replaceAll(RegExp(r'\D'), ''));
       if (!mounted || _step != 'verifyArchive') return;
-      if (verified) {
-        _close();
-        toast(t('verified212'));
+      _restoreCode.clear();
+      if (report['verified'] == true && !_hidden) {
+        const counters = ['chats', 'messages', 'attachments', 'missing', 'external', 'removed', 'orphaned'];
+        if (!counters.every((key) => report[key] is int && (report[key] as int) >= 0)) {
+          _close();
+          toast(t('verified212'));
+          return;
+        }
+        setState(() {
+          _inspection = {for (final key in counters) key: report[key]};
+          _step = 'inspection';
+        });
       } else {
         toast(t(backupErrorKey(null)));
       }
@@ -606,6 +617,14 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
               ),
             ]),
           ]),
+        ];
+      case 'inspection':
+        final incomplete = _inspection['missing'] != 0 || _inspection['orphaned'] != 0;
+        return [
+          _bold(t(incomplete ? 'backupPartial229' : 'verified212')),
+          _hint(t('backupReport229', _inspection)),
+          if (_inspection['external'] != 0) _hint(t('backupExternal229')),
+          RBtn(text: t('done'), block: true, onTap: _close),
         ];
       case 'verifyArchive':
       case 'restore':

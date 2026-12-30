@@ -37,7 +37,7 @@ class _RtcSession {
   int manualRequest = 0;
   Map<String, dynamic>? earlyVideo;
   final window = VideoWindow();
-  Timer? trialTimeout, videoDeadline;
+  Timer? trialTimeout, videoDeadline, visualResend;
   RtcLink? trial;
   String? trialId;
   int trialGeneration = -1;
@@ -171,6 +171,12 @@ class SimplexCalls {
         'firstVoiceFrameMs': ms,
       if (s.feedback?.variationMs case final int variation)
         'rttVariationMs': variation,
+      if (_core.state.call?.stats?['voiceJitterMs'] case final int jitter)
+        'voiceJitterMs': jitter,
+      if (_core.state.call?.stats?['concealed'] case final int concealed)
+        'concealedFrames': concealed,
+      if (_core.state.call?.stats?['playoutDrops'] case final int dropped)
+        'playoutDrops': dropped,
       if (_core.state.call?.stats?['lossPercent'] case final int loss)
         'lossPercent': loss,
       ...s.metrics.snapshot(

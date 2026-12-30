@@ -893,11 +893,23 @@ void main() {
           a.state.lockedCall = true;
           expect(a.core.rtc.retryTorVideo(session), false);
           a.state.lockedCall = false;
+          // The remote side may not be ready to accept the first request.
+          // Exercise the same bounded retry when submission itself fails.
+          var requests = 0;
+          a.mesh.sealHook = (tag, bytes) async {
+            final msg = convert.jsonDecode(convert.utf8.decode(bytes)) as Map;
+            if (msg['videoRequest228'] != null && requests++ == 0) {
+              throw StateError('lost video retry');
+            }
+            return a.mesh.sig.signalSeal(tag, bytes);
+          };
           expect(a.core.rtc.retryTorVideo(session), true);
           expect(a.core.rtc.torReport!['torVideoRetrying'], true);
           expect(a.core.rtc.retryTorVideo(session), false);
           await waitFor(() => a.state.call?['reserveRoute'] == 'Tor · Onion Video' &&
-              b.state.call?['reserveRoute'] == 'Tor · Onion Video', 5000);
+              b.state.call?['reserveRoute'] == 'Tor · Onion Video', 9000);
+          a.mesh.sealHook = null;
+          expect(requests, greaterThanOrEqualTo(2));
           for (final u in [a, b]) {
             final report = u.core.rtc.torReport!;
             expect(report['torConnections'], 1);
@@ -919,9 +931,19 @@ void main() {
           proxy.cutVideo();
           await waitFor(() => a.core.rtc.canRetryTorVideo &&
               b.core.rtc.canRetryTorVideo && proxy.removed == 4, 4000);
+          var offers = 0;
+          b.mesh.sealHook = (tag, bytes) async {
+            final msg = convert.jsonDecode(convert.utf8.decode(bytes)) as Map;
+            if (msg['k'] == 'video193' && msg['videoRev'] != null && offers++ == 0) {
+              throw StateError('lost replacement video route');
+            }
+            return b.mesh.sig.signalSeal(tag, bytes);
+          };
           expect(b.core.rtc.retryTorVideo(session), true);
           await waitFor(() => a.state.call?['reserveRoute'] == 'Tor · Onion Video' &&
-              b.state.call?['reserveRoute'] == 'Tor · Onion Video', 5000);
+              b.state.call?['reserveRoute'] == 'Tor · Onion Video', 9000);
+          b.mesh.sealHook = null;
+          expect(offers, greaterThanOrEqualTo(2));
           expect(cameraA.starts, 4);
           expect(cameraB.starts, 3);
           expect(a.core.rtc.torReport!['torVideoRetrying'], false);

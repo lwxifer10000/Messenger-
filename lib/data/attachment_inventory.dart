@@ -14,36 +14,70 @@ int compareFilePosition(int ts, String id, int otherTs, String otherId,
   return time == 0 ? id.compareTo(otherId) : time;
 }
 
-/// Retain only opaque IDs and the active sort key between screens. If the
-/// cap is reached, abandon this optimization and use the normal cursor.
+typedef _Position = ({String peer, String id, int value});
+
+/// Retain the next segment of opaque IDs, even when the gallery is larger
+/// than memory allows. The last visible ID is the next segment's cursor.
+/// No file names, thumbnails or decrypted rows live in this index.
 class AttachmentOrder {
-  AttachmentOrder({this.largestFirst = false, this.oldestFirst = false});
+  AttachmentOrder({this.largestFirst = false, this.oldestFirst = false, this.base = 0});
   final bool largestFirst, oldestFirst;
+  final int base;
   static const capacity = 32768;
-  final _keys = <({String peer, String id, int value})>[];
-  bool _overflow = false;
+  static const segment = capacity ~/ 96 * 96;
+  final _keys = <_Position>[];
+  int _seen = 0;
+
+  int _compare(_Position a, _Position b) =>
+      compareFilePosition(a.value, a.id, b.value, b.id,
+          oldestFirst: !largestFirst && oldestFirst);
+
+  // A bounded max-heap retains the best positions even when a late chat
+  // contains all of the largest files. Small galleries skip heap creation.
+  void _down(int index) {
+    final key = _keys[index];
+    while (index * 2 + 1 < _keys.length) {
+      var child = index * 2 + 1;
+      if (child + 1 < _keys.length && _compare(_keys[child + 1], _keys[child]) > 0) {
+        child++;
+      }
+      if (_compare(key, _keys[child]) >= 0) break;
+      _keys[index] = _keys[child];
+      index = child;
+    }
+    _keys[index] = key;
+  }
 
   void add(AttachmentInfo item) {
-    if (_overflow) return;
-    if (_keys.length == capacity) {
-      _keys.clear();
-      _overflow = true;
+    _seen++;
+    final key = (peer: item.peer, id: item.id, value: largestFirst ? item.size : item.ts);
+    if (_keys.length < segment) {
+      _keys.add(key);
       return;
     }
-    _keys.add((peer: item.peer, id: item.id,
-        value: largestFirst ? item.size : item.ts));
+    if (_seen == segment + 1) {
+      for (var n = _keys.length ~/ 2 - 1; n >= 0; n--) {
+        _down(n);
+      }
+    }
+    if (_compare(key, _keys.first) < 0) {
+      _keys[0] = key;
+      _down(0);
+    }
   }
 
   bool finish(int matches) {
-    if (_overflow || _keys.length != matches) return false;
-    _keys.sort((a, b) => compareFilePosition(a.value, a.id, b.value, b.id,
-        oldestFirst: !largestFirst && oldestFirst));
+    if (_seen != matches) return false;
+    _keys.sort(_compare);
     return true;
   }
 
+  bool covers(int start) => start >= base && start < base + _keys.length;
+
   Map<String, List<String>> page(int start, int count) {
     final byPeer = <String, List<String>>{};
-    for (final item in _keys.skip(start).take(count)) {
+    if (!covers(start)) return byPeer;
+    for (final item in _keys.skip(start - base).take(count)) {
       (byPeer[item.peer] ??= []).add(item.id);
     }
     return byPeer;
@@ -113,6 +147,7 @@ extension AttachmentInventory on Db {
     bool largestFirst = false,
   }) async {
     final result = FileSummary();
+    final missingOnly = transfer == 'missing';
     final blobs = <String>{};
     final terms = query.toLowerCase().split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
     final window = AttachmentWindow(limit, largestFirst: largestFirst, oldestFirst: oldestFirst);
@@ -127,7 +162,7 @@ extension AttachmentInventory on Db {
         final id = row['id'] as String;
         final att = row['att'];
         if (row['unsent'] == true || row['from'] == 'system' ||
-            row['attachmentMissing'] == true || att is! Map ||
+            (!missingOnly && row['attachmentMissing'] == true) || att is! Map ||
             row['reaction'] != null || deleting.contains(id) || hidden(id)) {
           continue;
         }
@@ -139,6 +174,17 @@ extension AttachmentInventory on Db {
         };
         final blob = att['attId'];
         final stored = blob is String && blob.isNotEmpty ? blob : null;
+        if (missingOnly) {
+          if (stored == null || att['path'] != null || row['localFile'] != null ||
+              row['localKey'] != null || row.keys.any((key) => key.startsWith('xf')) ||
+              const {'sms', 'mms', 'xftp'}.contains(row['deliveryRoute']) ||
+              !const {'received', 'delivered', 'read'}.contains(row['status']) ||
+              await has('blobs', stored)) {
+            continue;
+          }
+          if (!current()) return null;
+          if (deleting.contains(id) || hidden(id)) continue;
+        }
         final duplicate = stored != null && !blobs.add(stored);
         final incoming = row['from'] != 'me';
         result.count++;
@@ -154,7 +200,7 @@ extension AttachmentInventory on Db {
         }
         final timestamp = (row['ts'] as num?)?.toInt() ?? 0;
         final status = row['status'];
-        final phase = row['xfFailed'] == true || status == 'failed' ||
+        final phase = missingOnly ? 'missing' : row['xfFailed'] == true || status == 'failed' ||
             status == 'xftpFailed' ? 'failed' :
             row['xfSaved'] == true || status == 'xftpSent' ||
             status == 'delivered' || status == 'read' ||

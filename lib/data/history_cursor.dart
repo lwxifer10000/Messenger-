@@ -2,22 +2,40 @@ part of 'app_database.dart';
 
 typedef HistoryRow = Map<String, Object?>;
 
+/// Most rows have no reply, reaction or active transfer. Keep those three
+/// ordering fields only, including for edits that race the initial scan.
 class _Ref {
-  _Ref(HistoryRow row, this.sequence)
-    : id = row['id'] as String,
-      ts = row['ts'] is int ? row['ts'] as int : 0,
-      reaction = row['reaction'] is int ? row['reaction'] as int : null,
-      sender = row['reaction'] is int ? row['from'] as String? : null,
-      target = row['re'] is Map ? (row['re'] as Map)['mid'] as String? : null,
-      transfer =
-          row['status'] == 'xftpSending' ||
-          row['status'] == 'xftpUnknown' ||
-          row['xfReceiptPending'] == true ||
-          row['xfDownloading'] == true;
+  _Ref._(this.id, this.ts, this.sequence);
+  factory _Ref(HistoryRow row, int sequence) {
+    final id = row['id'] as String;
+    final ts = row['ts'] is int ? row['ts'] as int : 0;
+    final reaction = row['reaction'] is int ? row['reaction'] as int : null;
+    final target = row['re'] is Map ? (row['re'] as Map)['mid'] as String? : null;
+    final transfer = row['status'] == 'xftpSending' || row['status'] == 'xftpUnknown' ||
+        row['xfReceiptPending'] == true || row['xfDownloading'] == true;
+    if (reaction == null && target == null && !transfer) return _Ref._(id, ts, sequence);
+    return _RelatedRef(id, ts, sequence, reaction, target,
+        reaction == null ? null : row['from'] as String?, transfer);
+  }
   final String id;
-  final int ts, sequence;
-  final String? target, sender;
+  final int ts;
+  int sequence;
+  String? get target => null;
+  String? get sender => null;
+  int? get reaction => null;
+  bool get transfer => false;
+}
+
+class _RelatedRef extends _Ref {
+  _RelatedRef(super.id, super.ts, super.sequence, this.reaction, this.target,
+      this.sender, this.transfer) : super._();
+  @override
   final int? reaction;
+  @override
+  final String? target;
+  @override
+  final String? sender;
+  @override
   final bool transfer;
 }
 
@@ -39,7 +57,7 @@ class HistoryCursor {
   final String chatId;
   static const size = 80;
   final _refs = <String, _Ref>{};
-  final _changed = <String, HistoryRow?>{};
+  final _changed = <String, _Ref?>{};
   int _seq = 0;
   bool _scanning = true, _closed = false;
   List<_Ref>? _sorted;
@@ -91,7 +109,7 @@ class HistoryCursor {
   void _update(String id, HistoryRow? row) {
     if (_closed) return;
     if (_scanning) {
-      _changed[id] = row?['chatId'] == chatId ? row : null;
+      _changed[id] = row != null && row['chatId'] == chatId ? _Ref(row, -1) : null;
       return;
     }
     if (row == null || _db.deleting.contains(id) || row['chatId'] != chatId) {
@@ -121,7 +139,12 @@ class HistoryCursor {
       _scanning = false;
       // Preserve source order on equal timestamps even when the replacement
       // finishes after a concurrent insert, before the first page returns.
-      _changed.forEach(_update);
+      if (!_closed) {
+        _changed.forEach((id, ref) {
+          if (ref != null) ref.sequence = _refs[id]?.sequence ?? _seq++;
+          _replace(id, _db.deleting.contains(id) ? null : ref);
+        });
+      }
       _changed.clear();
     }
   }
@@ -129,6 +152,7 @@ class HistoryCursor {
   void close() {
     _closed = true;
     _db._readers.remove(_update);
+    _changed.clear();
     _refs.clear();
     _byTarget.clear();
     _transfers.clear();
@@ -154,7 +178,7 @@ class HistoryCursor {
     final sorted = _sorted ??=
         (_refs.values
             .where((r) => r.reaction == null || r.target == null)
-            .toList()
+            .toList(growable: false)
           ..sort(_compare));
     final anchor = before ?? after ?? around;
     final pos = _position(sorted, anchor);

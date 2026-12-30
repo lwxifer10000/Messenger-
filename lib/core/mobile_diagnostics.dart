@@ -27,6 +27,21 @@ extension _MobileDiagnostics on MobileFallback {
     return failed ? 'transport' : 'idle';
   }
 
+  // Count each visible delayed message once, even in a group. Diagnostic
+  // reads never send a probe, unpause a row or reveal a hidden conversation.
+  Map<String, int> _delayReasons() {
+    final counts = <String, int>{};
+    final threshold = now() - 30000;
+    for (final m in _core.state.visibleOutbox) {
+      if (m.ts <= 0 || m.ts > threshold || m.privateSubmitted) continue;
+      final id = m.undelivered?.whereType<String>().where(selected).firstOrNull;
+      if (id == null) continue;
+      final reason = pendingReason(id, m);
+      counts.update(reason, (n) => n + 1, ifAbsent: () => 1);
+    }
+    return counts;
+  }
+
   String _deliveryReport() {
     int age(int ts) => ts == 0 ? -1 : max(0, (now() - ts) ~/ 1000);
     return [
@@ -37,6 +52,7 @@ extension _MobileDiagnostics on MobileFallback {
       'path211=$deliveryStage lowPower=$_lowPower suspended=$suspended pendingJoins=${_retryJoin.length} pendingReplay=${_pendingInbox.length}',
       'fileChecks=${_core.xftp._timers.length} fileBackoffs=${_core.xftp._failures.length} fileOffline=${_core.xftp._parked.length}',
       'oldestWaitingSeconds=${oldestWaitingSeconds ?? -1} receiptDeferrals=$receiptDeferrals routeReadyMs=${lastRouteReadyMs ?? -1}',
+      'delayed30s=${delayedMessages.values.fold<int>(0, (n, v) => n + v)} recoveredProofs=$recoveredReceipts',
       'successfulPollAgeSeconds=${syncAgeSeconds ?? -1}',
       'timerWakes=$_timerWakes nativeWakes=$_nativeWakes intervalMs=$_interval frequentIdleWakes=$frequentWakes',
       'recentPeerProofs=${_proof209.keys.where(confirmedRecently).length} localRepairs=$_localRepairs209',

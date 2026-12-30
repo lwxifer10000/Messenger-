@@ -81,6 +81,38 @@ class CallAudioOutputs {
   }
 }
 
+/// Smoothed arrival variation for consecutive, authenticated Opus batches.
+/// No sender timestamp is available, so compare spacing to encoded duration.
+class VoiceTiming {
+  int _samples = 0;
+  double _variation = 0;
+
+  void reset() {
+    _samples = 0;
+    _variation = 0;
+  }
+
+  void observe(int elapsedMs, int frames) {
+    if (elapsedMs <= 0 || elapsedMs > 250 ||
+        (frames != callBatch && frames != fastCallBatch)) {
+      reset();
+      return;
+    }
+    final expected = frames * callFrame * 1000 ~/ callRate;
+    final delta = (elapsedMs - expected).abs();
+    _variation += (delta - _variation) / (_samples == 0 ? 1 : 8);
+    if (_samples < 8) _samples++;
+  }
+
+  int? get jitterMs => _samples < 4 ? null : _variation.round();
+
+  // Shorten the hold only after a stable streak. Keep the 18 ms budget
+  // on variable links and during initial setup or handover.
+  int get reorderMs => _samples < 8 ? 18 : min(18, 8 + 2 * _variation.round());
+  int get videoLimit => _samples < 8 || _variation < 16 ? 3 :
+      (_variation < 32 ? 2 : 1);
+}
+
 class _Call {
   _Call(this.peer, this.role, this.id) : idB64 = b64(id);
 
@@ -99,6 +131,7 @@ class _Call {
   Timer? progressRetry;
   bool alertBlocked = false;
   int lastSeq = -1;
+  final timing = VoiceTiming();
   int reordered = 0;
   int missed = 0;
   Timer? reorderTimer;
@@ -252,6 +285,7 @@ class Calls {
     final c = _cur;
     if (c == null || !c.live || c.peer != peer || c.idB64 != id) return;
     c.discardPending();
+    c.timing.reset();
     _moveMedia(c);
     c.reconnecting = true;
     c.video?.suspendForHandover();
@@ -272,6 +306,7 @@ class Calls {
     c.video?.detachTransport();
     _set({
       'directRtc': false,
+      'stats': null,
       'mediaRoute': null,
       'viaTurn': null,
       'uploadLimited': false,
@@ -641,6 +676,7 @@ class Calls {
         c.goneAt = 0;
         c.reconnecting = false;
         c.discardPending();
+        c.timing.reset();
         c.video?.directConnected();
         _set({
           'directRtc': true,
@@ -655,6 +691,18 @@ class Calls {
         if (state.call?['mediaRoute'] != data) _set({'mediaRoute': data});
       case 'viaTurn':
         if (state.call?['viaTurn'] != data) _set({'viaTurn': data});
+      case 'voiceStats':
+        if (!c.nativeMedia || c.mediaDisconnectedAt != null || data is! Map) return;
+        final sample = <String, int>{};
+        for (final name in const ['roundTripMs', 'voiceJitterMs', 'lossPercent']) {
+          final value = data[name];
+          if (value is int && value >= 0 && value <= (name == 'lossPercent' ? 100 : 30000)) {
+            sample[name] = value;
+          }
+        }
+        if (!mapEquals(state.call?.stats, sample)) {
+          _set({'stats': sample});
+        }
       case 'videoStats':
         final previous = state.call?['videoStats'];
         if (data is Map &&
@@ -697,7 +745,7 @@ class Calls {
         } else {
           c.mediaDisconnectedAt = null;
         }
-        _set({'reconnecting': lost, if (lost) 'uploadLimited': false});
+        _set({'reconnecting': lost, if (lost) ...{'uploadLimited': false, 'stats': null}});
       case 'failed':
         c.mediaDisconnectedAt = null;
         final old = c.media;
@@ -811,8 +859,8 @@ class Calls {
          state.call?['reserveRoute'] == 'Tor · Onion Video')) {
       final weak = c.reconnecting || c.slowTicks > 0;
       final height = reserveHeight?.call() ?? 240;
-      return (bitrate: weak ? 12000 : 16000,
-          level: c.severeLoss >= 2 ? 0 : weak || height <= 240 ? 1 : height <= 480 ? 2 : 3);
+      final level = c.severeLoss >= 2 ? 0 : weak || height <= 240 ? 1 : height <= 480 ? 2 : 3;
+      return (bitrate: weak ? 12000 : 16000, level: min(level, c.timing.videoLimit));
     }
     if (state.call?['reserveRoute'] == 'Tor · Onion Audio') {
       return (bitrate: c.slowTicks > 0 ? 12000 : 16000, level: 0);
@@ -837,8 +885,8 @@ class Calls {
         route.rttMs < 650) {
       return (bitrate: q.bitrate, level: 1);
     }
-    if (!c.hd && q.level == 3) return (bitrate: q.bitrate, level: 2);
-    return q;
+    final limit = min(c.hd ? 3 : 2, isInternetCall(route) ? c.timing.videoLimit : 3);
+    return (bitrate: q.bitrate, level: min(q.level, limit));
   }
 
   void _adapt(_Call c) {
@@ -1016,6 +1064,7 @@ class Calls {
     }
     if (!present || c.heard && now - c.lastRx >= 2000) {
       c.reconnecting = true;
+      c.timing.reset();
       // The stationary peer can detect silence one tick before ICE repair.
       // Pause its existing stream before adaptation drops quality to zero.
       if (state.call?['simplexCall'] == true ||
@@ -1084,7 +1133,7 @@ class Calls {
     final link = path?.call(c.peer, c.node);
     _set({
       'stats': {...st, 'reordered': c.reordered, 'missed': c.missed,
-        'lossPercent': ?loss},
+        'lossPercent': ?loss, 'voiceJitterMs': ?c.timing.jitterMs},
       'warn': warn,
       'relayRttMs': isInternetCall(link) && link!.rttMs > 0 ? link.rttMs : null,
     });
@@ -1492,10 +1541,14 @@ class Calls {
     // order on an ordered relay. Hold at most one authenticated packet for
     // less than a PCM frame. An overdue stream must resume immediately.
     final elapsed = _elapsed - c.lastRx;
+    if (c.heard && !c.reconnecting && pending == null &&
+        seq == c.lastSeq + 1 && state.call?['repairRtc'] != true) {
+      c.timing.observe(elapsed, frames.length);
+    }
     // After two packet durations, waiting would delay concealment of a
     // real loss. Use only the remaining margin, never more than 18 ms.
     final wait = min(
-      18,
+      c.timing.reorderMs,
       frames.length * 2 * callFrame * 1000 ~/ callRate - elapsed,
     );
     onAudio?.call();
@@ -1532,6 +1585,7 @@ class Calls {
       return;
     }
     if (pending.seq == c.lastSeq + 1) c.reordered++;
+    c.timing.reset();
     pending.play();
   }
 

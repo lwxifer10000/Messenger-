@@ -42,6 +42,8 @@ class MobileFallback {
   int? _routeStarted;
   int? lastRouteReadyMs;
   int get receiptDeferrals => _capacityWaits;
+  int get recoveredReceipts => _recoveredReceipts;
+  Map<String, int> get delayedMessages => _delayReasons();
 
   int? get oldestWaitingSeconds {
     int? first;
@@ -1558,6 +1560,7 @@ class MobileFallback {
   // A contact-level opt-in must never enroll unrelated contacts.
   int _intent = 0;
   int _nextReceiptWake = 0;
+  int _nextHandoverProbe = 0;
   int _lastRouteWake = -1000;
   int _fastRouteAfter = 0;
   Timer? _routeWake;
@@ -2257,6 +2260,9 @@ class MobileFallback {
       _stranded.clear();
       _askedReceipt.clear();
       _localChecks.clear();
+      _capacityUntil.clear();
+      _piggybackAfter.clear();
+      _renewedAfter.clear();
       _retryReply.clear();
       _resetHealth();
       _ready.clear();
@@ -2382,6 +2388,9 @@ class MobileFallback {
     _pendingInbox.removeWhere((k, _) => k.$1 == id);
     _stranded.removeWhere((k, _) => k.$1 == id);
     _askedReceipt.removeWhere((k, _) => k.$1 == id);
+    _capacityUntil.remove(id);
+    _piggybackAfter.remove(id);
+    _renewedAfter.remove(id);
     await _dropReceipts(id);
     for (final entry in _invites.entries.toList()) {
       if (entry.value['peer'] == id) await _discardInvite(entry.key);
@@ -2490,11 +2499,13 @@ class MobileFallback {
     }
     // A validated new route can recover a lost confirmation. Keep the
     // attempt budget intact even during a burst of connectivity callbacks.
-    final resumeChecks = now() + min<int>(1500, _core.tm('smpReceiptCheck'));
-    _askedReceipt.updateAll(
-      (_, r) =>
-          (tries: r.tries, proof: r.proof, next: min(r.next, resumeChecks)),
-    );
+    if (!offline && _askedReceipt.isNotEmpty && clock >= _nextHandoverProbe) {
+      _nextHandoverProbe = clock + 5000;
+      final delay = _background && _lowPower ? 1500 : 500;
+      final resumeChecks = now() + min<int>(delay, _core.tm('smpReceiptCheck'));
+      _askedReceipt.updateAll((_, r) => r.tries >= 5 ? r :
+          (tries: r.tries, proof: r.proof, next: min(r.next, resumeChecks)));
+    }
     _latency.clear();
     _samples.clear();
     _scheduleMaintenance();
@@ -2814,10 +2825,14 @@ class MobileFallback {
           (k, _) =>
               _core.state.outbox[k.$2]?.undelivered?.contains(k.$1) != true,
         );
-        _askedReceipt.removeWhere(
-          (k, _) =>
-              _core.state.outbox[k.$2]?.undelivered?.contains(k.$1) != true,
-        );
+        _askedReceipt.removeWhere((k, _) {
+          final row = _core.state.outbox[k.$2];
+          if (row == null || row.undelivered?.contains(k.$1) != true) return true;
+          final at = _value(row, 'smpAt', k.$1);
+          // Expired rows must not hold any of the 512 probe positions.
+          return !_checking.contains(k) && at != null && time - at >= 3600000;
+        });
+        _capacityUntil.removeWhere((_, until) => until <= time || until > time + 16000);
       }
       // Poll the local encrypted inbox if a native activity signal was lost.
       // This is independent of route maintenance and sends no presence ping.
@@ -3639,8 +3654,10 @@ class MobileFallback {
     final route = monitorRoute(id);
     if (route != 'connected' && route != 'smpUnknown208') return route;
     final items = _value(m, 'smpItems', id);
+    if ((_capacityUntil[id] ?? 0) > now()) return 'smpCapacity229';
     if (items == null) return 'queued213';
     if (items > 0) return 'upload213';
+    if ((_askedReceipt[(id, m.id)]?.tries ?? 0) >= 5) return 'smpProofWait229';
     return 'receipt213';
   }
 
@@ -4418,7 +4435,8 @@ class MobileFallback {
         key.$1 == id && value.tries >= 5 && !_checking.contains(key));
   }
 
-  void _checkReceipt(String id, Msg m, int time, bool Function() room) {
+  void _checkReceipt(String id, Msg m, int time, bool Function() room,
+      {bool renewed = false}) {
     final key = (id, m.id);
     final old = _askedReceipt[key];
     final tries = old?.tries ?? 0;
@@ -4430,9 +4448,10 @@ class MobileFallback {
         !m.retryPaused &&
         m['manualRetryOnly'] != true &&
         (m.undelivered?.contains(id) ?? false);
-    if (tries >= 5 ||
+    if ((renewed ? tries != 5 : tries >= 5) ||
         (old == null && _askedReceipt.length >= 512) ||
-        (old != null && time < old.next) ||
+        (!renewed && old != null && time < old.next) ||
+        (_capacityUntil[id] ?? 0) > time ||
         _checking.length >= 4 ||
         !needed() ||
         !_checking.add(key)) {
@@ -4447,13 +4466,16 @@ class MobileFallback {
     };
     // Reserve a short local backoff, but leave the attempt budget intact.
     // The old challenge has expired and cannot authorize a repair.
-    _askedReceipt[key] = (tries: tries, next: time + 2000, proof: null);
     if ((_quotaUntil[id] ?? 0) > time || !room()) {
       _checking.remove(key);
       _capacityWaits++;
-      if (!blockedFor(id) && _controls.containsKey(id)) fire(_reviewControls(id));
+      if (!blockedFor(id)) {
+        _capacityUntil[id] = time + (_background ? (_lowPower ? 16000 : 8000) : 2000);
+        if (_controls.containsKey(id)) fire(_reviewControls(id));
+      }
       return;
     }
+    _askedReceipt[key] = (tries: tries, next: time + 2000, proof: null);
     // Only a matching authenticated negative response to one of these two
     // probes can authorize a repair. Silence alone is not a request.
     final proof = tries == 1 || tries == 3 ? hex(random(16)) : null;
@@ -4504,10 +4526,101 @@ class MobileFallback {
   final _checkingControls = <String>{};
   final _nextControlPoll = <String, int>{};
   int _capacityWaits = 0;
+  int _recoveredReceipts = 0;
+  final _capacityUntil = <String, int>{};
+  final _piggybackAfter = <String, int>{};
+  final _renewedAfter = <String, int>{};
+
+  // Positive evidence may arrive on an ordinary reply even if the old
+  // outbound queue is already at 128 and cannot send a receipt probe.
+  // Never send another packet for this. Restrict proof to durable direct
+  // text, the same authorized identity, and a small authenticated envelope.
+  Future<List<String>> _recentSaved(String id) async {
+    final clock = _retryClock.elapsedMilliseconds;
+    final chat = _core.chatOf(id);
+    if (chat == null || chat.type != 'direct' || chat.vaultHidden ||
+        chat.excluded || _core.state.hidesChat(id) || _core.state.lockedCall || !_known(id) ||
+        clock < (_piggybackAfter[id] ?? 0)) {
+      return const [];
+    }
+    final rows = _core.state.msgs(id);
+    if (rows == null || rows.isEmpty) return const [];
+    final candidates = rows.reversed.take(24).where((m) =>
+        m.from == id && m.chatId == id && m.status == 'received' &&
+        !m.unsent && m.text != null && m.att == null &&
+        m['reaction'] == null && m.id.startsWith('$id.')).take(4).toList();
+    if (candidates.isEmpty) return const [];
+    _piggybackAfter[id] = clock + 60000;
+    final saved = <String>[];
+    for (final m in candidates) {
+      final mid = m.id.substring(id.length + 1);
+      if (!_msgWireId(mid)) continue;
+      await _core.db.waitForMessage(m.id);
+      final row = await _core.db.get('messages', m.id);
+      if (_closed || !_known(id) || !identical(chat, _core.chatOf(id)) ||
+          chat.vaultHidden || chat.excluded || _core.state.hidesChat(id) ||
+          _core.state.lockedCall) {
+        return const [];
+      }
+      if (!m.unsent && row is Map && row['id'] == m.id &&
+          row['status'] == 'received' && row['from'] == id &&
+          row['chatId'] == id && row['text'] == m.text && row['att'] == null &&
+          row['unsent'] != true && !_core.unsent.contains(m.id)) {
+        saved.add(mid);
+      }
+    }
+    return saved;
+  }
+
+  Future<void> _recoverProofs(String id, Object? proofs) async {
+    if (proofs is! List || proofs.isEmpty || proofs.length > 4 ||
+        !proofs.every(_msgWireId) || proofs.toSet().length != proofs.length) {
+      return;
+    }
+    final peer = _core.contactOf(id);
+    for (final mid in proofs.cast<String>()) {
+      if (_closed || !_known(id) || !identical(peer, _core.contactOf(id))) return;
+      final m = _core.state.outbox[mid];
+      if (m == null || m.chatId != id || m.from != 'me' || m.unsent ||
+          m.att != null || m['reaction'] != null || !_core._canRelay(m) ||
+          _value(m, 'smpItems', id) != 0 ||
+          !(m.undelivered?.contains(id) ?? false)) {
+        continue;
+      }
+      try {
+        await _delivered(id, mid);
+        if (m.undelivered?.contains(id) != true) _recoveredReceipts++;
+      } catch (_) {
+        // An optional historical proof must never block the current inbox.
+        _storageErrors++;
+      }
+    }
+  }
+
+  // A fresh authenticated packet, never a connectivity callback, can
+  // authorize one more proof-only check per peer per minute. No challenge
+  // is attached and silence never authorizes a duplicate text.
+  void _wakeExhausted(String id) {
+    final clock = _retryClock.elapsedMilliseconds;
+    if (_closed || !available(id) || blockedFor(id) ||
+        clock < (_renewedAfter[id] ?? 0)) return;
+    final time = now();
+    for (final row in _askedReceipt.entries) {
+      if (row.key.$1 != id || row.value.tries != 5 || _checking.contains(row.key)) continue;
+      final m = _core.state.outbox[row.key.$2];
+      if (m == null || !_automatic(m) || !_core._canRelay(m)) continue;
+      final at = _value(m, 'smpAt', id);
+      if (at == null || !receiptWindow(at, time)) continue;
+      _renewedAfter[id] = clock + 60000;
+      _checkReceipt(id, m, time,
+          () => _roomFor(id, 'control/receipt', receipt: true), renewed: true);
+      break;
+    }
+  }
 
   void _forgetControl(String peer, (int, int) key) {
     final pending = _controls[peer];
-    pending?.remove(key);
+    if (pending?.remove(key) != null) _capacityUntil.remove(peer);
     if (pending?.isEmpty == true) {
       _controls.remove(peer);
       _nextControlPoll.remove(peer);
@@ -4523,6 +4636,7 @@ class MobileFallback {
       return;
     }
     _nextControlPoll[peer] = clock + (_background ? 2000 : 750);
+    final before = pending.length;
     try {
       final time = now();
       for (final key in pending.keys.toList().take(12)) {
@@ -4556,6 +4670,7 @@ class MobileFallback {
       }
     } finally {
       _checkingControls.remove(peer);
+      if (pending.length < before) _capacityUntil.remove(peer);
       if (pending.isEmpty && identical(_controls[peer], pending)) {
         _controls.remove(peer);
         _nextControlPoll.remove(peer);
@@ -4622,8 +4737,11 @@ class MobileFallback {
     }
     if (message != null) {
       if (_controls.containsKey(id)) fire(_reviewControls(id));
-      if (!_roomFor(id, message.id) ||
-          !(_submitting[id] ??= <String>{}).add(message.id)) {
+      if (!_roomFor(id, message.id)) {
+        _lastSubmit = 'waitingForSlot';
+        throw const SxException('sxRequestFailed');
+      }
+      if (!(_submitting[id] ??= <String>{}).add(message.id)) {
         throw const SxException('sxRequestFailed');
       }
     }
@@ -4694,9 +4812,21 @@ class MobileFallback {
         (body['t'] == 'msg' || body['t'] == 'smpReceipt') && _known(id)
         ? link?.offer(id)
         : null;
-    final envelope = offer == null ? body : {...body, 'onionV1': offer};
-    var packet = await _core.buildPacket(peer, envelope, true);
     bool same() => onionEpoch == _epoch && current();
+    var envelope = offer == null ? body : {...body, 'onionV1': offer};
+    final directReply = message != null && message.chatId == id &&
+        body['t'] == 'msg' && body['g'] == null && body['reaction'] == null &&
+        (message.text?.length ?? 0) <= 512 && body['re'] == null;
+    if (directReply || body['t'] == 'smpProof209' || body['t'] == 'smpCheck209') {
+      try {
+        final saved = await _recentSaved(id).timeout(const Duration(milliseconds: 100));
+        if (saved.isNotEmpty) envelope = {...envelope, 'smpSaved229': saved};
+      } catch (_) {
+        // Optional history cannot hold a new message behind storage I/O.
+      }
+      if (!same()) return;
+    }
+    var packet = await _core.buildPacket(peer, envelope, true);
     if (!same()) return;
     if (link != null &&
         port != null &&
@@ -5002,6 +5132,7 @@ class MobileFallback {
     );
     _localChecks.remove((id, mid));
     _askedReceipt.remove((id, mid));
+    if (_capacityUntil.remove(id) != null) _lastReview = 0;
     _private[id]?.next.remove(mid);
     _briarWindows[id]?.retries.remove(mid);
   }

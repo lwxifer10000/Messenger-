@@ -51,11 +51,11 @@ extension AttachmentCleanup on Db {
     return current() ? seen.difference(repeated) : null;
   }
 
-  Future<HistoryRow?> _completed(LocalAttachment file) async {
+  Future<HistoryRow?> _completed(LocalAttachment file, {bool allowMissing = false}) async {
     final row = await get('messages', file.id);
     if (row is! HistoryRow || row['id'] != file.id || row['chatId'] != file.peer ||
         row['from'] is! String || row['from'] == 'system' || row['unsent'] == true ||
-        row['attachmentMissing'] == true || row['reaction'] != null ||
+        (!allowMissing && row['attachmentMissing'] == true) || row['reaction'] != null ||
         row['localFile'] != null || row['localKey'] != null ||
         row.keys.any((key) => key.startsWith('xf')) ||
         const {'xftp', 'sms', 'mms'}.contains(row['deliveryRoute']) ||

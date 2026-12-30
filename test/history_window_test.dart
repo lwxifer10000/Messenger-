@@ -30,6 +30,30 @@ Map<String, Object?> row(int i, {String chat = 'c'}) => {
 };
 
 void main() {
+  test('229 concurrent reply, reaction and transfer edits survive a compact history scan', () async {
+    final raw = _Paused();
+    final db = Db(raw, Vault(Uint8List(32)));
+    addTearDown(db.close);
+    for (var n = 0; n < 180; n++) {
+      await db.putMsg(row(n));
+    }
+    final opening = db.history('c');
+    await raw.read.future;
+    await db.putMsg({...row(1), 'text': 'old' * 1024, 'status': 'xftpSending'});
+    await db.putMsg({...row(175), 're': {'mid': 'm2'}});
+    await db.putMsg({...row(190), 'reaction': 1, 're': {'mid': 'm175'}});
+    await db.delMsg('m179');
+    raw.resume.complete();
+    final cursor = await opening;
+    addTearDown(cursor.close);
+    final latest = await cursor.read();
+    expect(latest.ids, hasLength(HistoryCursor.size));
+    expect(latest.ids.last, 'm178');
+    expect(latest.rows.map((r) => r['id']), containsAll(['m1', 'm2', 'm175', 'm190']));
+    expect(latest.rows.where((r) => r['id'] == 'm1').single['text'], 'old' * 1024);
+    expect(cursor.contains('m179'), isFalse);
+  });
+
   test('211 history indexes follow reaction edits, transfers and deletion', () async {
     final db = Db(MemoryRawStore(), Vault(Uint8List(32)));
     addTearDown(db.close);

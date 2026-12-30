@@ -2382,6 +2382,112 @@ void main() {
     },
   );
 
+  test('229 a stored receipt on a reply drains a legacy full SMP queue', () async {
+    final x = Mailbox(), y = Mailbox();
+    final (a, b) = await cellular(x, y);
+    y.hold = true;
+    a.core.timing['smpReceiptCheck'] = 120000;
+    final original = await a.core.sendText(b.id, 'mesaj cu confirmare pierdută');
+    await waitFor(() => (original['smpItems'] as Map?)?[b.id] == 0 &&
+        y.submissions.isNotEmpty && b.state.msgs(a.id)!.any((m) => m.text == original.text));
+    x.pendingLimit = 128;
+    for (var i = 1; i < 128; i++) {
+      final mid = 'old-$i';
+      a.state.outbox[mid] = Msg(a.state.map({
+        'id': mid, 'chatId': b.id, 'from': 'me', 'retryPaused': true,
+        'undelivered': [b.id], 'smpItems': {b.id: 0}, 'smpVia': {b.id: 3},
+      }));
+    }
+    try {
+      expect(a.state.outbox.length, 128);
+      expect(original.status, isNot('delivered'));
+      final sent = x.submissions.length;
+      y.hold = false;
+      final reply = await b.core.sendText(a.id, 'răspuns');
+      await waitFor(() => original.status == 'delivered' && reply.status == 'delivered', 9000);
+      expect(a.core.mobile.recoveredReceipts, 1);
+      expect(original['readByPeer'], isNot(true));
+      expect(a.state.outbox.length, 127);
+      expect(x.submissions.length - sent, 1, reason: 'only the ACK for the reply');
+      expect(b.state.msgs(a.id)!.where((m) => m.text == original.text), hasLength(1));
+      expect(await a.core.db.isQueued(original.id), isFalse);
+    } finally {
+      a.state.outbox.removeWhere((k, _) => k.startsWith('old-'));
+    }
+  });
+
+  test('229 a reply without evidence of storage never confirms a lost upload', () async {
+    final x = Mailbox(), y = Mailbox();
+    final (a, b) = await cellular(x, y);
+    a.core.timing['smpReceiptCheck'] = 120000;
+    x.hold = true;
+    final missed = await a.core.sendText(b.id, 'fără dovadă');
+    await waitFor(() => (missed['smpItems'] as Map?)?[b.id] == 0);
+    x.hold = false;
+    final reply = await b.core.sendText(a.id, 'alt mesaj');
+    await waitFor(() => reply.status == 'delivered');
+    expect(missed.status, isNot('delivered'));
+    expect(a.core.mobile.recoveredReceipts, 0);
+    expect(await a.core.db.isQueued(missed.id), isTrue);
+  });
+
+  test('229 exhausted probes wait for authenticated activity without replaying text', () async {
+    final x = Mailbox(), y = Mailbox();
+    final (a, b) = await cellular(x, y);
+    y.hold = true;
+    a.core.timing['smpReceiptCheck'] = 3000;
+    final original = await a.core.sendText(b.id, 'recuperare după cinci probe');
+    await waitFor(() => (original['smpItems'] as Map?)?[b.id] == 0 &&
+        y.submissions.isNotEmpty);
+    final previous = clock.now;
+    var advance = 0;
+    try {
+      clock.now = () => previous() + advance;
+      for (final delta in [6000, 9000, 15000, 125000, 605000]) {
+        final count = y.submissions.length;
+        advance += delta;
+        await a.core.mobile.sync();
+        await waitFor(() => y.submissions.length > count, 6500);
+      }
+      expect(a.core.mobile.deliveryReport(), contains('proofChecks=5'));
+      expect(original.status, isNot('delivered'));
+      advance += 610000;
+      await a.core.mobile.sync();
+      expect(a.core.mobile.deliveryReport(), contains('proofChecks=5'));
+      y.hold = false;
+      // A long reply has no piggybacked receipt. New authenticated
+      // activity permits one final proof without a repair challenge.
+      await b.core.sendText(a.id, 'z' * 600);
+      await waitFor(() => original.status == 'delivered', 9000);
+      expect(a.core.mobile.deliveryReport(), contains('proofChecks=6'));
+      expect(a.core.mobile.recoveredReceipts, 0);
+      expect(b.state.msgs(a.id)!.where((row) => row.text == original.text), hasLength(1));
+    } finally {
+      clock.now = previous;
+    }
+  });
+
+  test('229 delayed diagnostics filter private rows and never transmit', () async {
+    final x = Mailbox(), y = Mailbox();
+    final (a, b) = await cellular(x, y);
+    path(a, 'none', 3);
+    await waitFor(() => a.core.mobile.offline);
+    final m = await a.core.sendText(b.id, 'private queued diagnostic');
+    await waitFor(() => m.waiting);
+    final sent = x.submissions.length;
+    expect(a.core.mobile.delayedMessages, isEmpty);
+    m['ts'] = clock.now() - 31000;
+    expect(a.core.mobile.delayedMessages, {'rtcOffline': 1});
+    final report = a.core.mobile.deliveryReport();
+    expect(report, contains('delayed30s=1'));
+    expect(report, isNot(contains(m.text!)));
+    expect(report, isNot(contains(b.id)));
+    a.state.lockedCall = true;
+    expect(a.core.mobile.delayedMessages, isEmpty);
+    a.state.lockedCall = false;
+    expect(x.submissions.length, sent);
+  });
+
   test('the last SMP slot carries proof, even with both queues occupied', () async {
     final x = Mailbox(), y = Mailbox();
     final (a, b) = await cellular(x, y);

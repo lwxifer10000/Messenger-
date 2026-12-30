@@ -309,6 +309,9 @@ extension _Internet on _Base {
       if (body['t'] == 'smpCheck209' || body['t'] == 'smpProof209') {
         if (lane != null && privateRoute == null && enabled()) {
           mobile._diagnosticFrame(id, body, lane);
+          if (mobile._known(id) && mobile._verifiedForRepair(id)) {
+            await mobile._recoverProofs(id, body['smpSaved229']);
+          }
         }
         accepted = true;
         return;
@@ -552,7 +555,13 @@ extension _Internet on _Base {
       if (onionSaved != null) {
         onionSaved(body['id'] as String);
       } else {
+        if (lane != null && privateCheck == null && chat == id &&
+            body['g'] == null && body['reaction'] == null) {
+          await mobile._recoverProofs(id, body['smpSaved229']);
+          if (session.closed || !mobile._known(id)) return accepted;
+        }
         await mobile._ack(id, body['id'] as String, lane);
+        if (lane != null && privateCheck == null) mobile._wakeExhausted(id);
       }
     }
     return accepted;

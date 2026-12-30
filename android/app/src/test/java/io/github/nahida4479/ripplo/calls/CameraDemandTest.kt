@@ -1,9 +1,19 @@
 package io.github.nahida4479.ripplo.calls
 
+import android.os.PowerManager
 import org.junit.Assert.*
 import org.junit.Test
 
 class CameraDemandTest {
+    @Test fun heatAndSaverCannotIncreaseTheNetworkResolution() {
+        assertEquals(720, CameraDemand.heightLimit(PowerManager.THERMAL_STATUS_NONE, false))
+        assertEquals(480, CameraDemand.heightLimit(PowerManager.THERMAL_STATUS_NONE, true))
+        assertEquals(480, CameraDemand.heightLimit(PowerManager.THERMAL_STATUS_MODERATE, false))
+        assertEquals(240, CameraDemand.heightLimit(PowerManager.THERMAL_STATUS_SEVERE, true))
+        assertEquals(144, CameraDemand.heightLimit(PowerManager.THERMAL_STATUS_CRITICAL, false))
+        assertEquals(144, minOf(144, CameraDemand.heightLimit(PowerManager.THERMAL_STATUS_MODERATE, true)))
+    }
+
     @Test fun noFramesWhileIdleAndNoBufferedFrameOnReturn() {
         val demand = CameraDemand()
         assertFalse(demand.active(0))

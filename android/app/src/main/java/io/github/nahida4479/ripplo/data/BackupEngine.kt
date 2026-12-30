@@ -217,6 +217,24 @@ internal class BackupEngine(ctx: Context) {
         }
     }
 
+    // stage() has already read the complete archive, checked every frame,
+    // validated the identity and authenticated the original encrypted rows.
+    // No preferences, active records, sessions or identity are installed here.
+    fun verify(st: Staged, request: JSONObject): JSONObject {
+        val key = checkNotNull(st.dbKey)
+        val audit = BackupInspection(RestorePolicy.identity(st.signal), request, st.rows::stagedBlobSize)
+        st.rows.inspectStagedRows { store, id, _, bytes ->
+            val plain = Shared.open(key, bytes, "$store/$id")
+            try {
+                val row = JSONObject(String(plain, Charsets.UTF_8))
+                if (store == "chats") audit.chat(id, row) else audit.message(row)
+            } finally {
+                plain.fill(0)
+            }
+        }
+        return audit.report { id -> st.rows.get("blobs", id) }
+    }
+
     fun discard(st: Staged) {
         st.dbKey?.fill(0)
         st.signal.values.forEach { it.fill(0) }

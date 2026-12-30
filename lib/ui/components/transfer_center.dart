@@ -11,6 +11,8 @@ import '../../core/app_state.dart';
 import '../../core/direct_document.dart' show documentChannel;
 import '../../core/messenger_core.dart' show Core;
 import '../../data/app_database.dart';
+import '../../mesh/native_mesh_bridge.dart' show MeshBridge;
+import 'attachment_recovery_sheet.dart';
 import '../../data/attachment_file_cache.dart' show playbackEpoch, stalePlaybackBytes;
 import '../../translations.dart';
 import '../shared_widgets.dart';
@@ -397,6 +399,20 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
       }
     }
   }
+  Future<void> recover(AttachmentInfo item) async {
+    final platform = core.mesh, blob = item.blob;
+    if (!sameSearch || phase != 'missing' || platform is! MeshBridge || blob == null) return;
+    final file = (peer: item.peer, id: item.id, blob: blob, size: item.size);
+    final added = await showGeneralDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      pageBuilder: (ctx, _, _) => AttachmentRecoverySheet(core, file, platform),
+    );
+    if (!allowed || added != true) return;
+    requests.toast(t('backupAdded229'));
+    await scan();
+  }
+
   void selectOrOpen(AttachmentInfo item) {
     final chat = core.chatOf(item.peer);
     if (chat == null || !visible(chat) || hidden(chat, item.id)) return;
@@ -533,10 +549,20 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
       order = null;
       firstBatch = const [];
     }
+    // Cross a segment boundary with one bounded rescan. Backward traversal
+    // starts from the previous segment's saved cursor, not the current page.
+    final crossing = order != null && !order!.covers(skipped);
+    if (crossing) {
+      order = null;
+      firstBatch = const [];
+    }
     final restore = back && order != null && pages.isEmpty && firstBatch.isNotEmpty;
     final indexed = order?.page(skipped, restore ? 0 : 96);
-    final building = paging ? null :
-        AttachmentOrder(largestFirst: largest, oldestFirst: oldest);
+    final anchor = back && crossing
+        ? pages.reversed.where((p) => p.skipped <= skipped - skipped % AttachmentOrder.segment).firstOrNull
+        : pages.lastOrNull;
+    final building = paging && !crossing ? null :
+        AttachmentOrder(largestFirst: largest, oldestFirst: oldest, base: anchor?.skipped ?? 0);
     final query = search.text.trim();
     final keep = paging && compared && sameSearch;
     scannedQuery = query;
@@ -601,7 +627,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
             hidden: (id) => hidden(chat, id),
             query: query, kind: kind, oldestFirst: oldest, largestFirst: largest, transfer: phase,
             since: since, minBytes: large ? 10485760 : 0,
-            limit: 0, merged: merged, after: pages.lastOrNull?.after);
+            limit: 0, merged: merged, after: anchor?.after);
         if (!current()) return;
         if (data != null && data.count > 0 && visible(chat)) {
           if (indexed == null) summaries[chat.id] = data;
@@ -609,16 +635,26 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
         }
       }
       if (!current()) return;
-      if (building != null && matches > cacheLimit &&
-          revision == db.catalogRevision && building.finish(matches)) {
+      if (building != null && (matches > cacheLimit || crossing) &&
+          revision == db.catalogRevision && building.finish(matches) && building.covers(skipped)) {
         order = building;
         // Keep the first screens instant. Reserve room for one later screen
         // while keeping the total number of cached filenames below 2,048.
-        firstBatch = merged.ordered.take(20 * 96).toList();
+        if (building.base == 0) firstBatch = merged.ordered.take(20 * 96).toList();
+        if (skipped != building.base) {
+          running = false;
+          await scan(paging: true, back: back);
+          return;
+        }
+      } else if (crossing && back) {
+        running = false;
+        await scan(paging: true, back: true);
+        return;
       }
       completeIndex = order == null && pages.isEmpty && matches <= cacheLimit &&
           revision == db.catalogRevision;
-      ordered = order != null && pages.isEmpty ? firstBatch : merged.ordered;
+      ordered = order == null ? merged.ordered :
+          pages.isEmpty ? firstBatch : merged.ordered.take(96).toList();
       // A privacy change can invalidate the saved positions without a write.
       // Rebuild using the last visible cursor instead of skipping a result.
       if (indexed != null && (matches != indexed.values.fold<int>(0, (n, ids) => n + ids.length) ||
@@ -717,7 +753,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
       }
       final cachedNext = reusable && start + window.length < recent.length;
       final more = cachedNext || totals.fold<int>(0, (n, e) => n + e.value.matches) >
-          (order == null ? 0 : skipped) + start + window.length;
+          (order == null ? 0 : skipped - order!.base) + start + window.length;
       void advance() {
         if (running || window.isEmpty) return;
         if (!sameSearch) {
@@ -836,6 +872,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
               ('≥ 10 MiB', large, () => large = !large),
               (_tr('Finalizate', 'Completed'), phase == 'done', () => phase = phase == 'done' ? null : 'done'),
               (_tr('Eșuate', 'Failed'), phase == 'failed', () => phase = phase == 'failed' ? null : 'failed'),
+              (t('missingFiles229'), phase == 'missing', () => phase = phase == 'missing' ? null : 'missing'),
               (_tr('Vechi întâi', 'Oldest first'), oldest, () { oldest = !oldest; largest = false; }),
               (_tr('Mari întâi', 'Largest first'), largest, () { largest = !largest; oldest = false; }),
               (_tr('În curs / neconfirmate', 'Pending / unconfirmed'), phase == 'other', () => phase = phase == 'other' ? null : 'other'),
@@ -843,6 +880,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
               RBtn(sm: true, text: label, kind: activeFilter ? RBtnKind.primary : RBtnKind.ghost,
                 onTap: running ? null : () => filter(change)),
           ]),
+          if (phase == 'missing') RSheetText(t('missingFilesHint229')),
           if (selected != null)
             RBtn(text: _tr('Toate conversațiile', 'All conversations'),
               onTap: running ? null : () {
@@ -871,7 +909,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
                   selected = e.key;
                   unawaited(scan());
                 }),
-            if (sameSearch && (recent.length > 1 || pages.isNotEmpty))
+            if (phase != 'missing' && sameSearch && (recent.length > 1 || pages.isNotEmpty))
               RBtn(sm: true, text: _tr('Compară toate rezultatele', 'Compare all results'),
                 onTap: () => compareFiles(recent)),
             if (comparing && candidates > 0)
@@ -932,7 +970,7 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
             if (!completeIndex && pages.isEmpty && (order != null || recent.length >= cacheLimit))
               RSheetText(_tr('Compararea include toate paginile și poate dura.',
                   'Comparison covers all pages and may take some time.')),
-            for (final item in window)
+            for (final item in window) ...[
               REntry(item.kind == 'image' ? LucideIcons.picture : LucideIcons.folder,
                 item.name.isEmpty ? types[item.kind]! : item.name,
                 trailing: selecting ? RBadge(picked.containsKey(item.id) ? '✓' : '○') : null,
@@ -943,6 +981,11 @@ class _TransferCenterState extends State<TransferCenter> with WidgetsBindingObse
                   if (duplicates.contains(hashes[item.id])) _tr('Conținut identic', 'Identical content'),
                 ].join(' · ')),
                 onTap: () => selectOrOpen(item)),
+              if (item.transfer == 'missing' && !selecting && core.mesh is MeshBridge &&
+                  item.blob != null && item.size <= 20971520)
+                RBtn(text: t('backupFind229'), sm: true, kind: RBtnKind.ghost,
+                    onTap: sameSearch ? () => recover(item) : null),
+            ],
             if (pages.isNotEmpty || start > 0)
               RBtn(text: _tr('Pagina anterioară', 'Previous page'), onTap: running ? null : () {
                 if (start > 0) {

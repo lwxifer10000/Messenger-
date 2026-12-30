@@ -25,6 +25,7 @@ internal class GroupMedia {
     private val latest = AtomicReference<ByteArray?>()
     private val demand = CameraDemand()
     private var captureHeight = 0
+    private var deviceLimit = 720
     @Volatile private var failed = false
     private var device: CameraDevice? = null
     private var reader: ImageReader? = null
@@ -138,6 +139,7 @@ internal class GroupMedia {
                         else it.width <= 640 && it.height <= 480 }
                     .maxBy { it.width * it.height }
                 captureHeight = size.height
+                deviceLimit = 720
                 val turns = ((props[CameraCharacteristics.SENSOR_ORIENTATION]!! + (if (front) rotation else -rotation) + 360) % 360) / 90
                 val images = ImageReader.newInstance(size.width, size.height, ImageFormat.JPEG, 2)
                 reader = images
@@ -194,10 +196,10 @@ internal class GroupMedia {
                                                 }
                                                 if (now >= nextCheck) {
                                                     nextCheck = now + 5000L
-                                                    val conserve = runCatching {
-                                                        power.isPowerSaveMode || power.currentThermalStatus >=
-                                                            android.os.PowerManager.THERMAL_STATUS_SEVERE
-                                                    }.getOrDefault(false)
+                                                    val saver = runCatching { power.isPowerSaveMode }.getOrDefault(false)
+                                                    val thermal = runCatching { power.currentThermalStatus }.getOrDefault(0)
+                                                    deviceLimit = CameraDemand.heightLimit(thermal, saver)
+                                                    val conserve = saver || deviceLimit <= 240
                                                     delay = if (adaptive) (if (conserve) 180L else 90L) else (if (conserve) 330L else 80L)
                                                 }
                                                 handler.postDelayed({ capture() }, delay)
@@ -227,12 +229,15 @@ internal class GroupMedia {
                 val recent = demand.request(android.os.SystemClock.elapsedRealtime())
                 val data = latest.getAndSet(null) ?: return@runCatching null
                 if (!recent) return@runCatching null
+                // Network and device limits are independent. Clamp before
+                // decoding so a hot device does not allocate an HD bitmap.
+                val target = minOf(height, deviceLimit)
                 val options = android.graphics.BitmapFactory.Options().apply {
-                    inSampleSize = CameraDemand.sampleSize(captureHeight, height)
+                    inSampleSize = CameraDemand.sampleSize(captureHeight, target)
                 }
                 val raw = android.graphics.BitmapFactory.decodeByteArray(data, 1, data.size - 1, options)
                     ?: return@runCatching null
-                val h = minOf(height, raw.height)
+                val h = minOf(target, raw.height)
                 val w = minOf(1280, raw.width * h / raw.height)
                 val image = if (raw.width == w && raw.height == h) raw else
                     android.graphics.Bitmap.createScaledBitmap(raw, w, h, true)
@@ -244,7 +249,8 @@ internal class GroupMedia {
                         out.write(data[0].toInt())
                         if (image.compress(android.graphics.Bitmap.CompressFormat.JPEG, q, out) &&
                             out.size() <= 60000) {
-                            return@runCatching mapOf("bytes" to out.toByteArray(), "width" to w, "height" to h)
+                            return@runCatching mapOf("bytes" to out.toByteArray(), "width" to w, "height" to h,
+                                "deviceLimited" to (target < height))
                         }
                     }
                     null

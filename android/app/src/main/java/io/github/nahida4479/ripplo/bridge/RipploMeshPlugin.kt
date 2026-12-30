@@ -194,6 +194,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         "dbPutMany" to ::dbPutMany,
         "dbGet" to ::dbGet,
         "dbHas" to ::dbHas,
+        "dbRestoreBlob" to ::dbRestoreBlob,
         "dbDel" to ::dbDel,
         "dbKeys" to ::dbKeys,
         "dbAll" to ::dbAll,
@@ -672,6 +673,11 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             val battery = context.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
             val level = battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
             state.put("lowPower", power.isPowerSaveMode || (level in 0..20 && !battery.isCharging))
+            // Use an already sampled level. Never schedule a battery wake-up.
+            if (level in 0..100) {
+                val at = System.currentTimeMillis()
+                deviceExec.execute { runCatching { UsageHistory.observe(context, level, at) } }
+            }
         }.getOrDefault(state)
     }
 
@@ -1266,7 +1272,8 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     private fun usageSample(call: Call) {
         run(deviceExec, call) {
             check(foreground && live === this && activity != null)
-            UsageSample.capture(context, call.getBoolean("reset", false))
+            val snapshot = UsageSample.capture(context, call.getBoolean("reset", false))
+            runCatching { UsageHistory.report(context, snapshot) }.getOrDefault(snapshot)
         }
     }
 
@@ -1647,6 +1654,13 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             val r = JSONObject()
             r.put("count", db().putMany(rows))
             r
+        }
+    }
+
+    private fun dbRestoreBlob(call: Call) {
+        run(storeExec, call) {
+            val value = Base64.decode(need(call, "value"), Base64.NO_WRAP)
+            JSONObject().put("inserted", db().insertMissingBlob(need(call, "key"), value))
         }
     }
 
@@ -2155,8 +2169,13 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
                 throw backupFailure(e)
             }
             if (call.getBoolean("verifyOnly", false)) {
-                be.discard(st)
-                return@run JSONObject().put("verified", true)
+                try {
+                    return@run be.verify(st, call.getObject("attachment", JSONObject()))
+                } catch (e: Exception) {
+                    throw backupFailure(e)
+                } finally {
+                    be.discard(st)
+                }
             }
             val token = java.util.UUID.randomUUID().toString()
             try {

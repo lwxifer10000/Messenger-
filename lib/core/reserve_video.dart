@@ -26,6 +26,8 @@ extension _ReserveVideo on SimplexCalls {
 
   void _detachVisual(_RtcSession s) {
     s.videoDeadline?.cancel();
+    s.visualResend?.cancel();
+    s.visualResend = null;
     s.visual?.close();
     s.visual = null;
     s.visualReady = false;
@@ -43,6 +45,8 @@ extension _ReserveVideo on SimplexCalls {
       _core.state.call?['reconnecting'] != true;
 
   void _exhaustVisual(_RtcSession s) {
+    s.visualResend?.cancel();
+    s.visualResend = null;
     s.visualExhausted = true;
     s.manualPending = false;
     _core.calls.video?.stop(problem: 'callTorVideoLost');
@@ -64,6 +68,32 @@ extension _ReserveVideo on SimplexCalls {
     _core.state.touch();
   }
 
+  // EOF often reaches the two phones at different times. Repeat only the
+  // same manual request or offer, never create another channel, reset the
+  // budget or tear down a working socket because the other end lost video.
+  Future<void> _announceManualVideo(
+    _RtcSession s,
+    Map<String, Object?> message,
+    bool Function() current,
+    void Function() failed, {
+    int index = 0,
+    bool submitted = false,
+  }) async {
+    bool needed() => current() && s.manualPending && !s.visualReady;
+    if (!needed()) return;
+    final posted = await _post(s.peer, message, needed: needed);
+    if (!needed()) return;
+    if (index >= _videoBackoff.length) {
+      if (!submitted && !posted) failed();
+      return;
+    }
+    s.visualResend?.cancel();
+    s.visualResend = Timer(Duration(seconds: _videoBackoff[index]), () {
+      fire(_announceManualVideo(s, message, current, failed,
+          index: index + 1, submitted: submitted || posted));
+    });
+  }
+
   void _requestVisual(_RtcSession s, {bool manual = false}) {
     final audio = s.onion;
     final revision = s.visualRevision;
@@ -75,16 +105,19 @@ extension _ReserveVideo on SimplexCalls {
     s.videoDeadline = Timer(const Duration(seconds: 45), () {
       if (waiting()) _exhaustVisual(s);
     });
-    fire(_post(s.peer, {
+    final requestData = {
       'id': s.id, 'k': 'video193', 'attempt': s.attempt,
       'videoRetry': revision,
       if (manual) 'videoRequest228': request,
-    }, needed: waiting).then<void>((posted) {
-      if (manual && !posted && waiting()) {
+    };
+    if (manual) {
+      fire(_announceManualVideo(s, requestData, waiting, () {
         s.videoDeadline?.cancel();
         _exhaustVisual(s);
-      }
-    }));
+      }));
+    } else {
+      fire(_post(s.peer, requestData, needed: waiting));
+    }
   }
 
   void _lostVisual(_RtcSession s) {
@@ -112,6 +145,8 @@ extension _ReserveVideo on SimplexCalls {
   void _openVisual(_RtcSession s) {
     if (!_usingReserve(s) || s.onion == null || s.visual != null) return;
     s.videoDeadline?.cancel();
+    s.visualResend?.cancel();
+    s.visualResend = null;
     s.visualExhausted = false;
     late final OnionAudio channel;
     bool current() => identical(s.visual, channel) && _usingReserve(s);
@@ -121,6 +156,8 @@ extension _ReserveVideo on SimplexCalls {
       s.visualReady = true;
       s.manualPending = false;
       s.videoDeadline?.cancel();
+      s.visualResend?.cancel();
+      s.visualResend = null;
       _routeLabel(s, 'Tor · Onion Video');
     }
     void lost() {
@@ -133,10 +170,15 @@ extension _ReserveVideo on SimplexCalls {
     if (!s.caller) {
       fire(channel.host((id, key) async {
         if (!current()) return;
-        await _post(s.peer, {
+        final offer = {
           'id': s.id, 'k': 'video193', 'onion': id, 'token': key,
           'attempt': s.attempt, 'videoRev': s.visualRevision,
-        }, needed: current);
+        };
+        if (s.manualPending) {
+          await _announceManualVideo(s, offer, current, lost);
+        } else {
+          await _post(s.peer, offer, needed: current);
+        }
       }));
     }
   }

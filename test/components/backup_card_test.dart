@@ -85,6 +85,25 @@ class NativeMesh implements bridge.Mesh, bridge.RecoveryPrivacy {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _InspectionMesh extends NativeMesh implements bridge.MeshBridge {
+  int checks = 0;
+  @override
+  bridge.Unsub on(String event, void Function(Map<String, Object?> data) cb) => () {};
+
+  @override
+  Future<Map<String, Object?>> inspectArchive(String code,
+      {Map<String, Object?>? attachment}) async {
+    expect(secure.last, isTrue);
+    expect(code, '12345' * 6);
+    expect(attachment, isNull);
+    checks++;
+    return {
+      'verified': true, 'chats': 3, 'messages': 900, 'attachments': 42,
+      'missing': 2, 'removed': 1, 'external': 9, 'orphaned': 0,
+    };
+  }
+}
+
 void main() {
   Future<void> pumpCard(WidgetTester tester, NativeMesh mesh) async {
     final colors = RipploColors.resolve(
@@ -102,6 +121,29 @@ void main() {
     );
     await tester.pump();
   }
+
+  testWidgets('229 archive report discloses missing files without replacing data', (tester) async {
+    final mesh = _InspectionMesh();
+    await pumpCard(tester, mesh);
+    final check = find.text(t('checkBackup212')).last;
+    await tester.ensureVisible(check);
+    await tester.tap(check);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), '12345' * 6);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(check);
+    await tester.tap(check);
+    await tester.pumpAndSettle();
+    expect(mesh.checks, 1);
+    expect(mesh.created, 0);
+    expect(find.text(t('backupPartial229')), findsOneWidget);
+    expect(find.textContaining('900'), findsOneWidget);
+    expect(find.text(t('backupExternal229')), findsOneWidget);
+    expect(find.byType(EditableText), findsNothing);
+    await tester.tap(find.text(t('done')));
+    await tester.pumpAndSettle();
+    expect(mesh.secure.last, isFalse);
+  });
 
   testWidgets('window protection failure prevents enrolment and allows retry', (
     tester,

@@ -245,6 +245,7 @@ class DirectCall {
         }
       case 'viaTurn':
         if (data is! bool) return false;
+      case 'voiceStats':
       case 'videoStats':
         if (!connected || data is! Map) return false;
       case 'mediaStall':

@@ -57,3 +57,35 @@ internal class InboundProgress {
         return if (duration >= 6000L) duration else 0
     }
 }
+
+/** Uses deltas from consecutive reports for the same incoming audio stream.
+ * Only aggregate millisecond and percent measurements cross the IPC boundary. */
+internal class VoiceQuality {
+    private var stream: String? = null
+    private var previousAt = 0L
+    private var received = 0L
+    private var lost = 0L
+
+    fun sample(now: Long, id: String?, packets: Long?, missing: Long?,
+               jitterSeconds: Double?, roundTripSeconds: Double?): Map<String, Int> {
+        val result = mutableMapOf<String, Int>()
+        fun milliseconds(seconds: Double?) = seconds?.takeIf { it in 0.0..30.0 }
+            ?.let { Math.round(it * 1000).toInt() }
+        milliseconds(jitterSeconds)?.let { result["voiceJitterMs"] = it }
+        milliseconds(roundTripSeconds)?.let { result["roundTripMs"] = it }
+        if (id == null || packets == null || packets < 0 || missing == null || missing < 0) {
+            stream = null
+            return result
+        }
+        if (id == stream && now - previousAt in 1..4500L && packets >= received && missing >= lost) {
+            val gaps = missing - lost
+            val total = packets - received + gaps
+            if (total > 0) result["lossPercent"] = Math.round(100.0 * gaps / total).toInt()
+        }
+        previousAt = now
+        stream = id
+        received = packets
+        lost = missing
+        return result
+    }
+}

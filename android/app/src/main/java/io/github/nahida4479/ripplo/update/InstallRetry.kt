@@ -36,6 +36,23 @@ internal data class InstallRetry(
     fun staleReservation(now: Long, isSealed: Boolean): Boolean =
         session >= 0 && !isSealed && !awaitingUser && now - changed >= 24 * HOUR
 
+    // A terminal result can be lost when Android kills the process.
+    // Never disturb an active/staged install or silently accept a prompt.
+    fun recovery(now: Long, present: Boolean, ours: Boolean, active: Boolean,
+                 staged: Boolean, isSealed: Boolean): Recovery {
+        if (session < 0) return Recovery.FREE
+        val age = now - changed
+        if (present && (!ours || active || staged)) return Recovery.WAIT
+        if (present && !awaitingUser && !isSealed && !staleReservation(now, false)) {
+            return Recovery.WAIT
+        }
+        val timeout = if (present && isSealed) 48 * HOUR else 24 * HOUR
+        if (age in 0L until timeout || age in (-24 * HOUR) until 0L) return Recovery.WAIT
+        return if (awaitingUser) Recovery.MANUAL else Recovery.RETRY
+    }
+
+    enum class Recovery { FREE, WAIT, RETRY, MANUAL }
+
     fun eligible(candidate: String, now: Long, sessionLive: Boolean): Boolean {
         // Never start a second session over a pending Android confirmation.
         if (session >= 0 && sessionLive) return false

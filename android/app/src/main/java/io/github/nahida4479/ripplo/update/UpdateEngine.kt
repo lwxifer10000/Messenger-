@@ -33,6 +33,8 @@ internal object UpdateEngine {
     private const val LATEST = "$RELEASES/latest"
     private const val RELEASE_LIST = "$RELEASES?per_page=30"
     const val AUTO_SESSION = "ripplo.autoSession"
+    const val MANUAL_SESSION = "ripplo.manualSession"
+    private const val MANUAL_START = "ripplo.manualStart"
 
     @Synchronized
     fun automaticResult(ctx: Context, id: Int, status: Int) {
@@ -279,7 +281,48 @@ internal object UpdateEngine {
         ReleaseSource.checkVersion(url, isDev(ctx), archive.versionName, archive.longVersionCode)
     }
 
+    @Synchronized
+    fun finishManual(ctx: Context, id: Int, ok: Boolean, status: Int, message: String?) {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (id < 0 || p.getInt(MANUAL_SESSION, -1) != id) return
+        p.edit { remove(MANUAL_SESSION).remove(MANUAL_START) }
+        RipploMeshPlugin.installResult(ok, status, message)
+    }
+
+    @Synchronized
+    private fun reconcile(ctx: Context, manual: Boolean): Boolean {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val pi = ctx.packageManager.packageInstaller
+        val now = System.currentTimeMillis()
+        val state = if (manual) {
+            InstallRetry(session = prefs.getInt(MANUAL_SESSION, -1),
+                changed = prefs.getLong(MANUAL_START, 0), awaitingUser = true)
+        } else InstallRetry.read(prefs)
+        if (state.session < 0) return true
+        val info = pi.getSessionInfo(state.session)
+        val action = state.recovery(now, info != null,
+            info != null && info.installerPackageName == ctx.packageName && info.appPackageName == ctx.packageName,
+            info?.isActive == true, info?.isStaged == true, info?.isSealed == true)
+        if (action == InstallRetry.Recovery.WAIT) return false
+        if (info != null) {
+            // Operate on our recorded session only. A refusal to abandon or
+            // an asynchronous release must never start a parallel install.
+            pi.abandonSession(state.session)
+            if (pi.getSessionInfo(state.session) != null) return false
+        }
+        if (manual) {
+            finishManual(ctx, state.session, false, -1, "installer timed out")
+        } else {
+            val result = if (action == InstallRetry.Recovery.MANUAL)
+                PackageInstaller.STATUS_FAILURE_ABORTED else PackageInstaller.STATUS_FAILURE_TIMEOUT
+            automaticResult(ctx, state.session, result)
+            Notifier.cancelAutoConfirm(ctx)
+        }
+        return true
+    }
+
     private fun install(ctx: Context, apk: File, call: Call?, autoTag: String?) {
+        if (call != null && (!reconcile(ctx, true) || !reconcile(ctx, false))) throw Exception("busy")
         val pi = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(ctx.packageName)
@@ -298,9 +341,16 @@ internal object UpdateEngine {
                         session.fsync(os)
                     }
                 }
-                if (call != null) RipploMeshPlugin.installCall = call
                 val i = Intent(ctx, InstallReceiver::class.java).setAction(ACTION_INSTALL)
-                if (call == null) i.putExtra(AUTO_SESSION, id)
+                if (call == null) {
+                    i.putExtra(AUTO_SESSION, id)
+                } else {
+                    val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    check(p.edit().putInt(MANUAL_SESSION, id)
+                        .putLong(MANUAL_START, System.currentTimeMillis()).commit())
+                    RipploMeshPlugin.installCall = call
+                    i.putExtra(MANUAL_SESSION, id)
+                }
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
                 val pending = PendingIntent.getBroadcast(ctx, id, i, flags)
                 // A call may have started while copying the APK into the session.
@@ -323,9 +373,25 @@ internal object UpdateEngine {
                     }
                 }
                 session.commit(pending.intentSender)
+                if (call != null) {
+                    // Release an orphaned Flutter waiter, not a live system
+                    // session. The persisted id still guards future attempts.
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                        if (p.getInt(MANUAL_SESSION, -1) == id && RipploMeshPlugin.installCall === call) {
+                            RipploMeshPlugin.installResult(false, -1, "installer timed out")
+                        }
+                    }, 15 * 60_000L)
+                }
             }
         } catch (e: Exception) {
-            if (call != null) RipploMeshPlugin.installCall = null
+            if (call != null) {
+                RipploMeshPlugin.installCall = null
+                val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                if (p.getInt(MANUAL_SESSION, -1) == id) {
+                    p.edit { remove(MANUAL_SESSION).remove(MANUAL_START) }
+                }
+            }
             runCatching { pi.abandonSession(id) }
             throw e
         }
@@ -337,23 +403,12 @@ internal object UpdateEngine {
         var tag: String? = null
         try {
             requireIdle(ctx)
+            if (!reconcile(ctx, true) || !reconcile(ctx, false)) return
             val r = latest(ctx)
             val fresh = r != null && (if (isDev(ctx)) r.build > installedBuild(ctx) else newer(r.tag, installedVersion(ctx)!!))
             if (r == null || !fresh || r.tag == sp.getString("attempted", "")) return
             val state = InstallRetry.read(sp)
-            val installer = ctx.packageManager.packageInstaller
-            val info = if (state.session >= 0) installer.getSessionInfo(state.session) else null
-            val now = System.currentTimeMillis()
-            if (info != null && state.staleReservation(now, info.isSealed)) {
-                // A process exit between writing the reservation and commit
-                // leaves a writable session with no possible final callback.
-                if (info.installerPackageName != ctx.packageName || info.appPackageName != ctx.packageName) return
-                installer.abandonSession(state.session)
-                automaticResult(ctx, state.session, PackageInstaller.STATUS_FAILURE)
-                return
-            }
-            if (!state.eligible(r.tag, now, info != null)) return
-            if (state.session >= 0 && info == null) Notifier.cancelAutoConfirm(ctx)
+            if (!state.eligible(r.tag, System.currentTimeMillis(), false)) return
             tag = r.tag
             // Preview updates must be selected by the user in Messenger.
             if (r.preview || !canInstall(ctx)) {

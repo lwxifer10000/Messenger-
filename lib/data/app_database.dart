@@ -13,6 +13,7 @@ part 'file_catalog.dart';
 part 'history_cursor.dart';
 part 'attachment_inventory.dart';
 part 'attachment_cleanup.dart';
+part 'attachment_recovery.dart';
 
 abstract interface class RawStore {
   Future<void> put(String store, String key, Uint8List value, {String? idx});
@@ -516,10 +517,21 @@ class Db {
         _nativePages?.messagePages(chatId) ??
         Stream.fromFuture(_raw.byIdx(chatId));
     await for (final encrypted in source) {
-      for (var start = 0; start < encrypted.length; start += 128) {
+      // Bound the bytes being decoded simultaneously, even with long
+      // messages. One oversized authenticated row still makes progress.
+      for (var start = 0; start < encrypted.length;) {
         if (start != 0) await Future<void>.delayed(Duration.zero);
+        var end = start, bytes = 0;
+        while (end < encrypted.length && end - start < 64) {
+          final next = encrypted[end].$2.length;
+          if (end > start && bytes + next > 524288) break;
+          bytes += next;
+          end++;
+        }
+        final batch = encrypted.getRange(start, end);
+        start = end;
         yield await Future.wait([
-          for (final (id, v) in encrypted.skip(start).take(128))
+          for (final (id, v) in batch)
             _vault
                 .open(v, _aad('messages', id))
                 .then((b) => _checked(jsonDecode(unutf8(b)), chatId, id)),

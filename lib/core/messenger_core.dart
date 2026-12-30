@@ -65,6 +65,7 @@ part 'messenger_saved.dart';
 part 'messenger_reads.dart';
 part 'messenger_session_upgrade.dart';
 part 'messenger_xftp.dart';
+part 'xftp_series.dart';
 part 'messenger_internet.dart';
 part 'messenger_mobile.dart';
 part 'mobile_maintenance.dart';

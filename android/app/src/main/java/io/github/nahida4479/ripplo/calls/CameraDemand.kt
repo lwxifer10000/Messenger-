@@ -1,5 +1,7 @@
 package io.github.nahida4479.ripplo.calls
 
+import android.os.PowerManager
+
 /** Elapsed time, shared by the camera worker and the frame consumer. */
 internal class CameraDemand {
     @Volatile private var last = -1000L
@@ -20,6 +22,13 @@ internal class CameraDemand {
         active(now) && (bufferedSince == null || (adaptive && now - bufferedSince >= 200L))
 
     companion object {
+        fun heightLimit(thermal: Int, saver: Boolean) = when {
+            thermal >= PowerManager.THERMAL_STATUS_CRITICAL -> 144
+            thermal >= PowerManager.THERMAL_STATUS_SEVERE -> 240
+            thermal >= PowerManager.THERMAL_STATUS_MODERATE || saver -> 480
+            else -> 720
+        }
+
         // Android JPEG decoders support power-of-two subsampling. Leave any
         // remaining resize to createScaledBitmap, without upscaling.
         fun sampleSize(sourceHeight: Int, targetHeight: Int): Int =

@@ -417,6 +417,7 @@ class DirectMediaService : Service() {
         }
 
         private val progress = InboundProgress()
+        private val voiceQuality = VoiceQuality()
         private var disrupted = false
 
         private fun stats() {
@@ -440,6 +441,12 @@ class DirectMediaService : Service() {
                     val sentPackets = (sender?.members?.get("packetsSent") as? Number)?.toLong()
                     val frames = (picture?.members?.get("framesDecoded") as? Number)?.toLong()
                     val sampledAt = android.os.SystemClock.elapsedRealtime()
+                    val quality = voiceQuality.sample(sampledAt, voice?.id, packets,
+                        (voice?.members?.get("packetsLost") as? Number)?.toLong(),
+                        (voice?.members?.get("jitter") as? Number)?.toDouble(),
+                        (pair?.members?.get("currentRoundTripTime") as? Number)?.toDouble())
+                    val voiceLimited = (quality["lossPercent"] ?: 0) >= 10 ||
+                        (quality["voiceJitterMs"] ?: 0) >= 40
                     val outbound = all.values.firstOrNull { it.type == "outbound-rtp" &&
                         it.members["kind"] == "video" }?.members
                     val reason = outbound?.get("qualityLimitationReason") as? String
@@ -447,7 +454,8 @@ class DirectMediaService : Service() {
                     val available = (pair?.members?.get("availableOutgoingBitrate") as? Number)?.toLong()
                     if (outbound != null && cameraWanted) run {
                         if (!cameraWanted) return@run
-                        cadence.sample(reason, available, conserveVideo(sampledAt))?.let { fps ->
+                        val deviceLimited = conserveVideo(sampledAt)
+                        cadence.sample(reason, available, deviceLimited || voiceLimited)?.let { fps ->
                             runCatching {
                                 videoSource?.adaptOutputFormat(HdProfile.WIDTH, HdProfile.HEIGHT, fps)
                                 outputCap = fps
@@ -461,6 +469,7 @@ class DirectMediaService : Service() {
                             ?.takeIf { it in 0.0..240.0 }?.let { Math.round(it).toInt() }
                         val metrics = mapOf(
                             "inputFps" to fpsIn, "cameraCap" to camera?.captureFps,
+                            "deviceLimited" to deviceLimited,
                             "fps" to rate?.first, "kbps" to rate?.second,
                             "width" to outbound["frameWidth"], "height" to outbound["frameHeight"],
                             "rxWidth" to inbound?.get("frameWidth"), "rxHeight" to inbound?.get("frameHeight"),
@@ -471,6 +480,7 @@ class DirectMediaService : Service() {
                     }
                     post {
                         if (!disrupted) {
+                            emit("voiceStats", quality)
                             val stalled = progress.sample(sampledAt, voice?.id, packets, sentPackets,
                                 if (remotePaused) null else picture?.id ?: "awaiting-video", frames ?: 0L)
                             if (stalled > 0) emit("mediaStall", stalled)

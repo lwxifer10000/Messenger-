@@ -26,12 +26,14 @@ class CallOverlay extends StatefulWidget {
     this.state,
     this.video,
     this.onRing,
+    this.onSetMuted,
     this.onKeepAwake,
   });
 
   final RipploState? state;
   final CallVideo? video;
   final ValueChanged<bool>? onRing;
+  final ValueChanged<bool>? onSetMuted;
   final ValueChanged<bool>? onKeepAwake;
 
   @override
@@ -45,7 +47,10 @@ class _CallOverlayState extends State<CallOverlay> {
   bool _pipSupported = false, _closing = false, _mirror = false;
   String? _pipId;
   bool? _pipMute;
+  bool _pipLocked = false;
   (String, bool)? _prepared;
+
+  void _setMuted(bool muted) => (widget.onSetMuted ?? api.setMuted)(muted);
 
   void _prepareHome(CallInfo? call) {
     final id = call?.id;
@@ -88,6 +93,7 @@ class _CallOverlayState extends State<CallOverlay> {
 
   void _leave() {
     _pipId = null;
+    _pipLocked = false;
     _closing = false;
     callInPip.value = false;
     if (mounted) setState(() {});
@@ -204,7 +210,7 @@ class _CallOverlayState extends State<CallOverlay> {
     symbol: c.muted ? CallSymbol.muted : CallSymbol.mic,
     label: t(c.muted ? 'callUnmute' : 'callMute'),
     toggled: c.muted,
-    onTap: () => api.setMuted(!c.muted),
+    onTap: () => _setMuted(!c.muted),
   );
 
   Future<void> _outputs(CallInfo call) async {
@@ -256,6 +262,7 @@ class _CallOverlayState extends State<CallOverlay> {
         _video?.stop();
       },
       onResume: () {
+        _pipLocked = false;
         _video?.restoreView();
         if (_state.call?.dir == 'in') setState(() {});
       },
@@ -294,10 +301,14 @@ class _CallOverlayState extends State<CallOverlay> {
       }
       if (_state.call?.id != _pipId || _state.call?.status != 'active') return;
       switch (action.method) {
+        case 'lock':
+          _pipLocked = true;
+          _setMuted(true);
+          _video?.dismissVideo();
         case 'mute':
-          api.setMuted(true);
+          _setMuted(true);
         case 'unmute':
-          api.setMuted(false);
+          if (!_pipLocked && !_state.lockedCall) _setMuted(false);
         case 'end':
           api.hangUp();
       }
@@ -493,16 +504,25 @@ class _CallOverlayState extends State<CallOverlay> {
             };
       final report = c['simplexCall'] == true && identical(_state, api.state)
           ? api.core.rtc.torReport : null;
-      final rtt = c['relayRttMs'] ?? report?['rttMs'];
+      final rtt = c['directRtc'] == true
+          ? stats?['roundTripMs']
+          : c['relayRttMs'] ?? report?['rttMs'];
       final loss = stats?['lossPercent'];
-      final poorLink = (loss is int && loss >= 10) || (rtt is int && rtt >= 700);
+      final jitter = stats?['voiceJitterMs'];
+      final poorLink = (loss is int && loss >= 10) ||
+          (rtt is int && rtt >= 700) || (jitter is int && jitter >= 40);
       final weakLabel = locale.value == 'ro' ? 'Conexiune slabă' : 'Weak connection';
       final latency = [
         if (route != null && rtt is int && rtt > 0)
           t('callRoundTrip', {'ms': rtt}),
+        if (jitter is int) t('callVoiceJitter', {'ms': jitter}),
         if (loss is int) t('loss210', {'n': loss}),
-        '',
       ].join(' · ');
+      final concealed = stats?['concealed'] ?? 0;
+      final dropped = stats?['playoutDrops'] ?? 0;
+      final voiceRecovery = concealed != 0 || dropped != 0
+          ? t('callVoiceRecovery', {'concealed': concealed, 'dropped': dropped})
+          : '';
       final voiceGaps =
           stats != null &&
               ((stats['reordered'] as int? ?? 0) > 0 ||
@@ -579,7 +599,7 @@ class _CallOverlayState extends State<CallOverlay> {
                               Lucide(
                                 LucideIcons.pulse,
                                 size: 15,
-                                color: rc.text2,
+                                color: poorLink ? rc.accent : rc.text2,
                               ),
                             ],
                           ),
@@ -596,11 +616,13 @@ class _CallOverlayState extends State<CallOverlay> {
                             }),
                           if (report != null && c['reserveRoute'] != null)
                             'Tor ↑${report["torTxKbps"]} ↓${report["torRxKbps"]} kb/s',
+                          if (latency.isNotEmpty) latency,
                           if (voiceGaps.isNotEmpty) voiceGaps,
-                          latency + t('callStats', {...stats}),
+                          if (voiceRecovery.isNotEmpty) voiceRecovery,
+                          if (c['directRtc'] != true) t('callStats', {...stats}),
                         ].join('\n'),
                         style: grey.copyWith(fontSize: 12),
-                        maxLines: voiceGaps.isEmpty ? 4 : 5,
+                        maxLines: voiceGaps.isEmpty && voiceRecovery.isEmpty ? 5 : 6,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
                       ),
@@ -868,11 +890,13 @@ class _CallOverlayState extends State<CallOverlay> {
                             SizedBox(
                               width: double.infinity,
                               child: Text(
-                                (voiceGaps.isEmpty ? '' : '$voiceGaps\n') +
-                                    latency +
-                                    t('callStats', {
-                                      ...stats,
-                                    }).replaceAll(RegExp(r' {2,}'), ' '),
+                                [
+                                  if (latency.isNotEmpty) latency,
+                                  if (voiceGaps.isNotEmpty) voiceGaps,
+                                  if (voiceRecovery.isNotEmpty) voiceRecovery,
+                                  if (c['directRtc'] != true)
+                                    t('callStats', {...stats}).replaceAll(RegExp(r' {2,}'), ' '),
+                                ].join('\n'),
                                 textAlign: TextAlign.left,
                                 style: rs(
                                   context,
@@ -1174,6 +1198,8 @@ class _VideoStatusState extends State<_VideoStatus> {
                       ),
                     if (stats['reason'] == 'cpu')
                       Text(t('videoCpuLimit'), style: rateStyle),
+                    if (stats['deviceLimited'] == true)
+                      Text(t('callVideoDevice'), style: rateStyle),
                   ],
                 ],
                 if (limited)

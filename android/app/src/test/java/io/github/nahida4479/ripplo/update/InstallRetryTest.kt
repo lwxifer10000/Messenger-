@@ -34,6 +34,24 @@ class InstallRetryTest {
         assertTrue(unavailable.eligible("v0.66.229", now, false))
     }
 
+    @Test fun recoverOnlyExpiredInactiveOwnedInstallsAndRespectUserChoice() {
+        val pending = InstallRetry().submitted(tag, 81, now)
+        val prompt = pending.result(81, PackageInstaller.STATUS_PENDING_USER_ACTION, now)
+        fun check(s: InstallRetry, hours: Int, present: Boolean = true, active: Boolean = false,
+                  ours: Boolean = true, staged: Boolean = false, committed: Boolean = true) =
+            s.recovery(now + hours * hour, present, ours, active, staged, committed)
+        assertEquals(InstallRetry.Recovery.WAIT, check(pending, 47))
+        assertEquals(InstallRetry.Recovery.RETRY, check(pending, 48))
+        assertEquals(InstallRetry.Recovery.WAIT, check(pending, 100, active = true))
+        assertEquals(InstallRetry.Recovery.WAIT, check(pending, 100, ours = false))
+        assertEquals(InstallRetry.Recovery.WAIT, check(pending, 100, staged = true))
+        assertEquals(InstallRetry.Recovery.RETRY, check(pending, 24, committed = false))
+        assertEquals(InstallRetry.Recovery.RETRY, check(pending, 24, present = false))
+        assertEquals(InstallRetry.Recovery.MANUAL, check(prompt, 48))
+        assertEquals(InstallRetry.Recovery.MANUAL, check(prompt, 24, present = false))
+        assertEquals(InstallRetry.Recovery.FREE, check(InstallRetry(), 0))
+    }
+
     @Test fun rejectionOrWaitingForConfirmationNeverRepeatsThePrompt() {
         val pending = InstallRetry().submitted(tag, 12, now)
             .result(12, PackageInstaller.STATUS_PENDING_USER_ACTION, now)

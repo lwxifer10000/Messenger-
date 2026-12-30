@@ -1,4 +1,15 @@
-# Messenger 0.66.228 · candidat Android ARM64
+# Messenger 0.66.229 · candidat Android ARM64
+
+Pachetul este `org.meshchat.messenger.stable` (6829). Compilarea de verificare produce un APK nesemnat.
+
+- Mesajele online folosesc în continuare SimpleX prin Tor. Confirmările incluse în răspunsurile criptate ale aceluiași contact pot elibera o coadă SMP veche de 128 de trimiteri. Lipsa unui răspuns nu confirmă livrarea. Diagnosticul grupează cauzele întârzierilor, iar revenirea pe rețea prioritizează mesajele în așteptare.
+- La blocarea ecranului în timpul unui apel de grup în fereastra video, sesiunea continuă cu microfonul și camera oprite. Recuperarea video prin Tor repetă cererea în limite prestabilite. Detaliile apelului arată calitatea audio, iar fluxul video se adaptează rețelei și temperaturii.
+- Pentru fișierele XFTP segmentate, conversația afișează progresul total și permite descărcarea și reunirea printr-o singură acțiune. Reluarea după ieșirea din conversație sau repornire cere reselectarea fișierului. Messenger verifică sursa și continuă după ultimul segment confirmat. Un rezultat incert blochează retrimiterea.
+- Galeria poate parcurge peste 32.768 de rezultate, iar istoricul se decodează în loturi limitate. Verificarea copiei de siguranță se face separat de restaurare. Pentru același cont și același seif se poate recupera, cu confirmare, un atașament intern lipsă de cel mult 20 MiB. Fișierele externe, transferurile XFTP și copiile eliminate intenționat sunt excluse.
+- Diagnosticul arată pe 24 de ore și pe 7 zile traficul aplicației disponibil în Android și nivelurile bateriei telefonului observate în timpul funcționării. Actualizatorul verifică sesiunile de instalare rămase fără rezultat și respectă refuzul utilizatorului.
+- Rămân de măsurat pe telefoane reale apelurile cu ecranul blocat, schimbarea rețelei și a ieșirii audio, transferurile mari, Doze și autonomia.
+
+## Istoric 0.66.228
 
 Pachetul este `org.meshchat.messenger.stable` (6828). Compilarea de verificare produce un APK nesemnat.
 

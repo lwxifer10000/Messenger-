@@ -164,7 +164,7 @@ extension _MobileMaintenance on MobileFallback {
         final at = _value(m, 'smpAt', id);
         // No new submission is legal during operator backoff. Preserve
         // checks of live native uploads and allow every other peer to wake.
-        final quota = _quotaUntil[id] ?? 0;
+        final quota = max(_quotaUntil[id] ?? 0, _capacityUntil[id] ?? 0);
         if (quota > time && (_value(m, 'smpItems', id) ?? 0) <= 0) {
           wait = min(wait, quota - time);
           if (wait <= tick) return tick;

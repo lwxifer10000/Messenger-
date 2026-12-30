@@ -347,6 +347,7 @@ class OpusCallAudio implements CallAudio, AdaptiveAudio, LossConcealment {
   int _recv = 0;
   int _played = 0;
   int _concealed = 0;
+  int _lateFrames = 0;
   int _errors = 0;
   int _frames = 0;
   double _micPeak = 0;
@@ -476,7 +477,10 @@ class OpusCallAudio implements CallAudio, AdaptiveAudio, LossConcealment {
     if (_stopped) return;
     final now = _clockMs() / 1000;
     if (_nextTime < now + 0.02) _nextTime = now + callJitter;
-    if (_nextTime - now > callMaxAhead) return;
+    if (_nextTime - now > callMaxAhead) {
+      _lateFrames++;
+      return;
+    }
     _nextTime += pcm.length / callRate;
     _played++;
     final bytes = Uint8List.fromList(Uint8List.sublistView(pcm));
@@ -496,6 +500,7 @@ class OpusCallAudio implements CallAudio, AdaptiveAudio, LossConcealment {
       'recv': _recv,
       'played': _played,
       'concealed': _concealed,
+      'playoutDrops': _lateFrames,
       'errors': _errors,
       'frames': _frames,
       'mic': _micPeak,

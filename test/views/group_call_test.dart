@@ -152,12 +152,33 @@ void main() {
         expect(calls.muted, true);
         expect(actions, contains('update'));
         groupPipAction!('unmute', calls.sessionId);
+        expect(calls.muted, false);
+        expect(groupPipAction!('lock', 'stale'), false);
+        expect(calls.muted, false);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        groupPipAction!('lock', calls.sessionId);
+        for (final stage in [
+          AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(stage);
+        }
+        groupPipAction!('unmute', calls.sessionId);
+        expect(calls.muted, true);
+        expect(calls.live, true);
+        expect(callInPip.value, true);
+        for (final stage in [
+          AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(stage);
+        }
         groupPipAction!('exit', calls.sessionId);
         await tester.pumpAndSettle();
         expect(callInPip.value, false);
         expect(calls.live, true);
         final session = calls.sessionId;
-        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        expect(calls.muted, true);
+        calls.mute();
+        expect(calls.muted, false);
         // Lock while Android has not yet replied to the PiP request.
         final entering = Completer<bool>();
         messenger.setMockMethodCallHandler(channel, (call) async {

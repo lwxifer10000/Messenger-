@@ -89,6 +89,21 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
         write(writableDatabase, store, key, idx, value)
     }
 
+    /** A racing completed transfer must always win over an older archive. */
+    internal fun insertMissingBlob(key: String, sealed: ByteArray): Boolean {
+        require(key.isNotBlank() && sealed.size in 29..(20 * 1024 * 1024 + 28))
+        val id = privateIndex.key("blobs", key)
+        val meta = privateIndex.seal("blobs", id, null, key, null)
+        writableDatabase.compileStatement(
+            "INSERT OR IGNORE INTO rows (store,key,idx,value,meta) VALUES ('blobs',?,NULL,?,?)"
+        ).use { s ->
+            s.bindString(1, id)
+            s.bindBlob(2, sealed)
+            s.bindBlob(3, meta)
+            return s.executeInsert() != -1L
+        }
+    }
+
     fun putMany(rows: List<Array<String?>>): Int {
         val db = writableDatabase
         db.beginTransaction()
@@ -143,6 +158,28 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
             if (c.moveToFirst()) text(value(db, store, c.getString(0), c)) else null
         }
     }
+
+    // Used only on a finished staging database. Do not materialize all
+    // message bodies or move full file contents through a CursorWindow.
+    internal fun inspectStagedRows(sink: RowSink) {
+        val db = readableDatabase
+        for (store in listOf("chats", "messages")) {
+            db.rawQuery("SELECT $COLS FROM rows WHERE store = ?", arrayOf(store)).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(0)
+                    val (key, idx) = privateIndex.open(store, id, c.getString(3), c.getBlob(4))
+                    sink.row(store, key, idx, value(db, store, id, c))
+                }
+            }
+        }
+    }
+
+    internal fun stagedBlobSize(key: String): Long? =
+        readableDatabase.rawQuery("SELECT length(value) FROM rows WHERE store='blobs' AND key=?",
+            arrayOf(privateIndex.key("blobs", key))).use { c ->
+            // stage() authenticated every value. V1 uses a 12-byte nonce and 16-byte tag.
+            if (c.moveToFirst()) c.getLong(0) - 12L - 16L else null
+        }
 
     fun keys(store: String, prefix: String?): List<String> {
         val out = ArrayList<String>()

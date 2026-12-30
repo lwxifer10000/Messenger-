@@ -200,6 +200,10 @@ class _GroupOverlayState extends State<GroupOverlay> {
     switch (name) {
       case 'exit':
         restore();
+      case 'lock':
+        // Keep the compact surface until Android confirms PiP exit. Preserve
+        // incoming audio and invalidate any pending microphone/camera grant.
+        if (calls.sessionId == id) calls.backgroundAudio();
       case 'dismiss':
       case 'end':
         calls.leave();

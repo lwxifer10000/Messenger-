@@ -16,6 +16,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.android.FlutterFragment
 import io.github.nahida4479.ripplo.calls.VoiceService
@@ -62,6 +63,11 @@ class MainActivity : FlutterFragmentActivity() {
     private var pip: MethodChannel? = null
     private var pipId: String? = null
     private var prepared: Pair<String, PictureInPictureParams>? = null
+
+    // A screen-off transition can reach onStop before the keyguard is shown.
+    private fun pipLocked() =
+        getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true ||
+            getSystemService(PowerManager::class.java)?.isInteractive == false
 
     private fun supportsPip() =
         packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
@@ -129,8 +135,7 @@ class MainActivity : FlutterFragmentActivity() {
                                 setPictureInPictureParams(config)
                                 true
                             } else {
-                                val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-                                if (locked || !resumed || isFinishing || isInPictureInPictureMode) return@runCatching false
+                                if (pipLocked() || !resumed || isFinishing || isInPictureInPictureMode) return@runCatching false
                                 pipId = id
                                 enterPictureInPictureMode(config)
                             }
@@ -273,6 +278,7 @@ class MainActivity : FlutterFragmentActivity() {
             val path = uri?.pathSegments ?: return
             if (!host.isInPictureInPictureMode ||
                 path.size != 2 || path.first() != host.pipId) return
+            if (path.last() == "unmute" && host.pipLocked()) return
             if (path.last() in setOf("mute", "unmute", "end")) {
                 host.pip?.invokeMethod(path.last(), host.pipId)
             }
@@ -333,7 +339,7 @@ class MainActivity : FlutterFragmentActivity() {
         if (!resumed || isFinishing ||
             pipId != null || isInPictureInPictureMode || !mesh.hasLiveVoice()) return
         val (id, config) = prepared ?: return
-        if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) return
+        if (pipLocked()) return
         pipId = id
         if (runCatching { enterPictureInPictureMode(config) }.getOrDefault(false)) {
             VoiceService.pictureInPicture()
@@ -352,7 +358,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onStop() {
         prepared = null
         pipId?.let {
-            pip?.invokeMethod("dismiss", it)
+            pip?.invokeMethod(if (pipLocked()) "lock" else "dismiss", it)
         }
         mesh.stopPipVideo()
         super.onStop()

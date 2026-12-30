@@ -49,6 +49,23 @@ void main() {
     expect(calls.single.method, 'backupRestore');
   });
 
+  test('229 selective backup requests cannot activate a restore or replace an existing blob', () async {
+    const selection = {'identity': 'current', 'peer': 'p', 'id': 'm', 'blob': 'b', 'size': 3};
+    respond((_) => {'verified': true, 'sealedBlob': enc});
+    final report = await bridge.inspectArchive('code', attachment: selection);
+    expect(report['sealedBlob'], enc);
+    expect(calls.single.method, 'backupRestore');
+    expect(args(), {'code': 'code', 'attachment': selection, 'verifyOnly': true});
+    calls.clear();
+    respond((_) => {'verified': true, 'trial': 'unrelated'});
+    expect(await bridge.inspectArchive('code', attachment: selection), isEmpty);
+    calls.clear();
+    respond((_) => {'inserted': false});
+    expect(await bridge.dbRestoreBlob('b', bytes), isFalse);
+    expect(calls.single.method, 'dbRestoreBlob');
+    expect(args(), {'key': 'b', 'value': enc});
+  });
+
   test('212 traffic counters never trigger the multimedia test', () async {
     respond((_) => {'wifi': 42});
     expect(await bridge.deviceCheck(media: false), {'wifi': 42});

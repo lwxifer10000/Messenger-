@@ -26,8 +26,8 @@ import 'package:video_player/video_player.dart';
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
 import '../../core/messenger_core.dart'
-    show Core, SimplexCallStatus, reText, callSummary, buzzText, XftpPart, XftpQueue;
-import '../../simplex/chat.dart' show xftpLimit;
+    show Core, SimplexCallStatus, reText, callSummary, buzzText, XftpPart, XftpQueue, XftpSeriesStatus;
+import '../../simplex/chat.dart' show xftpLimit, SxException;
 import '../../crypto/contact_card_codec.dart';
 import '../../services/app_lock.dart';
 import '../../services/local_notifications.dart';
@@ -875,6 +875,7 @@ class ChatViewState extends State<ChatView> {
   HistorySlice? _window;
   bool _pageBusy = false;
   bool _pageError = false;
+  (String, String)? _absentAttachment;
   int _revision = 0;
 
   Future<void> _open({String? before, String? after, String? around}) async {
@@ -904,6 +905,25 @@ class ChatViewState extends State<ChatView> {
         },
       );
       if (!current() || page == null) return;
+      // A gallery deep link can point at an otherwise complete message
+      // whose inline file is absent. Probe this target alone. Never infer
+      // absence from storage errors, or mark the persisted message here.
+      if (around != null) {
+        final item = msgs.where((m) => m.id == around).firstOrNull;
+        final blob = item?.att?.attId;
+        if (item != null && item.from == id && blob != null &&
+            !item.unsent && item.status == 'received' && item.att?.bytes == null &&
+            item['localFile'] == null && item['deliveryRoute'] != 'xftp') {
+          try {
+            final present = await _storage.has('blobs', blob);
+            if (!current()) return;
+            _absentAttachment = present ? null : (around, blob);
+          } catch (_) {
+            if (!current()) return;
+            _absentAttachment = null;
+          }
+        }
+      }
       // Do not retain a second, non-observable copy of plaintext rows.
       page.rows.clear();
       setState(() {
@@ -1047,6 +1067,10 @@ class ChatViewState extends State<ChatView> {
           // The host key covers the entire album. It is not evidence that
           // the last item (possibly behind the +N overlay) was visible.
           if (_albumHosts[entry.id] != entry.id) visible.add(entry.id);
+          final series = _xfCards[entry.id];
+          if (series != null && !_xfExpanded.contains(entry.id)) {
+            visible.addAll(series.map((m) => m.id));
+          }
         }
       }
       if (atEnd || visible.isNotEmpty) {
@@ -1757,11 +1781,146 @@ class ChatViewState extends State<ChatView> {
     }
   }
 
+  // Only fold rows from this history window. Selection, replies, individual
+  // actions and legacy saves still address the underlying X1 messages.
+  final _xfHosts = <String, String>{};
+  final _xfCards = <String, List<Msg>>{};
+  final _xfExpanded = <String>{};
+  final _xfSnapshots = <String, Future<XftpSeriesStatus>>{};
+
+  void _groupXftp(Iterable<Msg> rows) {
+    _xfHosts.clear();
+    _xfCards.clear();
+    if (!widget.live || isGroup || _selected.isNotEmpty) return;
+    final groups = <(String, String, String, int), List<Msg>>{};
+    for (final m in rows) {
+      final part = XftpPart.fromRow(m);
+      if (part == null || m.chatId != id || _reactions.containsKey(m.id)) {
+        continue;
+      }
+      (groups[(m.from, part.group, part.name, part.total)] ??= []).add(m);
+    }
+    for (final group in groups.values) {
+      final host = group.last.id;
+      _xfCards[host] = group;
+      for (final item in group) {
+        _xfHosts[item.id] = host;
+      }
+    }
+    _xfExpanded.retainAll(_xfCards.keys.toSet());
+    _xfSnapshots.removeWhere((key, _) => !_xfCards.containsKey(key));
+  }
+
+  String _xfError(Object error) {
+    if (error is PlatformException && error.code == 'no_space') return t('xftpSpace');
+    if (error is SxException && const {
+      'xftpWrongSource', 'xftpIncomplete', 'xftpStillPending',
+    }.contains(error.code)) {
+      return t(error.code);
+    }
+    return t('xftpError');
+  }
+
+  Widget _xfCard(Msg anchor, List<Msg> rows, Color fg) {
+    final part = XftpPart.fromRow(anchor)!;
+    final outgoing = anchor.from == 'me';
+    final expanded = _xfExpanded.contains(anchor.id);
+    // Hydrate off-page summaries once. Overlay live state below on every
+    // rebuild so progress never waits for a database read.
+    final snapshot = rows.length == part.count ? null :
+        _xfSnapshots.putIfAbsent(anchor.id, () => api.core.xftp.seriesStatus(anchor, part));
+    return FutureBuilder<XftpSeriesStatus>(
+      key: ValueKey('xftp-${anchor.id}'),
+      future: snapshot,
+      builder: (context, data) {
+        final status = data.data?.copy() ?? XftpSeriesStatus(part, outgoing);
+        final loaded = st.msgs(id) ?? rows;
+        Msg? unknown;
+        for (final item in loaded) {
+          final info = item['xfPart'];
+          if (info is! Map || info['group'] != part.group || item.from != anchor.from) {
+            continue;
+          }
+          status.add(item, id, percent: api.core.xftp.progress(item)?.percent ?? 0);
+          if (item.status == 'xftpUnknown') unknown = item;
+        }
+        final pending = unknown;
+        final ready = status.complete == part.count;
+        final resume = status.resumable && !_preparingXftp &&
+            data.connectionState != ConnectionState.waiting;
+        final missing = status.known < part.count;
+        final action = status.broken ? 'xftpIncomplete'
+            : resume ? 'xftpReselect'
+            : outgoing && missing && !_preparingXftp && !status.resumable ? 'xftpIncomplete'
+            : outgoing && status.unknown ? 'status_xftpUnknown'
+            : outgoing && !ready ? 'status_xftpSending'
+            : ready ? 'documentSave'
+            : missing ? 'xftpWaitingParts' : 'xftpDownloadAll';
+        void tap() {
+          if (resume) {
+            fire(_pickXftp(resume: anchor));
+          } else if (outgoing && pending != null) {
+            fire(_openXftp(pending));
+          } else if (ready || (!outgoing && !missing)) {
+            fire(_openXftp(anchor, combine: part, download: !ready));
+          }
+        }
+        final disabled = status.broken || _preparingXftp ||
+            (!ready && !resume && pending == null && (outgoing || missing));
+        final label = Att(st.map({
+          'kind': 'file', 'name': part.name, 'size': part.total,
+        }));
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            DocumentBubble(label, fg, disabled ? null : tap, actionLabel: t(action)),
+            SizedBox(
+              width: 230, height: 4,
+              child: ColoredBox(
+                color: fg.withValues(alpha: .14),
+                child: FractionallySizedBox(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: status.percent / 100,
+                  child: ColoredBox(color: fg),
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text('XFTP · ${status.percent}% · ${status.complete}/${part.count}',
+                style: _s(context, 12, fg)),
+            if (outgoing && ready)
+              Text(t(status.allDelivered ? 'status_delivered' : 'status_xftpSent'),
+                  style: _s(context, 12, fg)),
+            if (!expanded)
+              if (rows.length == part.count)
+                _meta(context, anchor, fg, album: rows)
+              else
+                Text(timeLabel(anchor.ts), style: _s(context, 11, fg)),
+            RBtn(
+              kind: RBtnKind.ghost,
+              text: t(expanded ? 'xftpHideParts' : 'xftpShowParts'),
+              onTap: () => setState(() {
+                if (expanded) {
+                  _xfExpanded.remove(anchor.id);
+                } else {
+                  _xfExpanded.add(anchor.id);
+                }
+              }),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   bool _preparingXftp = false;
   XftpQueue? _xfQueue;
+  Msg? _xfResumeAnchor;
   final _xfPending = <({String peer, String token, String name, int size})>[];
 
   void _cancelXftp() {
+    _xfResumeAnchor = null;
     for (final item in _xfPending) {
       fire(api.core.documents.discard(item.token));
     }
@@ -1774,7 +1933,7 @@ class ChatViewState extends State<ChatView> {
     return Row(children: [
       Expanded(child: Text(
         'XFTP ${queue.started}/${queue.total} · '
-        '${t(queue.paused ? 'xftpPaused' : 'xftpQueue')}',
+        '${t(queue.verifying ? 'xftpVerifying' : queue.paused ? 'xftpPaused' : 'xftpQueue')}',
       )),
       if (queue.started < queue.total && !queue.stopped) ...[
         RIconBtn(
@@ -1801,6 +1960,7 @@ class ChatViewState extends State<ChatView> {
       return;
     }
     final batch = _xfPending.toList();
+    final resume = _xfResumeAnchor;
     _xfPending.clear();
     final core = api.core;
     showTool(null);
@@ -1831,17 +1991,17 @@ class ChatViewState extends State<ChatView> {
         }
         batch.removeAt(0);
         await core.xftp.send(pick.peer, pick.name, pick.size, pick.token,
-            queue: queue);
+            queue: queue, resume: resume);
       }
     } catch (error) {
       if (!queue.stopped && mounted && widget.live && !mediaLocked) {
-        toast(t(error is PlatformException && error.code == 'no_space'
-            ? 'xftpSpace' : 'xftpError'));
+        toast(_xfError(error));
       }
     } finally {
       _xfQueue = null;
       if (batch.isNotEmpty && queue.active &&
           tool == null && _xfPending.isEmpty) {
+        _xfResumeAnchor = resume;
         _xfPending.addAll(batch);
         batch.clear();
         showTool('xftpConfirm');
@@ -1853,11 +2013,12 @@ class ChatViewState extends State<ChatView> {
     }
   }
 
-  Future<void> _pickXftp() async {
+  Future<void> _pickXftp({Msg? resume}) async {
     if (_preparingXftp ||
         mediaLocked ||
         isGroup ||
         !api.core.xftp.available(id)) {
+      if (resume != null) toast(t('xftpError'));
       return;
     }
     final recipient = id;
@@ -1870,7 +2031,7 @@ class ChatViewState extends State<ChatView> {
             'large': true,
             'stream': true,
             'xftp': true,
-            'limit': _maxStaged - staged.length,
+            'limit': resume == null ? _maxStaged - staged.length : 1,
           });
       if (result == null) return;
       final rows = (result['items'] as List? ?? [result])
@@ -1896,6 +2057,16 @@ class ChatViewState extends State<ChatView> {
         toast(t('xftpLimit'));
         return;
       }
+      if (resume != null) {
+        final part = XftpPart.fromRow(resume);
+        if (part == null || rows.length != 1 || resume.chatId != id ||
+            part.total != rows.single['size'] ||
+            part.name != documentName(rows.single['name'])) {
+          toast(t('xftpWrongSource'));
+          return;
+        }
+      }
+      _xfResumeAnchor = resume;
       _xfPending.addAll([
         for (final row in rows)
           (
@@ -1941,11 +2112,17 @@ class ChatViewState extends State<ChatView> {
     focus.requestFocus();
   }
 
-  Future<void> _openXftp(Msg m, {XftpPart? combine}) async {
-    if (exporting || mediaLocked || !widget.live || m.unsent) return;
+  Future<void> _openXftp(Msg m, {XftpPart? combine, bool download = false}) async {
+    if (exporting || mediaLocked || !widget.live || m.unsent ||
+        (download && _preparingXftp)) {
+      return;
+    }
+    final core = api.core;
+    XftpQueue? queue;
     exporting = true;
     try {
-      if (m.from != 'me' && (m['xfSaved'] == true || m['localFile'] != null)) {
+      if (m.from != 'me' &&
+          (combine != null || m['xfSaved'] == true || m['localFile'] != null)) {
         if (!await ChatDocuments.allowStreamName(
               context,
               combine?.name ?? (m.att?['name'] as String? ?? ''),
@@ -1959,9 +2136,19 @@ class ChatViewState extends State<ChatView> {
         }
       }
       if (combine != null) {
-        final saved = await api.core.xftp.saveParts(m, () => mounted &&
-            widget.live && id == m.chatId && !mediaLocked &&
-            widget.lock?.locked != true);
+        bool current() => mounted && widget.live && identical(api.core, core) &&
+            id == m.chatId && !mediaLocked && !m.unsent && widget.lock?.locked != true;
+        if (!current()) return;
+        if (download) {
+          if (_preparingXftp || st.call != null) return;
+          queue = XftpQueue(combine.count, () => current() && st.call == null,
+              () => setState(() {}));
+          _xfQueue = queue;
+          setState(() => _preparingXftp = true);
+        }
+        final saved = queue == null
+            ? await core.xftp.saveParts(m, current)
+            : await core.xftp.downloadAndSave(m, queue);
         if (mounted && widget.live && !mediaLocked) {
           if (saved == null) toast(t('xftpNeedParts'));
           if (saved == true) toast(t('documentSaved'));
@@ -1971,11 +2158,15 @@ class ChatViewState extends State<ChatView> {
       final saved = await api.core.xftp.open(m);
       if (saved && mounted) toast(t('documentSaved'));
     } catch (error) {
-      if (mounted && widget.live && !mediaLocked) {
-        toast(t(error is PlatformException && error.code == 'no_space'
-            ? 'xftpSpace' : 'xftpError'));
+      if (mounted && widget.live && !mediaLocked && queue?.stopped != true) {
+        toast(_xfError(error));
       }
     } finally {
+      if (queue != null) {
+        _xfQueue = null;
+        _xfSnapshots.remove(m.id);
+        if (mounted) setState(() => _preparingXftp = false);
+      }
       exporting = false;
     }
   }
@@ -2243,6 +2434,14 @@ class ChatViewState extends State<ChatView> {
   }
 
   void jump(Object? mid) {
+    final series = _xfHosts[mid];
+    if (series != null && mid != series && !_xfExpanded.contains(series)) {
+      setState(() => _xfExpanded.add(series));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) jump(mid);
+      });
+      return;
+    }
     final host = _albumHosts[mid];
     if (host != null && !_expandedAlbums.contains(host)) {
       setState(() => _expandedAlbums.add(host));
@@ -2794,7 +2993,8 @@ class ChatViewState extends State<ChatView> {
                   ),
                 Text(t('xftpHint'), style: _s(context, 14, c.text2)),
                 if (_xfPending.any((pick) => pick.size > xftpLimit))
-                  Text(t('xftpPartsHint'), style: _s(context, 14, c.text2)),
+                  Text(t(_xfResumeAnchor == null ? 'xftpPartsHint' : 'xftpResumeHint'),
+                      style: _s(context, 14, c.text2)),
                 const SizedBox(height: 12),
                 RSheetActions(
                   children: [
@@ -3368,6 +3568,7 @@ class ChatViewState extends State<ChatView> {
         final shown = list.skip(start).map((m) => m.id).toSet();
         keys.removeWhere((id, _) => !shown.contains(id));
         _albumHosts.clear();
+        _groupXftp(list.skip(start));
         _albumLastTiles.removeWhere((key, _) => !shown.contains(key));
         _expandedAlbums.retainAll(shown);
         if (_pageError) {
@@ -3410,11 +3611,17 @@ class ChatViewState extends State<ChatView> {
             ),
           );
         }
+        int? lastShown;
         for (var i = start; i < list.length; i++) {
           final m = list[i];
-          if (i == start || !_sameDay(list[i - 1].ts, m.ts)) {
+          final host = _xfHosts[m.id];
+          if (host != null && host != m.id && !_xfExpanded.contains(host)) {
+            continue;
+          }
+          if (lastShown == null || !_sameDay(lastShown, m.ts)) {
             items.add(_dayChip(context, c, m.ts));
           }
+          lastShown = m.ts;
           if (m.from == 'system') {
             items.add(
               Align(
@@ -3893,6 +4100,11 @@ class ChatViewState extends State<ChatView> {
       );
     }
     final att = m.att;
+    final series = _xfCards[m.id];
+    if (series != null) {
+      kids.add(_xfCard(m, series, fg));
+      if (!_xfExpanded.contains(m.id)) return kids;
+    }
     if (album != null) {
       kids.add(
         MediaAlbumGrid(
@@ -3965,8 +4177,13 @@ class ChatViewState extends State<ChatView> {
       if (!missing && m.from == 'me' && m.status != 'delivered') {
         kids.add(Text(t('status_${m.status}'), style: _s(context, 12, fg)));
       }
-    } else if (att != null && m.attachmentMissing && m['duplicateRemoved'] == true) {
+    } else if (att != null && ((m.attachmentMissing && m['duplicateRemoved'] == true) ||
+        (m.from == id && (m.attachmentMissing || _absentAttachment == (m.id, att.attId))))) {
       kids.add(Text(t('mediaMissing'), style: _s(context, 13, fg)));
+      if (widget.live && !m.unsent && m.from == id && !isGroup) {
+        kids.add(RBtn(text: t('xftpRequestResend'), kind: RBtnKind.ghost,
+            onTap: () => _draftFileRequest(m)));
+      }
     } else if (att != null && att.kind == 'file') {
       kids.add(
         DocumentBubble(

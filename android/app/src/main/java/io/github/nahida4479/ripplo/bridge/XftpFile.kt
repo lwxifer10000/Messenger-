@@ -20,22 +20,128 @@ internal object XftpFile {
     const val MAX_PARTS = 16
     const val MAX_TOTAL = PART * MAX_PARTS
 
-    // A single sequential provider descriptor, including non-seekable URIs.
-    // The worker never reopens or skips a source to find a later part.
-    class Parts(private val total: Long) : java.io.Closeable {
+    // Raw fingerprints remain local and are stored only under the profile
+    // vault. A fresh selection must match the entire original source.
+    fun fingerprints(input: InputStream, total: Long, segment: Long = PART,
+                     current: () -> Boolean = { true }): ByteArray {
+        require(total in 1..MAX_TOTAL && segment in 1..MAX && total <= MAX_PARTS * segment)
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
+        val result = ByteArray(32 * ((total + segment - 1) / segment).toInt())
+        val buf = ByteArray(BLOCK)
+        val source = DataInputStream(input)
+        var left = total
+        var position = 0
+        try {
+            while (left > 0) {
+                var n = minOf(segment, left)
+                left -= n
+                while (n > 0) {
+                    check(current())
+                    val length = minOf(n, BLOCK.toLong()).toInt()
+                    source.readFully(buf, 0, length)
+                    hash.update(buf, 0, length)
+                    n -= length
+                }
+                hash.digest().copyInto(result, position)
+                position += 32
+            }
+            require(current() && source.read() == -1)
+            return result
+        } finally {
+            buf.fill(0)
+        }
+    }
+
+    // Protect active writers when a second Flutter engine attaches.
+    private val writing = mutableSetOf<File>()
+
+    // Only incomplete writes use this suffix. Never sweep a submitted .mxf.
+    fun cleanStaging(files: File) {
+        val root = File(files, "mobile-smp").canonicalFile
+        for (profile in root.listFiles().orEmpty()) {
+            if (!profile.name.matches(Regex("[a-f0-9]{64}"))) continue
+            val dir = File(profile, "files")
+            if (dir.canonicalFile != dir) continue
+            for (file in dir.listFiles().orEmpty()) {
+                if (file.name.matches(Regex("[a-f0-9]{32}\\.mxf\\.partial229")) &&
+                    file.isFile && file.canonicalFile == file) {
+                    synchronized(writing) { if (file !in writing) file.delete() }
+                }
+            }
+        }
+    }
+
+    fun stage(file: File, write: (OutputStream) -> ByteArray): ByteArray {
+        val temp = File(file.parentFile, file.name + ".partial229")
+        synchronized(writing) {
+            check(!file.exists() && temp !in writing && temp.createNewFile())
+            writing.add(temp)
+        }
+        try {
+            val value = temp.outputStream().use(write)
+            check(!file.exists() && temp.renameTo(file))
+            return value
+        } finally {
+            synchronized(writing) {
+                temp.delete()
+                writing.remove(temp)
+            }
+        }
+    }
+
+    // One descriptor per sealing pass, including non-seekable URIs.
+    // Only a verified resume can advance to an existing part boundary.
+    class Parts(private val total: Long, start: Long = 0,
+                private val expected: ByteArray? = null,
+                private val segment: Long = PART) : java.io.Closeable {
+        init {
+            require(total in 1..MAX_TOTAL && start in 0L until total && segment in 1..MAX)
+            require(start % segment == 0L && (start == 0L || expected != null))
+            if (expected != null) {
+                require(total <= MAX_PARTS * segment &&
+                    expected.size.toLong() == 32 * ((total + segment - 1) / segment))
+            }
+        }
         @Volatile private var source: InputStream? = null
         @Volatile private var closed = false
-        private var position = 0L
+        private var position = start
 
         fun sealNext(offset: Long, size: Long, target: OutputStream, open: () -> InputStream): ByteArray {
             check(!closed && position == offset)
             require(offset >= 0 && size in 1..MAX && size <= total - offset)
+            val fresh = source == null
             val input = source ?: open().also { source = it }
             try {
                 check(!closed)
+                if (fresh && offset > 0) {
+                    // Providers may be pipes. Advance without a seek or a plaintext cache.
+                    var remaining = offset
+                    val buffer = ByteArray(BLOCK)
+                    try {
+                        while (remaining > 0) {
+                            check(!closed)
+                            val skipped = runCatching { input.skip(remaining) }.getOrDefault(0L)
+                            val read = if (skipped > 0) skipped else
+                                input.read(buffer, 0, minOf(remaining, BLOCK.toLong()).toInt()).toLong()
+                            check(read in 1..remaining)
+                            remaining -= read
+                        }
+                    } finally {
+                        buffer.fill(0)
+                    }
+                }
                 val last = size == total - offset
                 val key = ByteArray(32).also { SecureRandom().nextBytes(it) }
-                transform(input, target, key, size, true, last)
+                if (expected == null) {
+                    transform(input, target, key, size, true, last)
+                } else {
+                    require(size == minOf(segment, total - offset))
+                    val hash = java.security.MessageDigest.getInstance("SHA-256")
+                    transform(java.security.DigestInputStream(input, hash), target, key, size, true, last)
+                    val at = (offset / segment).toInt() * 32
+                    // Detect changes between initial verification and encryption.
+                    check(java.security.MessageDigest.isEqual(hash.digest(), expected.copyOfRange(at, at + 32)))
+                }
                 check(!closed)
                 position += size
                 if (last) close()
@@ -76,12 +182,13 @@ internal object XftpFile {
     fun hasSpace(available: Long, size: Long): Boolean =
         size in 1..MAX && available >= wireSize(size) + 48L * 1024 * 1024
 
-    fun hasPartsSpace(available: Long, size: Long): Boolean {
-        if (size <= MAX || size > MAX_TOTAL) return false
+    fun hasPartsSpace(available: Long, size: Long, offset: Long = 0): Boolean {
+        if (size <= MAX || size > MAX_TOTAL ||
+            offset !in 0L until size || offset % PART != 0L) return false
         // Every part is retained as encrypted chat history. Keep one
         // additional part free for SDK upload staging as well.
-        var needed = wireSize(PART) + 48L * 1024 * 1024
-        var left = size
+        var left = size - offset
+        var needed = wireSize(minOf(PART, left)) + 48L * 1024 * 1024
         while (left > 0) {
             needed += wireSize(minOf(PART, left))
             left -= PART

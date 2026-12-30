@@ -189,7 +189,7 @@ void main() {
     expect(wrong!.matches, 0);
   });
 
-  test('228 deep gallery index has stable ties and falls back at its cap', () {
+  test('229 deep gallery keeps sorted segments after crossing the RAM limit', () {
     final order = AttachmentOrder(largestFirst: true);
     for (var n = 0; n < 5000; n++) {
       order.add((peer: 'p', id: 'm${n.toString().padLeft(5, '0')}', size: 3, ts: n,
@@ -203,7 +203,9 @@ void main() {
       order.add((peer: 'p', id: 'm$n', size: 3, ts: n, incoming: false,
           repeated: false, blob: null, transfer: 'done', kind: 'file', name: ''));
     }
-    expect(order.finish(AttachmentOrder.capacity + 1), isFalse);
-    expect(order.page(0, 96), isEmpty);
+    expect(order.finish(AttachmentOrder.capacity + 1), isTrue);
+    expect(order.page(0, 96)['p']!.first, 'm00000');
+    expect(order.covers(AttachmentOrder.segment), isFalse);
+    expect(order.page(AttachmentOrder.segment - 96, 96)['p'], hasLength(96));
   });
 }

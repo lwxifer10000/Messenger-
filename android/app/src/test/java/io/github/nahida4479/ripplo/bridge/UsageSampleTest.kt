@@ -6,6 +6,23 @@ import org.junit.Test
 class UsageSampleTest {
     private val base = UsageSample(7, 1000, 100, 220, 100, 200, 80)
 
+    @Test fun sampledBatteryRangesExpireAndNeverBecomeAnAppDrainEstimate() {
+        val buckets = mutableMapOf<Long, Int>()
+        val now = 500L
+        assertFalse(UsageHistory.add(buckets, now, -1))
+        assertNull(UsageHistory.range(buckets, now, UsageHistory.DAY))
+        for (i in 0..500) UsageHistory.add(buckets, i.toLong(), if (i <= 452) 2 else 50)
+        assertEquals(UsageHistory.WEEK, buckets.size)
+        assertTrue(UsageHistory.add(buckets, now, 89))
+        assertTrue(UsageHistory.add(buckets, now, 40))
+        assertFalse(UsageHistory.add(buckets, now, 70))
+        assertArrayEquals(intArrayOf(40, 89, 48), UsageHistory.range(buckets, now, UsageHistory.DAY))
+        assertArrayEquals(intArrayOf(2, 89, 336), UsageHistory.range(buckets, now, UsageHistory.WEEK))
+        assertNull(UsageHistory.range(buckets, now + 336, UsageHistory.WEEK))
+        UsageHistory.add(buckets, 1, 21)
+        assertEquals(setOf(1L), buckets.keys)
+    }
+
     @Test fun batteryAndProcessUsageAreIndependent() {
         val sample = base.copy(elapsed = 61000, rx = 125, tx = 300, cpu = 720, level = 85)
         val data = sample.report(base)

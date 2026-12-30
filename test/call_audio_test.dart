@@ -386,6 +386,7 @@ void main() {
         final st = audio.stats();
         expect(st['recv'], 30);
         expect(st['played'], 16);
+        expect(st['playoutDrops'], 14);
         expect(backend.played.length, 16);
         expect(backend.played.first.length, callFrameBytes);
         expect(st['out'], closeTo(8000 / 32768, 0.0001));

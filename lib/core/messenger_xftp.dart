@@ -68,7 +68,22 @@ class XftpPart {
     return part.id == id && part.size == size && part.label == label ? part : null;
   }
 
-  bool matchesRow(Map row, String peer, bool outgoing) {
+  static XftpPart? fromRow(Map row) {
+    final id = row['id'], att = row['att'], peer = row['chatId'];
+    if (row['xfPart'] == null || row['deliveryRoute'] != 'xftp' ||
+        row['unsent'] == true || id is! String || att is! Map ||
+        peer is! String || att['kind'] != 'file') {
+      return null;
+    }
+    final suffix = id.split('.').last;
+    if (row['from'] == 'me' ? id != suffix
+        : row['from'] != peer || id != '$peer.$suffix') {
+      return null;
+    }
+    return parse(row['xfPart'], suffix, att['name'], att['size']);
+  }
+
+  bool matchesRow(Map row, String peer, bool outgoing, {bool allowPending = false}) {
     final att = row['att'], data = row['xfPart'];
     return data is Map && data['group'] == group && data['index'] == index &&
         data['name'] == name && data['total'] == total &&
@@ -76,7 +91,7 @@ class XftpPart {
         row['id'] == (outgoing ? id : '$peer.$id') &&
         row['deliveryRoute'] == 'xftp' && row['unsent'] != true &&
         row['xfInvalid'] != true && row['attachmentMissing'] != true &&
-        (outgoing || row['xfSaved'] == true) && row['xfKey'] is String &&
+        (outgoing || allowPending || row['xfSaved'] == true) && row['xfKey'] is String &&
         att is Map && att['name'] == label && att['size'] == size;
   }
 }
@@ -91,6 +106,8 @@ class XftpQueue {
   int started = 0;
   Completer<void>? _barrier;
   bool _stopped = false;
+  void Function()? onStop;
+  bool verifying = false;
   bool get stopped => _stopped;
   bool get paused => _barrier != null;
   bool get active => !stopped && current();
@@ -105,8 +122,10 @@ class XftpQueue {
   }
 
   void stop() {
+    if (_stopped) return;
     _stopped = true;
     paused = false;
+    onStop?.call();
   }
 
   Future<void> startNext() async {
@@ -186,11 +205,14 @@ class XftpTransfers {
   }
 
   final _preparing = <String>{};
+  final _series = <String, XftpQueue>{};
+  final _changes = <void Function()>{};
 
   // A transfer is still live between polls. Offline bookkeeping and
   // receipt-only retries do not delay updates indefinitely.
   bool get busyForUpdate =>
       _preparing.isNotEmpty ||
+      _series.values.any((q) => !q.stopped && !q.paused) ||
       _active.values.any((m) => !m.unsent && m['xfSaved'] != true &&
           m.status != 'delivered' && !_parked.containsKey(m.id)) ||
       _timers.values.any((entry) {
@@ -289,52 +311,190 @@ class XftpTransfers {
       row['xfItem'] == null && row['xfFile'] == null &&
       row['xfIntent'] is String && (row['xfIntent'] as String).length == 64;
 
+  // Only current, validated X1 rows can participate. Access off-page rows
+  // on demand by ID without moving the conversation's cursor.
+  Future<Msg?> _seriesItem(String peer, XftpPart part, bool outgoing,
+      bool Function() current) async {
+    final id = outgoing ? part.id : '$peer.${part.id}';
+    Msg? live() => _core.state.msgs(peer)?.where((m) => m.id == id).firstOrNull;
+    final found = live();
+    if (found != null) return found;
+    final raw = await _core.db.get('messages', id);
+    if (!current()) throw const SxException('xftpOffline');
+    return live() ?? (raw is Map
+        ? Msg(_core.state.map(Map<String, Object?>.from(raw))) : null);
+  }
+
+  Future<XftpSeriesStatus> seriesStatus(Msg anchor, XftpPart part) async {
+    final outgoing = anchor.from == 'me';
+    final peer = anchor.chatId;
+    final status = XftpSeriesStatus(part, outgoing);
+    final session = _core._delivery;
+    bool current() => !session.closed && !anchor.unsent;
+    for (var i = 0; current() && i < part.count; i++) {
+      final item = await _seriesItem(peer, part.at(i), outgoing, current);
+      if (item != null && current()) status.add(item, peer);
+    }
+    return status;
+  }
+
+  Msg _track(Msg row) {
+    final messages = _core.state.msgs(row.chatId);
+    if (messages == null) throw const SxException('xftpOffline');
+    final loaded = messages.where((m) => m.id == row.id).firstOrNull;
+    if (loaded != null) return loaded;
+    messages.add(row);
+    return row;
+  }
+
+  void _wakeSeries() {
+    for (final notify in _changes.toList()) {
+      notify();
+    }
+  }
+
+  // Wait on state transitions from the existing SDK status poller. Do not
+  // add another polling loop, especially while paused or offline.
+  Future<void> _waitPiece(Msg row, bool Function() current) async {
+    final state = _core.state;
+    final done = Completer<void>();
+    final sending = row.from == 'me';
+    void check() {
+      if (done.isCompleted) return;
+      final waiting = sending ? row.status == 'xftpSending'
+          : row['xfDownloading'] == true && row['xfSaved'] != true;
+      if (!current() || !waiting || row.unsent ||
+          state.msgs(row.chatId)?.contains(row) != true) {
+        done.complete();
+      }
+    }
+    _changes.add(check);
+    state.addListener(check);
+    try {
+      check();
+      await done.future;
+      final complete = sending ? const {'xftpSent', 'delivered'}.contains(row.status)
+          : row['xfSaved'] == true;
+      if (!current() || row.unsent || !complete) {
+        throw SxException(row.status == 'xftpUnknown' ? 'xftpStillPending' : 'xftpError');
+      }
+      await _core.db.waitForMessage(row.id);
+    } finally {
+      _changes.remove(check);
+      state.removeListener(check);
+    }
+  }
+
+  // Resolve a previous SDK intent before consulting the source. Never turn
+  // a missing status, a deleted row or a failed upload into a new submission.
+  Future<int> _continueFrom(XftpCheckpoint checkpoint, bool Function() current) async {
+    final rows = <Msg?>[];
+    final first = checkpoint.first;
+    for (var i = 0; i < first.count; i++) {
+      if (!current()) throw const SxException('xftpOffline');
+      final part = first.at(i);
+      var row = await _seriesItem(checkpoint.peer, part, true, current);
+      if (i < checkpoint.attempted && row != null &&
+          part.matchesRow(row, checkpoint.peer, true) &&
+          row['xfDetached'] != true && row['xfPlan229'] == true &&
+          const {'xftpUnknown', 'xftpSending'}.contains(row.status)) {
+        if (!current()) throw const SxException('xftpOffline');
+        row = _track(row);
+        _resume([row]);
+        await _waitPiece(row, current);
+      }
+      rows.add(row);
+    }
+    return checkpoint.next(rows);
+  }
+
   Future<void> send(String peer, String name, int size, String token,
-      {XftpQueue? queue}) async {
+      {XftpQueue? queue, Msg? resume}) async {
     final session = _core._delivery;
     final chat = _core.chatOf(peer);
     final contact = _core.contactOf(peer);
-    bool current() => !session.closed && (queue?.active ?? true) &&
+    final db = _core.db;
+    final work = queue ?? XftpQueue(XftpPart.countFor(size), () => true, () {});
+    bool current() => !session.closed && work.active && resume?.unsent != true &&
         identical(chat, _core.chatOf(peer)) &&
         identical(contact, _core.contactOf(peer));
+    String? owner;
     try {
       if (size < 1 || size > XftpPart.maxSize) {
         throw const SxException('xftpLimit');
       }
-      final first = size > xftpLimit ? XftpPart.first(name, size) : null;
+      if (!current() || !available(peer)) throw const SxException('xftpOffline');
+      final original = resume == null ? null : XftpPart.fromRow(resume);
+      if (resume != null && (original == null || resume.from != 'me' ||
+          resume.chatId != peer || original.total != size ||
+          original.name != documentName(name) || resume['xfPlan229'] != true)) {
+        throw const SxException('xftpWrongSource');
+      }
+      final first = original?.at(0) ??
+          (size > xftpLimit ? XftpPart.first(name, size) : null);
+      XftpCheckpoint? plan;
+      var start = 0;
       if (first != null) {
-        final space = await documentChannel.invokeMethod<bool>(
-          'xftpCapacity', {'size': size, 'multipart': true},
-        );
-        if (space != true) throw const SxException('xftpError');
+        final key = XftpCheckpoint.key(first);
+        if (_series.containsKey(key)) throw const SxException('xftpError');
+        owner = key;
+        _series[key] = work;
+        work.onStop = () {
+          fire(_core.documents.discard(token));
+          _wakeSeries();
+        };
+        if (original != null) {
+          plan = XftpCheckpoint.read(await db.get('kv', key), peer, first);
+          if (plan == null) throw const SxException('xftpIncomplete');
+          start = await _continueFrom(plan, current);
+          if (!current()) throw const SxException('xftpOffline');
+          if (start == first.count) return;
+          work.started = start;
+        }
+        final space = await documentChannel.invokeMethod<bool>('xftpCapacity', {
+          'size': size, 'multipart': true, 'offset': start * XftpPart.bytes,
+        });
+        if (space != true || !current()) throw const SxException('xftpError');
+        work.verifying = true;
+        work.changed();
+        final hashes = await documentChannel.invokeMethod<Uint8List>('xftpPlan', {
+          'token': token, 'size': size,
+        });
+        work.verifying = false;
+        if (!current() || hashes == null) throw const SxException('xftpError');
+        if (plan != null && !plan.matches(hashes)) {
+          throw const SxException('xftpWrongSource');
+        }
+        plan ??= XftpCheckpoint.create(peer, first, hashes);
       }
       final count = first?.count ?? 1;
-      for (var i = 0; i < count; i++) {
-        if (queue != null) await queue.startNext();
+      for (var i = start; i < count; i++) {
+        await work.startNext();
         if (!current()) throw const SxException('xftpError');
         final part = first?.at(i);
         final row = await _sendPart(peer, part?.label ?? name,
-            part?.size ?? size, token, part, current);
-        if (i == count - 1) return;
-        // The existing poller alone advances the native transfer. A later
-        // part never starts while an earlier item's acceptance is unknown.
+            part?.size ?? size, token, part, current, plan);
+        if (i == count - 1) {
+          if (owner != null && row != null && !session.closed) {
+            // The final item has its own durable SDK intent. There is no
+            // remaining source to verify or submit after this point.
+            await db.del('kv', owner);
+          }
+          return;
+        }
         if (row == null) throw const SxException('xftpError');
-        while (current() && !row.unsent && row.status == 'xftpSending' &&
-            _core.state.msgs(peer)?.contains(row) == true) {
-          await Future<void>.delayed(const Duration(seconds: 2));
-        }
-        if (!current() || row.unsent ||
-            !const {'xftpSent', 'delivered'}.contains(row.status)) {
-          throw const SxException('xftpError');
-        }
+        await _waitPiece(row, current);
       }
     } finally {
+      work.onStop = null;
+      work.verifying = false;
+      if (owner != null && identical(_series[owner], work)) _series.remove(owner);
       await _core.documents.discard(token);
     }
   }
 
   Future<Msg?> _sendPart(String peer, String name, int size, String token,
-      XftpPart? part, bool Function() authorized) async {
+      XftpPart? part, bool Function() authorized, XftpCheckpoint? plan) async {
     final session = _core._delivery;
     final c = _core.contactOf(peer);
     final chat = _core.chatOf(peer);
@@ -348,6 +508,7 @@ class XftpTransfers {
     File? file;
     Msg? row;
     var submitted = false;
+    var recorded = false;
     final db = _core.db;
     _preparing.add(id);
     try {
@@ -356,13 +517,27 @@ class XftpTransfers {
         throw const SxException('xftpError');
       }
       final path = _path(id);
-      file = File(path);
+      if (part != null && await db.get('messages', id) != null) {
+        throw const SxException('xftpIncomplete');
+      }
+      if (!current()) throw const SxException('xftpOffline');
+      if (await File(path).exists()) {
+        // Only a verified, not-yet-attempted part can have an orphan
+        // ciphertext after a process death between sealing and recording.
+        if (part == null || plan == null || plan.attempted < 1 ||
+            plan.attempted != part.index || !current()) {
+          throw const SxException('xftpIncomplete');
+        }
+        await File(path).delete();
+      }
+      if (!current()) throw const SxException('xftpOffline');
       final key = await documentChannel.invokeMethod<Uint8List>('xftpSeal', {
         'token': token,
         if (part != null) 'offset': part.offset,
         'size': size,
         'path': path,
       });
+      file = File(path);
       if (!current() || key == null || key.length != 32) {
         throw const SxException('xftpError');
       }
@@ -397,6 +572,7 @@ class XftpTransfers {
               'undelivered': [peer],
               'xfIntent': _captionId(caption),
               if (part != null) 'xfPart': part.metadata,
+              if (plan != null) 'xfPlan229': true,
               ..._fields(lane, null, name, size, b64(key)),
             });
             row = m;
@@ -404,6 +580,13 @@ class XftpTransfers {
             await db.waitForMessage(id);
             if (!ready() || m.unsent || !identical(_active[id], m)) {
               throw const SxException('xftpOffline');
+            }
+            if (part != null && plan != null) {
+              await db.put('kv', XftpCheckpoint.key(part), plan.record(part.index + 1));
+              recorded = true;
+              if (!ready() || m.unsent || !identical(_active[id], m)) {
+                throw const SxException('xftpOffline');
+              }
             }
             submitted = true;
           },
@@ -426,6 +609,18 @@ class XftpTransfers {
         // A timeout may follow acceptance. Keep the original encrypted
         // source and its durable identity. Only read the SDK history.
         return row;
+      }
+      if (recorded && !session.closed && plan != null && part != null) {
+        try {
+          final key = XftpCheckpoint.key(part);
+          if (part.index == 0) {
+            await db.del('kv', key);
+          } else {
+            await db.put('kv', key, plan.record(part.index));
+          }
+        } catch (_) {
+          // A conservative high-water mark prevents any accidental replay.
+        }
       }
       final m = row;
       if (m != null && !session.closed && identical(_active[id], m)) {
@@ -779,6 +974,7 @@ class XftpTransfers {
     Msg m, {
     bool accept = false,
     bool automatic = false,
+    bool Function()? authorized,
   }) async {
     if (m.unsent || m['xfInvalid'] == true || m['xfDetached'] == true ||
         _active.containsKey(m.id) || m.status == 'delivered' ||
@@ -865,18 +1061,19 @@ class XftpTransfers {
         if (await File(_path(_id(m))).exists()) {
           throw const SxException('xftpError');
         }
-        if (!valid() || !available(m.chatId)) return;
+        if (!valid() || !available(m.chatId) || authorized?.call() == false) return;
         if (automatic && !_core._autoAccept(m.chatId)) return;
         final space = await documentChannel.invokeMethod<bool>(
           'xftpCapacity', {'size': m.att!.size},
         );
-        if (!valid() || !available(m.chatId)) return;
+        if (!valid() || !available(m.chatId) || authorized?.call() == false) return;
         if (automatic && !_core._autoAccept(m.chatId)) return;
         if (space != true) throw const SxException('xftpError');
         final engine = _engine!;
         await trackDownload(m, persist: () => _core.persistMsg(m), submit: () async {
           if (!valid()) return;
-          if (!identical(_engine, engine) || !available(m.chatId) ||
+          if (authorized?.call() == false ||
+              !identical(_engine, engine) || !available(m.chatId) ||
               !_mobile._routes(m.chatId).contains(m['xfLane']) ||
               (automatic && !_core._autoAccept(m.chatId))) {
             throw const SxException('xftpOffline');
@@ -952,6 +1149,55 @@ class XftpTransfers {
       // A late response from a closed profile must leave a resumed
       // transfer with the same message ID alone.
       if (identical(_active[m.id], m)) _active.remove(m.id);
+    }
+  }
+
+  // Preflight every invitation before requesting the first new download.
+  // Already accepted items are observed via their own durable SDK identity.
+  Future<bool?> downloadAndSave(Msg anchor, XftpQueue work) async {
+    final session = _core._delivery;
+    final peer = anchor.chatId;
+    final first = XftpPart.fromRow(anchor)?.at(0);
+    bool valid() => !session.closed && work.active && !anchor.unsent &&
+        _core.chatOf(peer)?.type == 'direct' && anchor.from == peer;
+    if (first == null || !valid()) return null;
+    final key = 'receive/$peer/${first.id}';
+    if (_series.containsKey(key)) throw const SxException('xftpError');
+    _series[key] = work;
+    work.onStop = _wakeSeries;
+    try {
+      final rows = <Msg>[];
+      for (var i = 0; i < first.count; i++) {
+        if (!valid()) return false;
+        final part = first.at(i);
+        final item = await _seriesItem(peer, part, false, valid);
+        if (item == null || !part.matchesRow(item, peer, false, allowPending: true) ||
+            (item['xfSaved'] != true && (item['xfDetached'] == true ||
+                item['xfLane'] is! int || item['xfFile'] is! int || item['xfItem'] is! int))) {
+          return null;
+        }
+        rows.add(item);
+      }
+      for (var i = 0; i < rows.length; i++) {
+        await work.startNext();
+        if (!valid()) return false;
+        if (rows[i]['xfSaved'] == true) continue;
+        final item = _track(rows[i]);
+        if (!first.at(i).matchesRow(item, peer, false, allowPending: true)) {
+          return null;
+        }
+        if (item['xfDownloading'] == true) {
+          _resume([item]);
+        } else if (item['xfSaved'] != true) {
+          await _poll(item, accept: true, authorized: valid);
+        }
+        await _waitPiece(item, valid);
+      }
+      if (!valid()) return false;
+      return await saveParts(anchor, valid);
+    } finally {
+      work.onStop = null;
+      if (identical(_series[key], work)) _series.remove(key);
     }
   }
 
@@ -1062,6 +1308,20 @@ class XftpTransfers {
     }
     if (row['deliveryRoute'] != 'xftp') return;
     final id = row['id'] as String;
+    final part = XftpPart.fromRow({...row, 'unsent': false});
+    if (part != null) {
+      final outgoing = row['from'] == 'me';
+      final key = outgoing ? XftpCheckpoint.key(part)
+          : 'receive/${row['chatId']}/${part.at(0).id}';
+      _series[key]?.stop();
+      if (outgoing) {
+        try {
+          await _core.db.del('kv', key);
+        } catch (_) {
+          // A missing series row also blocks future reconciliation.
+        }
+      }
+    }
     _active.remove(id);
     _rates.remove(id);
     _parked.remove(id);
@@ -1091,6 +1351,11 @@ class XftpTransfers {
   }
 
   void _close() {
+    for (final queue in _series.values.toList()) {
+      queue.stop();
+    }
+    _wakeSeries();
+    _series.clear();
     _wake?.cancel();
     _wake = null;
     _preparing.clear();

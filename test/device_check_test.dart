@@ -20,6 +20,8 @@ void main() {
           'level': 75,
           'initial': reset ? 75 : 84,
           'cpuMs': 3310,
+          'day': {'wifi': 1048576, 'min': 52, 'max': 77, 'samples': 10},
+          'week': {'wifi': 3145728, 'mobile': 0},
           'saver': true,
         };
       },
@@ -31,6 +33,10 @@ void main() {
     expect(find.textContaining('1 h 1 min 1 s'), findsOneWidget);
     expect(find.textContaining('2.0 KiB'), findsOneWidget);
     expect(find.textContaining('Trimis —'), findsOneWidget);
+    expect(find.textContaining('Ultimele 24 de ore'), findsOneWidget);
+    expect(find.textContaining('Ultimele 7 zile'), findsOneWidget);
+    expect(find.textContaining('52–77%'), findsOneWidget);
+    expect(find.textContaining('3.00 MiB'), findsOneWidget);
     await tester.pump(const Duration(minutes: 5));
     expect(reads, [false]);
     final reset = find.text('Începe alt interval');
