@@ -1373,7 +1373,7 @@ class MobileFallback {
       if (active) {
         _suspendedSince.remove(k);
       } else if (clock - (_suspendedSince[k] ??= clock) >=
-          (urgent.any((id) => _liveSlots[id]?.contains(k.$2) == true)
+          (slots.contains(k.$2)
               ? min(3000, gap) : gap)) {
         repair = true;
       }
@@ -1392,7 +1392,13 @@ class MobileFallback {
       _nextHealth = min(_nextHealth, clock + 3000);
     }
     if (before != (subscribed, suspended)) _core.state.touch();
-    if (_suspendedSince.isEmpty && subscribed > 0) _repairs = 0;
+    // A verified recovery ends the exponential penalty. Preserve the
+    // minimum reconnect gap even if the network starts flapping again.
+    if (_suspendedSince.isEmpty && subscribed > 0 &&
+        _subscriptions.length == known.length && _repairs > 0) {
+      _repairs = 0;
+      _repairAfter = min(_repairAfter, clock + 60000);
+    }
     if (repair) {
       for (final entry in _lanes.entries) {
         final id = entry.key;
@@ -2408,6 +2414,7 @@ class MobileFallback {
   bool _refreshTransfers = true;
 
   void _network() {
+    if (offline && !_closed) _core.xftp._parkOffline();
     _refreshTransfers = true;
     _calm = 0;
     _loaded.removeAll(_missingRoute);

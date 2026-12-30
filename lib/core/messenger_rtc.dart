@@ -89,6 +89,7 @@ class SimplexCalls {
       validRtcSdp(sdp, adaptive: true, direct: options(peer)?.direct == true);
 
   final _options = <String, RtcOptions?>{};
+  final _endClock = Stopwatch()..start();
   final _ended = <String, int>{};
   _RtcSession? _session;
   bool _testArmed = false;
@@ -360,9 +361,13 @@ class SimplexCalls {
   }
 
   void _remember(String peer, String id) {
-    _ended.removeWhere((_, ts) => now() - ts > 120000);
+    final at = _endClock.elapsedMilliseconds;
+    _ended.removeWhere((_, ts) => at - ts > 120000);
+    final key = '$peer/$id';
+    // Duplicate terminal signals from paired lanes must not evict other calls.
+    if (_ended.containsKey(key)) return;
     if (_ended.length >= 128) _ended.remove(_ended.keys.first);
-    _ended['$peer/$id'] = now();
+    _ended[key] = at;
   }
 
   Future<bool> _wait(String peer, String id) async {

@@ -2,6 +2,13 @@ part of 'messenger_core.dart';
 
 const _groupTag = 7;
 
+// Independent of the audio clock. One weak peer is paced separately in _frame.
+int groupCaptureInterval({required bool conserve, required bool complete,
+    required int peers, required bool allSlow}) {
+  if (conserve || !complete || allSlow) return 330;
+  return peers >= 3 ? 200 : 100;
+}
+
 bool _groupLocal(String? medium) =>
     isCallWifi(medium) || isCallBluetooth(medium);
 
@@ -230,6 +237,15 @@ class GroupCalls extends ChangeNotifier {
   String? get group => _room?.group;
   List<String> get participants =>
       _room == null ? [] : [_room!.self, ..._room!.peers];
+  int? roundTripMs(String peer) {
+    final room = _room;
+    final path = room?.routes[peer];
+    if (room == null || path == null || !room.ready(peer)) return null;
+    final now = room.clock.elapsedMilliseconds;
+    final active = path.local.fresh(now) ? path.local : path.net;
+    return active.fresh(now) && active.roundTrip > 0 ? active.roundTrip : null;
+  }
+
   bool connected(String peer) =>
       peer == _room?.self ? _room!.joined : _room?.ready(peer) == true;
   Uint8List? image(String id) => _room?.frames[id];
@@ -1206,8 +1222,10 @@ class GroupCalls extends ChangeNotifier {
               : !move.local.fresh(at) && move.net.fresh(at));
       // Slow participants get fewer pictures, never fewer voice frames.
       // Scope throttling to fresh route measurements, not historical RTT.
+      var compactVideo = false;
       if (data.first == 1 && move != null) {
         final path = netVideo ? move.net : move.local;
+        compactVideo = path.fresh(at) && path.roundTrip >= 700;
         if (path.fresh(at) && path.roundTrip >= 350) {
           if (at < (r.nextPicture[peer] ?? 0)) return;
           r.nextPicture[peer] = at + (path.roundTrip >= 700 ? 450 : 280);
@@ -1215,7 +1233,7 @@ class GroupCalls extends ChangeNotifier {
           r.nextPicture.remove(peer);
         }
       }
-      if (data.first == 1 && isCallBluetooth(medium) && !netVideo) {
+      if (data.first == 1 && (compactVideo || (isCallBluetooth(medium) && !netVideo))) {
         if (at - (r.compactAt[peer] ?? -2000) <
             (medium == 'ble' ? 1000 : 400)) {
           return;
@@ -1790,20 +1808,29 @@ class GroupCalls extends ChangeNotifier {
         return;
       }
       var lastValid = r.clock.elapsedMilliseconds;
-      r.cameraTimer = Timer.periodic(const Duration(milliseconds: 160), (
+      var nextCapture = 0;
+      r.cameraTimer = Timer.periodic(const Duration(milliseconds: 100), (
         timer,
       ) async {
         if (r.shooting || !_valid(r)) return;
-        if (timer.tick.isOdd && (_core.mobile._lowPower || !r.complete ||
-            r.routes.values.any((path) => path.retryMs >= 200))) {
+        final now = r.clock.elapsedMilliseconds;
+        if (away) {
+          lastValid = now;
           return;
         }
+        if (now + 5 < nextCapture) return;
+        nextCapture = now + groupCaptureInterval(
+          conserve: _core.mobile._lowPower, complete: r.complete,
+          peers: r.peers.length,
+          allSlow: r.peers.isNotEmpty &&
+              r.peers.every((peer) => (r.routes[peer]?.retryMs ?? 0) >= 200),
+        );
         r.shooting = true;
         try {
           final image = await _camera.next().timeout(
             const Duration(seconds: 4),
           );
-          if (!timer.isActive || !_valid(r)) return;
+          if (!timer.isActive || !_valid(r) || away) return;
           if (image == null || !isVideoImage(image)) {
             // A single empty read between captures is normal.
             if (r.clock.elapsedMilliseconds - lastValid >= 4000) {

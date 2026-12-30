@@ -42,7 +42,6 @@ internal data class IcePolicy(
     // is still gathering a usable public or relay candidate.
     fun gatheringBudgetMs() = when {
         server != null -> 8000L
-        adaptive -> 5500L
         else -> 3500L
     }
 
@@ -73,11 +72,8 @@ internal object DirectIce {
 
     fun configuration(policy: IcePolicy): PeerConnection.RTCConfiguration {
         val servers = mutableListOf<PeerConnection.IceServer>()
-        if (policy.adaptive) {
-            for (url in listOf("stun:stun.cloudflare.com:3478", "stun:stunserver2025.stunprotocol.org:3478")) {
-                servers += PeerConnection.IceServer.builder(url).createIceServer()
-            }
-        }
+        // A legacy peer may send a public srflx candidate. Never query a
+        // discovery service ourselves. Direct and LAN policies have no relay.
         policy.turnUrls().forEach { url ->
             servers += PeerConnection.IceServer.builder(url)
                 .setUsername(requireNotNull(policy.user)).setPassword(requireNotNull(policy.password)).createIceServer()
@@ -263,7 +259,7 @@ internal class LocalIce {
 internal class NoIceAddress : IllegalArgumentException()
 
 // A negotiated initial call may send usable addresses before ICE completes.
-// Never sacrifice the configured TURN/STUN path to publish a host address.
+// Never sacrifice a configured relay path to publish a host address.
 internal object StagedIce {
     private fun candidates(sdp: String) = sdp.lineSequence()
         .filter { it.startsWith("a=candidate:") }.toSet()

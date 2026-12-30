@@ -153,12 +153,32 @@ class CallActivity : Activity() {
         root.postDelayed({
             if (intent === incoming && !isFinishing) finish()
         }, (until - SystemClock.elapsedRealtime()).coerceAtLeast(1L))
+        fun claim(): Boolean {
+            if (intent !== incoming || isFinishing || !answer.isEnabled || !decline.isEnabled) return false
+            if (!Opener.matches(token, peer, callId)) {
+                finish()
+                return false
+            }
+            answer.isEnabled = false
+            decline.isEnabled = false
+            return true
+        }
         decline.setOnClickListener {
+            if (!claim()) return@setOnClickListener
             CallActionReceiver.decline(this, token, peer, callId)
             finish()
         }
         answer.setOnClickListener {
-            if (Opener.matches(token, peer, callId)) answerCall(peer, token) else finish()
+            if (!claim()) return@setOnClickListener
+            try {
+                answerCall(peer, token)
+            } catch (_: android.content.ActivityNotFoundException) {
+                answer.isEnabled = true
+                decline.isEnabled = true
+            } catch (_: SecurityException) {
+                answer.isEnabled = true
+                decline.isEnabled = true
+            }
         }
     }
 

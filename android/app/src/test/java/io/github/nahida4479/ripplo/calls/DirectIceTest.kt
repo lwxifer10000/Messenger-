@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DirectIceTest {
+    @Test fun directCallsNeverProvisionExternalIceServers() {
+        for (policy in listOf(direct, direct.copy(adaptive = true), IcePolicy(true))) {
+            assertTrue(policy.turnUrls().isEmpty())
+            assertTrue(DirectIce.configuration(policy).iceServers.isEmpty())
+            assertEquals(3500L, policy.gatheringBudgetMs())
+        }
+    }
+
     @Test fun adaptiveRoutesArePublicAndScrubbed() {
         val policy = direct.copy(adaptive = true)
         assertTrue(runCatching { turn.copy(adaptive = true) }.isFailure)

@@ -51,6 +51,16 @@ class SlowMesh extends FakeMesh {
 }
 
 void main() {
+  test('221 group camera budget protects voice without slowing healthy peers', () {
+    int gap({bool conserve = false, bool complete = true, int peers = 2,
+        bool slow = false}) => groupCaptureInterval(conserve: conserve,
+        complete: complete, peers: peers, allSlow: slow);
+    expect(gap(), 100);
+    expect(gap(peers: 3), 200);
+    expect(gap(conserve: true), 330);
+    expect(gap(complete: false), 330);
+    expect(gap(slow: true), 330);
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
   test('regression 137 audio isolation', () async {
     var denied = true;

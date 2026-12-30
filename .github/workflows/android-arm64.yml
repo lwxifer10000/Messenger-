@@ -112,6 +112,7 @@ jobs:
           test -s "$apk"
           manifest=build/app/intermediates/packaged_manifests/fullRelease/processFullReleaseManifestForPackage/AndroidManifest.xml
           python3 tool/check_no_telephony.py "$manifest" "$apk"
+          python3 tool/check_call_endpoints.py "$apk"
           sha256sum "$apk"
       - name: JVM release tests
         if: steps.previous.outputs.reused != 'true'

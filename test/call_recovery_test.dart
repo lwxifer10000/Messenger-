@@ -393,6 +393,27 @@ void main() {
       }
     });
   }
+  testWidgets('221 double answer and stale decline cannot end the new session', (tester) async {
+    await a.calls.start('b');
+    await b.calls.onSignal('a', a.signals.first);
+    await Future.wait([b.calls.accept(), b.calls.accept()]);
+    expect(b.signals.where((s) => s['k'] == 'accept'), hasLength(1));
+    b.calls.declineRelay('a', 'stale');
+    expect(b.state.call?.status, isNot('ended'));
+    await end(tester);
+  });
+  testWidgets('221 decline propagates once and stops both calls', (tester) async {
+    await a.calls.start('b');
+    await b.calls.onSignal('a', a.signals.first);
+    b.calls.hangup();
+    b.calls.hangup();
+    final decline = b.signals.singleWhere((s) => s['k'] == 'decline');
+    await a.calls.onSignal('b', decline);
+    await a.calls.onSignal('b', decline);
+    expect(a.state.call?.status, isNot('ringing'));
+    expect(b.state.call?.status, isNot('ringing'));
+    await end(tester);
+  });
   testWidgets('audit125 undated local offer', (tester) async {
     await a.calls.start('b');
     await b.calls.onSignal('a', {...a.signals.first}..remove('ts'));

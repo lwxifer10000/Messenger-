@@ -477,6 +477,9 @@ class _GroupOverlayState extends State<GroupOverlay> {
                                         }
                                       },
                                     ),
+                                  if (calls.roundTripMs(peer) case final ms?)
+                                    Text(t('callRoundTrip', {'ms': ms}),
+                                      style: rs(context, RipploText.listMeta, c.text2)),
                                   if (!calls.connected(peer))
                                     Text(
                                       t('gcWaiting'),

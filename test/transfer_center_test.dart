@@ -43,7 +43,9 @@ void main() {
       }
     }
     expect(await db.get('kv', 'fileRefs220/peer'), hasLength(80));
+    final revision = db.catalogRevision;
     await db.delMsg('doc78');
+    expect(db.catalogRevision, greaterThan(revision));
     await db.putMsg({...document(81), 'status': 'delivered'});
     final newer = (await db.fileSummary('peer', current: () => true,
         hidden: (_) => false, since: 37, transfer: 'done'))!;

@@ -30,9 +30,13 @@ class XftpTransfers {
     }
     final now = _clock.elapsedMilliseconds;
     final dt = old == null ? 0 : now - old.$3;
-    final measured = old != null && bytes > old.$1 && dt >= 500 && dt <= 10000
+    // Do not lose the baseline on repeated native counters. Stalled rates
+    // expire in progress() and a restarted transfer starts a new sample.
+    if (old != null && old.$2 == f.size && bytes >= old.$1 &&
+        (dt < 500 || (bytes == old.$1 && dt < 10000))) return;
+    final measured = old != null && old.$2 == f.size && bytes > old.$1 && dt >= 500 && dt <= 10000
         ? (bytes - old.$1) * 1000 ~/ dt : 0;
-    final speed = old != null && old.$4 > 0 && measured > 0
+    final speed = old != null && old.$2 == f.size && old.$4 > 0 && measured > 0
         ? (old.$4 * 2 + measured) ~/ 3 : measured;
     _rates[m.id] = (bytes, f.size, now, speed);
     if (old == null || bytes != old.$1 || speed != old.$4) _core.state.touch();
@@ -81,6 +85,26 @@ class XftpTransfers {
     'key': unb64(m['xfKey'] as String),
     'path': _path(_id(m)),
   };
+
+  // Used only by an explicit comparison. Read the encrypted row on demand,
+  // never retain its key or publish fingerprints to the transport.
+  Future<String?> localDigest(String peer, String id, int size,
+      bool Function() current) async {
+    if (!current()) return null;
+    final row = await _core.db.get('messages', id);
+    if (!current() || row is! Map || row['chatId'] != peer ||
+        row['id'] != id || row['unsent'] == true || row['attachmentMissing'] == true) {
+      return null;
+    }
+    final local = row['localFile'];
+    final key = row[local is String ? 'localKey' : 'xfKey'];
+    if (key is! String || (local is! String && row['deliveryRoute'] != 'xftp')) return null;
+    final digest = await documentChannel.invokeMethod<Uint8List>('xftpDigest', {
+      'size': size, 'key': unb64(key),
+      if (local is String) 'localId': local else 'path': _path(id.split('.').last),
+    });
+    return current() && digest?.length == 32 ? hex(digest!) : null;
+  }
 
   Future<void> send(String peer, String name, int size, String token) async {
     final session = _core._delivery;
@@ -264,9 +288,26 @@ class XftpTransfers {
       if (_mobile.offline) {
         _parked[m.id] = m;
       } else {
+        // Bound native status reads during a bulk restore. Receipts and
+        // explicit user actions bypass the background polling budget.
+        if (_inFlight.length >= 3 && m['xfReceiptPending'] != true) {
+          _schedule(m, 2);
+          return;
+        }
         fire(_poll(m));
       }
     }), m);
+  }
+
+  bool waitingForNetwork(String id) => _parked.containsKey(id);
+
+  void _parkOffline() {
+    for (final (timer, message) in _timers.values) {
+      timer.cancel();
+      if (!message.unsent && Db.tracksFile(message)) _parked[message.id] = message;
+    }
+    _timers.clear();
+    _rates.clear();
   }
 
   // Recheck only existing transfers in backoff after verified SMP recovery.

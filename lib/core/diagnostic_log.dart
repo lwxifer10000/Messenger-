@@ -28,7 +28,7 @@ String privateDiagnostic(String text) => text
     .replaceAll(RegExp(r'\b[a-z2-7]+\.onion\b', caseSensitive: false), '[host]')
     .replaceAll(RegExp(r'\b(?:[0-9][ -]?){29}[0-9]\b'), '[code]')
     .replaceAll(
-      RegExp(r'(?:https?://|turns?:|stun:|simplex:)\S+', caseSensitive: false),
+      RegExp(r'(?:https?://|turns?:|stuns?:|simplex:)\S+', caseSensitive: false),
       '[url]',
     )
     .replaceAll(RegExp(r'\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b'), '[ip]')
@@ -46,7 +46,7 @@ String privateDiagnostic(String text) => text
     )
     .replaceAll(
       RegExp(
-        r'\b(?:ssid|name|node|peer|host|user|password|token|key|authorization|cookie|secret|pin|passphrase|invite|phone|address|filename)\s*[=:]\s*[^\r\n]+',
+        r'\b(?:ssid|bssid|ice-ufrag|ice-pwd|candidate|xfKey|localKey|name|node|peer|host|user|password|token|key|authorization|cookie|secret|pin|passphrase|invite|phone|address|filename)\s*[=:]\s*[^\r\n]+',
         caseSensitive: false,
       ),
       '[private]',

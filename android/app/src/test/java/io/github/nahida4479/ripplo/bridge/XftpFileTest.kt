@@ -6,6 +6,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class XftpFileTest {
+    @Test fun digestAcrossRecordsRequiresCompleteAuthentication() {
+        val bytes = ByteArray(XftpFile.BLOCK * 2 + 17) { it.toByte() }
+        val size = bytes.size.toLong()
+        val out = ByteArrayOutputStream()
+        val key = XftpFile.seal(bytes.inputStream(), out, size)
+        val wire = out.toByteArray()
+        fun read(data: ByteArray) = XftpFile.digest(data.inputStream(), key, size)
+        assertArrayEquals(java.security.MessageDigest.getInstance("SHA-256").digest(bytes), read(wire))
+        assertTrue(runCatching { read(wire + byteArrayOf(0)) }.isFailure)
+        assertTrue(runCatching { read(wire.copyOf(wire.size - 1)) }.isFailure)
+        wire[wire.lastIndex] = wire.last().inc()
+        assertTrue(runCatching { read(wire) }.isFailure)
+    }
+
     @Test fun freeSpaceIncludesAuthenticationRecordsAndReserve() {
         val size = 262145L
         val required = 262177L + 48L * 1024 * 1024

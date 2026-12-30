@@ -57,6 +57,13 @@ void main() {
     s['privateAlerts'] = 'false';
     expect(s.privateAlerts, isTrue);
   });
+  test('221 keep ICE credentials and local keys out of diagnostics', () {
+    final safe = privateDiagnostic('a=ice-pwd:shortPass\nxfKey=keyTest\nlocalKey=valueTest\nqueued=2');
+    for (final item in ['shortPass', 'keyTest', 'valueTest']) {
+      expect(safe, isNot(contains(item)));
+    }
+    expect(safe, contains('queued=2'));
+  });
   test('220 diagnostic output removes Android paths and short bearer credentials', () {
     final safe = privateDiagnostic('/storage/emulated/0/Secret report.pdf\nBearer ABC-1\nqueued=2');
     expect(safe, isNot(contains('Secret')));

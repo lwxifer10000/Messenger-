@@ -169,7 +169,7 @@ internal class GroupMedia {
                                             Context.POWER_SERVICE
                                         ) as android.os.PowerManager
                                         var nextCheck = 0L
-                                        var delay = if (adaptive) 90L else 165L
+                                        var delay = if (adaptive) 90L else 100L
                                         fun capture() {
                                             if (generation.get() != token) return
                                             try {
@@ -181,7 +181,7 @@ internal class GroupMedia {
                                                         power.isPowerSaveMode || power.currentThermalStatus >=
                                                             android.os.PowerManager.THERMAL_STATUS_SEVERE
                                                     }.getOrDefault(false)
-                                                    delay = (if (adaptive) 90L else 165L) * (if (conserve) 2 else 1)
+                                                    delay = if (adaptive) (if (conserve) 180L else 90L) else (if (conserve) 330L else 100L)
                                                 }
                                                 handler.postDelayed({ capture() }, delay)
                                             } catch (_: Exception) { fail() }

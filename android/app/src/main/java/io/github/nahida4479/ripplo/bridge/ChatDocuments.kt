@@ -438,6 +438,21 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             }
             return
         }
+        if (call.method == "xftpDigest") {
+            val ctx = application
+            thumbnails.execute {
+                result.success(runCatching {
+                    val size = requireNotNull(call.argument<Number>("size")).toLong()
+                    val file = call.argument<String>("localId")?.let {
+                        XftpFile.attachment(ctx.noBackupFilesDir, it)
+                    } ?: XftpFile.privateFile(ctx.filesDir, requireNotNull(call.argument<String>("path")))
+                    check(file.length() == XftpFile.wireSize(size))
+                    val key = requireNotNull(call.argument<ByteArray>("key"))
+                    file.inputStream().use { XftpFile.digest(it, key, size) }
+                }.getOrNull())
+            }
+            return
+        }
         if (call.method == "xftpSeal" || call.method == "xftpCheck") {
             val ctx = application
             val sending = call.method == "xftpSeal"

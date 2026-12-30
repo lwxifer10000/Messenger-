@@ -242,6 +242,7 @@ class Db {
   // Keep the write order for each message even when vault operations finish
   // out of order. An index never contains the message or its recipient.
   int _catalogRevision = 0;
+  int get catalogRevision => _catalogRevision;
   final _writes = <String, Future<void>>{};
   static const _prefix = 'outbox';
   Future<void> _ordered(String id, Future<void> Function() task) {
@@ -586,6 +587,7 @@ class Db {
   }
 
   Future<void> delMsg(String id) => _ordered(id, () async {
+    _catalogRevision++;
     await del('messages', id);
     if (_shownCalls.remove(id)) callRevision.value++;
     for (final notify in _readers) {

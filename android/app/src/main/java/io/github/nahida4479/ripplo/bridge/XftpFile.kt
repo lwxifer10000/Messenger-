@@ -84,6 +84,16 @@ internal object XftpFile {
 
     // Re-check the stored file before opening the public destination.
     // Rewind the same descriptor and authenticate each block again on export.
+    // A digest is released only after every record and EOF authenticate.
+    fun digest(source: InputStream, key: ByteArray, size: Long): ByteArray {
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
+        open(source, object : OutputStream() {
+            override fun write(b: Int) = hash.update(b.toByte())
+            override fun write(b: ByteArray, off: Int, len: Int) = hash.update(b, off, len)
+        }, key, size)
+        return hash.digest()
+    }
+
     fun export(file: File, key: ByteArray, size: Long, destination: () -> OutputStream) {
         file.inputStream().use { input ->
             open(input, null, key, size)

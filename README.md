@@ -1,21 +1,28 @@
-# Messenger 0.66.220 · candidat Android ARM64
+# Messenger 0.66.221 · candidat Android ARM64
 
-Pachetul Stable este `org.meshchat.messenger.stable` (6820). Compilarea din Actions produce un APK nesemnat. Pentru actualizarea de la 0.66.219 este necesară semnarea cu aceeași cheie. Păstrează datele aplicației.
+Pachetul Stable este `org.meshchat.messenger.stable` (6821). Compilarea din Actions produce un APK nesemnat. Pentru actualizarea de la 0.66.220 este necesară semnarea cu aceeași cheie. Păstrează datele aplicației.
+
+## Modificări 0.66.221
+
+- Apelurile P2P nu configurează serverele STUN publice din 0.66.220. Conectarea directă poate eșua mai frecvent în spatele NAT. Verificați revenirea pe Tor și acordul pentru conectare directă.
+- Verificările XFTP în fundal sunt limitate și suspendate la pierderea rețelei. Compararea fișierelor locale XFTP folosește blocuri autentificate. Amprentele rămân în memoria ecranului.
+- Galeria păstrează temporar până la 2.048 de rezultate pentru comparație. Pentru volume mai mari restrângeți filtrele. Verificați și navigarea înainte și înapoi cu timestamp-uri identice.
+- Ritmul video de grup depinde de numărul participanților, disponibilitate, energie și latență. Testați un participant cu legătură lentă alături de unul cu legătură bună.
 
 ## Validare înainte de Stable
 
-Candidatul 0.66.220 are nevoie de verificare pe două dispozitive. Pentru fiecare scenariu, notați versiunea fiecărui dispozitiv, rețeaua, rezultatul și durata. Evitați să colectați identități, coordonate sau conținutul conversațiilor.
-- Verificați filtrele, navigarea la mesaj și paginarea cu peste 60 de fișiere. Comparația conținutului se face în pagina vizibilă pentru fișiere locale de maximum 20 MiB. Marcajele de transfer din copiile restaurate nu trebuie să reia operații native vechi.
+Candidatul 0.66.221 are nevoie de verificare pe două dispozitive. Pentru fiecare scenariu, notați versiunea fiecărui dispozitiv, rețeaua, rezultatul și durata. Evitați să colectați identități, coordonate sau conținutul conversațiilor.
+- Verificați filtrele, navigarea la mesaj și paginarea cu peste 60 de fișiere. Verificați compararea la cerere inclusiv între pagini și pentru fișiere XFTP mari. Marcajele de transfer din copiile restaurate nu trebuie să reia operații native vechi.
 - Testați timp de 60 de minute fiecare tip de apel, inclusiv în grup, cu schimbări între Bluetooth, cască și difuzor. Comparați separat 24 de ore în repaus pe aceleași rețele.
 - Verificați expirarea pornirii microfonului și reluarea apelului. În centrul de transferuri verificați că fișierele ascunse nu apar la căutare sau în totaluri. Comparați dimensiunile declarate separat de traficul de rețea.
 
 - Răspundeți în ultimele secunde. După confirmare, verificați că apelul se poate conecta după expirarea soneriei inițiale. Dacă rețeaua se întrerupe complet, verificați că așteptarea se încheie și că butonul de închidere rămâne funcțional.
-- Apelați în ambele sensuri, audio și video, cu ecranul aprins și blocat. Verificați o singură acceptare la două apăsări, dispariția soneriei și sunetul bidirecțional. Repetați cu un telefon pe 0.66.219.
+- Apelați în ambele sensuri, audio și video, cu ecranul aprins și blocat. Verificați o singură acceptare la două apăsări, dispariția soneriei și sunetul bidirecțional. Repetați cu un telefon pe 0.66.220.
 - Schimbați Wi-Fi cu date mobile în timp ce sună și în timpul apelului. Verificați revenirea prin Tor când conexiunea directă e indisponibilă. În Maximum Privacy verificați că apelul direct necesită acord.
 - Testați alertele private, conversațiile ascunse și blocarea aplicației. Verificați că istoricul rămâne ascuns inclusiv la închiderea apelului.
 - Întrerupeți transferul unei fotografii, al unui PDF și al unui videoclip, reporniți aplicația și verificați integritatea și numărul de copii. Testați anularea, trimiterea de text în paralel și continuarea cozii XFTP după o eroare.
 - Verificați vizibilitatea Radar de pe al doilea telefon la oprire manuală și la expirarea celor zece minute, inclusiv după trecerea în fundal.
-- Comparați consumul și memoria cu 0.66.219 în condiții identice, în repaus, în apel și cu animațiile activate. Înregistrați separat timpul până la primul sunet și până la confirmarea fișierului.
+- Comparați consumul și memoria cu 0.66.220 în condiții identice, în repaus, în apel și cu animațiile activate. Înregistrați separat timpul până la primul sunet și până la confirmarea fișierului.
 
 ## Verificări 0.66.218
 
@@ -99,7 +106,7 @@ Descrierile de mai jos sunt istorice. Opțiunile de transport și instrucțiunil
 
 Această ramură pregătește actualizarea pentru [Messenger Stable 0.66.185](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.185). Versiunea stabilă folosește identificatorul `org.meshchat.messenger.stable`. Pentru actualizare, instalează APK-ul semnat peste versiunea stabilă, fără dezinstalare sau ștergerea datelor.
 
-Mesajele online folosesc releele disponibile. Invitațiile P2P manuale, Iroh, legăturile directe Onion și STUN public au fost eliminate din aplicație. Wi-Fi local, Wi-Fi Direct, Bluetooth și LoRa rămân disponibile. Tor poate fi folosit în continuare cu SimpleX.
+Mesajele online folosesc releele disponibile. Apelurile directe nu configurează servere STUN publice. Un participant cu versiune veche poate trimite un candidat public. Wi-Fi local, Wi-Fi Direct, Bluetooth și LoRa rămân disponibile. Mesajele online folosesc SimpleX prin Tor.
 
 [Configurarea apelurilor online](#mesaje-și-apeluri-prin-internet) · [Licență AGPLv3](LICENSE)
 
