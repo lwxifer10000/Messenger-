@@ -2514,7 +2514,7 @@ void main() {
     expect(await a.core.db.isQueued(original.id), isFalse);
   });
 
-  test('230 repeated manual checks never replay old text on silence or quota', () async {
+  test('230 repeated manual checks never replay old text on silence', () async {
     final x = Mailbox(), y = Mailbox();
     final (a, b) = await cellular(x, y);
     x.hold = true;
@@ -2535,6 +2535,37 @@ void main() {
     expect(await a.core.db.isQueued(original.id), isTrue);
     expect(original.status, isNot('delivered'));
     expect(b.state.msgs(a.id)?.any((m) => m.text == original.text), isNot(true));
+  });
+
+  test('230 an old delivery check waits for capacity and never consumes a data slot', () async {
+    final x = Mailbox(), y = Mailbox();
+    final (a, b) = await cellular(x, y);
+    y.hold = true;
+    a.core.timing['smpReceiptCheck'] = 120000;
+    final original = await a.core.sendText(b.id, 'limită SMP');
+    await waitFor(() => (original['smpItems'] as Map?)?[b.id] == 0 &&
+        y.submissions.isNotEmpty);
+    (original['smpAt'] as Map)[b.id] = clock.now() - 7200000;
+    await a.core.persistMsg(original);
+    final sent = x.submissions.length;
+    x.pendingLimit = 1;
+    await a.core.retry(original.id);
+    expect(a.core.mobile.receiptDeferrals, greaterThan(0));
+    expect(a.core.mobile.deliveryReport(), contains('proofChecks=0'));
+    expect(x.submissions.length, sent);
+    expect(await a.core.db.isQueued(original.id), isTrue);
+    x.pendingLimit = 128;
+    y.hold = false;
+    final previous = clock.now;
+    try {
+      clock.now = () => previous() + 20000;
+      await a.core.retry(original.id);
+      await waitFor(() => original.status == 'delivered', 9000);
+      expect(x.submissions.length - sent, 1);
+      expect(a.core.mobile.deliveryReport(), contains('proofChecks=1'));
+    } finally {
+      clock.now = previous;
+    }
   });
 
   test('229 delayed diagnostics filter private rows and never transmit', () async {
