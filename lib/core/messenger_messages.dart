@@ -801,6 +801,17 @@ mixin _Msgs on _Base {
     ];
     if (recips.isEmpty) return;
     m.remove('manualRetryOnly');
+    if (only == null && !radio && m.att == null) {
+      // Manual retry after the hourly window checks storage first. Preserve
+      // any unsent recipients and all genuinely offline delivery options.
+      final time = now();
+      recips.removeWhere((id) {
+        if (!mobile.available(id) || !mobile._lateEligible(id, m, time)) return false;
+        mobile._checkLate(id, m, time);
+        return true;
+      });
+      if (recips.isEmpty) return;
+    }
     m.errored = false;
     final att = m.att;
     final session = _delivery;

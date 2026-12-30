@@ -51,8 +51,11 @@ extension AttachmentCleanup on Db {
     return current() ? seen.difference(repeated) : null;
   }
 
-  Future<HistoryRow?> _completed(LocalAttachment file, {bool allowMissing = false}) async {
-    final row = await get('messages', file.id);
+  Future<HistoryRow?> _completed(LocalAttachment file,
+      {bool allowMissing = false, Uint8List? revision}) async {
+    final row = revision == null
+        ? await get('messages', file.id)
+        : jsonDecode(unutf8(await _vault.open(revision, _aad('messages', file.id))));
     if (row is! HistoryRow || row['id'] != file.id || row['chatId'] != file.peer ||
         row['from'] is! String || row['from'] == 'system' || row['unsent'] == true ||
         (!allowMissing && row['attachmentMissing'] == true) || row['reaction'] != null ||

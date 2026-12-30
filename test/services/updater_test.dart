@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/mesh/native_mesh_bridge.dart';
 import 'package:ripplo/services/app_updater.dart';
+import 'package:ripplo/translations.dart' show t;
 import 'package:ripplo/ui/ui_request_state.dart';
 import 'package:ripplo/data/github_api_cache.dart';
 
@@ -449,6 +450,26 @@ void main() {
     expect(mesh.installs, [(apk, hex, false)]);
     expect(state.update.installing, isFalse);
     expect(state.update.progress, isNull);
+  });
+
+  test('230 installation delays, blocked prompts and low storage retain separate explanations', () async {
+    final u = make();
+    await u.checkUpdate();
+    for (final (message, key) in [
+      ('install failed -1: installer timed out', 'updatePending230'),
+      ('install failed -1: cannot show installer', 'updatePrompt230'),
+      ('install failed -1: cannot open installer', 'updatePrompt230'),
+      ('install failed 6: no room', 'updateSpace230'),
+      ('install failed 3: cancelled', 'updateCancelled'),
+      ('busy', 'updateBusy'),
+    ]) {
+      mesh.installError = MeshError('x', message);
+      await u.install();
+      expect(state.update.error, t(key));
+      expect(state.update.installing, isFalse);
+      expect(state.update.progress, isNull);
+    }
+    expect(mesh.installs.length, 6);
   });
 
   test('install error is surfaced', () async {

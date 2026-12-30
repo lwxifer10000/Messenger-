@@ -195,6 +195,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         "dbGet" to ::dbGet,
         "dbHas" to ::dbHas,
         "dbRestoreBlob" to ::dbRestoreBlob,
+        "dbXftpIntent" to ::dbXftpIntent,
         "dbDel" to ::dbDel,
         "dbKeys" to ::dbKeys,
         "dbAll" to ::dbAll,
@@ -1661,7 +1662,19 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     private fun dbRestoreBlob(call: Call) {
         run(storeExec, call) {
             val value = Base64.decode(need(call, "value"), Base64.NO_WRAP)
-            JSONObject().put("inserted", db().insertMissingBlob(need(call, "key"), value))
+            JSONObject().put("inserted", db().restoreMissingBlob(need(call, "key"), value,
+                need(call, "id"), need(call, "peer"), Base64.decode(need(call, "expected"), Base64.NO_WRAP),
+                call.getString("message")?.let { Base64.decode(it, Base64.NO_WRAP) }))
+        }
+    }
+
+    private fun dbXftpIntent(call: Call) {
+        run(storeExec, call) {
+            fun bytes(key: String) = Base64.decode(need(call, key), Base64.NO_WRAP)
+            JSONObject().put("committed", db().xftpIntent(need(call, "id"), need(call, "peer"),
+                bytes("message"), bytes("marker"), need(call, "key"),
+                call.getString("previous")?.let { Base64.decode(it, Base64.NO_WRAP) },
+                bytes("next"), call.getBoolean("undo", false)))
         }
     }
 

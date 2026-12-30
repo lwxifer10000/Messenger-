@@ -9,6 +9,7 @@ class AudioProxy implements AudioOnionControl {
   final bool allowReset;
 
   final _cut = <Socket>{};
+  Socket? _held;
   bool _ending = false;
 
   bool _expectedReset(Socket socket, Object error) {
@@ -30,6 +31,26 @@ class AudioProxy implements AudioOnionControl {
     for (final socket in pair) {
       socket.destroy();
     }
+  }
+
+  // The client-facing socket reaches the caller, the service-facing
+  // socket reaches the recipient. Discard in-flight video in both
+  // directions while withholding EOF on just the selected endpoint.
+  void Function() splitVideo({required bool callerFirst}) {
+    expect(_held, isNull);
+    expect(sockets.length, greaterThanOrEqualTo(4));
+    expect(sockets.length.isEven, isTrue);
+    final caller = sockets[sockets.length - 2], host = sockets.last;
+    expect(_cut.contains(caller) || _cut.contains(host), isFalse);
+    final held = callerFirst ? host : caller;
+    _held = held;
+    _cut.addAll([caller, host]);
+    (callerFirst ? caller : host).destroy();
+    return () {
+      expect(_held, same(held));
+      _held = null;
+      held.destroy();
+    };
   }
 
   void expectHangup() => _ending = true;
@@ -71,6 +92,7 @@ class AudioProxy implements AudioOnionControl {
     var hello = false;
     await for (final data in socket) {
       if (target != null) {
+        if (identical(_held, socket)) continue;
         if (_cut.contains(target)) break;
         target.add(data);
         continue;
@@ -91,15 +113,17 @@ class AudioProxy implements AudioOnionControl {
       // Forward that disconnect to the client so its real retry logic runs.
       target.listen((data) {
         if (!_cut.contains(socket)) socket.add(data);
-      }, onDone: socket.destroy, cancelOnError: true,
+      }, onDone: () {
+        if (!identical(_held, socket)) socket.destroy();
+      }, cancelOnError: true,
           onError: (Object error, StackTrace trace) {
-        socket.destroy();
+        if (!identical(_held, socket)) socket.destroy();
         if (!_expectedReset(socket, error)) {
           Error.throwWithStackTrace(error, trace);
         }
       });
     }
-    target?.destroy();
+    if (!identical(_held, target)) target?.destroy();
   }
 
   @override

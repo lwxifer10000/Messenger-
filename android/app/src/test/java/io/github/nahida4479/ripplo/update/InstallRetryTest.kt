@@ -52,6 +52,27 @@ class InstallRetryTest {
         assertEquals(InstallRetry.Recovery.FREE, check(InstallRetry(), 0))
     }
 
+    @Test fun lostManualResultRequiresBothAndroidViewsToAgree() {
+        val pending = InstallRetry(session = 77, changed = now, awaitingUser = true)
+        val expiry = now + InstallRetry.MANUAL_WAIT
+        assertFalse(pending.missingManual(expiry - 1, absent = true, listed = false))
+        assertFalse(pending.missingManual(expiry, absent = true, listed = true))
+        assertFalse(pending.missingManual(expiry, absent = false, listed = false))
+        assertTrue(pending.missingManual(expiry, absent = true, listed = false))
+    }
+
+    @Test fun aBlockedPromptKeepsItsGuardAndNeverRevivesAutomaticInstallation() {
+        val blocked = InstallRetry().submitted(tag, 81, now).copy(stopped = true, awaitingUser = true)
+        assertSame(blocked, blocked.result(81, PackageInstaller.STATUS_PENDING_USER_ACTION, now))
+        assertSame(blocked, blocked.result(82, PackageInstaller.STATUS_FAILURE, now))
+        assertEquals(InstallRetry.Recovery.WAIT, blocked.recovery(now, true, true, true, false, true))
+        assertEquals(InstallRetry.Recovery.MANUAL, blocked.recovery(now, false, false, false, false, false))
+        val finished = blocked.result(81, PackageInstaller.STATUS_FAILURE, now)
+        assertEquals(-1, finished.session)
+        assertFalse(finished.eligible(tag, now + 500 * hour, false))
+        assertTrue(finished.eligible("v0.66.230", now, false))
+    }
+
     @Test fun rejectionOrWaitingForConfirmationNeverRepeatsThePrompt() {
         val pending = InstallRetry().submitted(tag, 12, now)
             .result(12, PackageInstaller.STATUS_PENDING_USER_ACTION, now)

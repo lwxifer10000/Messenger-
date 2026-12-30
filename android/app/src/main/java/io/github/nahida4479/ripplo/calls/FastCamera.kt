@@ -26,7 +26,7 @@ internal class FastCamera(
     private val context: Context,
     private val name: String,
     private val front: Boolean,
-    private val range: Range<Int>,
+    private val startRange: Range<Int>,
     private val helper: SurfaceTextureHelper,
     private val target: CapturerObserver,
     private val fallback: () -> Unit,
@@ -36,6 +36,7 @@ internal class FastCamera(
     private var session: CameraCaptureSession? = null
     private var surface: Surface? = null
     private var listening = false
+    private var continuous = false
     @Volatile private var closed = false
     @Volatile private var lastFrame = 0L
     @Volatile private var failed = false
@@ -60,7 +61,7 @@ internal class FastCamera(
         val manager = context.getSystemService(CameraManager::class.java)
         val info = manager.getCameraCharacteristics(name)
         val sensor = requireNotNull(info.get(CameraCharacteristics.SENSOR_ORIENTATION))
-        val continuous = info.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
+        continuous = info.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
             ?.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO) == true
         val display = context.getSystemService(WindowManager::class.java).defaultDisplay
         // Match Camera2Session's sensor correction. The call UI controls
@@ -84,7 +85,7 @@ internal class FastCamera(
                     if (closed || failed) { s.close(); return }
                     session = s
                     try {
-                        s.setRepeatingRequest(request(s.device, output, continuous), null, main)
+                        s.setRepeatingRequest(request(s.device, output, startRange), null, main)
                         target.onCapturerStarted(true)
                         listening = true
                         helper.startListening { frame ->
@@ -113,7 +114,7 @@ internal class FastCamera(
                     try {
                         val config = SessionConfiguration(SessionConfiguration.SESSION_REGULAR,
                             listOf(OutputConfiguration(output)), context.mainExecutor, configured)
-                        config.sessionParameters = request(camera, output, continuous)
+                        config.sessionParameters = request(camera, output, startRange)
                         camera.createCaptureSession(config)
                     } catch (_: Exception) { error() }
                 }
@@ -123,7 +124,22 @@ internal class FastCamera(
         }, main)
     }
 
-    private fun request(device: CameraDevice, output: Surface, continuous: Boolean) =
+    // A vendor can reject a range change on a running session. In that case
+    // the sender's output limit still applies. Never recreate the device or
+    // renegotiate the media tracks just to save power.
+    @Synchronized fun adjust(range: Range<Int>): Boolean {
+        if (closed || failed || !listening) return false
+        val current = session ?: return false
+        val output = surface ?: return false
+        return try {
+            current.setRepeatingRequest(request(current.device, output, range), null, main)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun request(device: CameraDevice, output: Surface, range: Range<Int>) =
         device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
             addTarget(output)
             set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)

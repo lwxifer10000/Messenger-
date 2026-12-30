@@ -1,4 +1,14 @@
-# Messenger 0.66.229 · candidat Android ARM64
+# Messenger 0.66.230 · stabilizare Android ARM64
+
+Pachetul este `org.meshchat.messenger.stable` (6830). Compilarea de verificare produce un APK nesemnat.
+
+- **Mesaje.** O oră de așteptare încheie verificările periodice pentru mesajele acceptate de SMP. Un mesaj nou de la contact sau o reîncercare manuală poate cere dovada salvării. Doar o confirmare validă marchează livrarea. Lipsa unui răspuns nu declanșează retrimiterea textului. Verificările folosesc în continuare SimpleX prin Tor.
+- **Fișiere și copii de siguranță.** Messenger înregistrează într-o singură tranzacție mesajul XFTP segmentat, verificarea trimiterii și progresul seriei. La restaurarea individuală, fișierul și actualizarea mesajului se salvează împreună. Modificările concurente au prioritate. Reluarea unei serii după repornire cere în continuare verificarea fișierului reselectat.
+- **Apeluri.** Telefonul reține temporar o cerere de reluare video Tor dacă partenerul detectează întreruperea mai devreme. Camera rămâne oprită până la o acțiune explicită. Comenzile întârziate ale ferestrei video nu pot redeschide microfonul după blocare. Pe camerele compatibile, Messenger poate reduce și frecvența capturii la încălzire prelungită. La revenirea la audio se încearcă prima dată ultima sursă de microfon funcțională.
+- **Notificări și actualizări.** Preferința de afișare doar a expeditorului se aplică inclusiv la pornirea în fundal. Android urmărește separat confirmările de instalare manuale și automate. Messenger verifică sesiunile rămase fără rezultat și explică lipsa spațiului, anularea și confirmarea în așteptare.
+- **Verificare pe dispozitive.** Rămân de măsurat pe două telefoane schimbarea rețelei și a ieșirii audio, acceptarea și refuzul pe ecranul blocat, apelurile lungi, temperatura, transferurile de 1–8 GiB și consumul în repaus. Testele compilate pentru Android necesită un dispozitiv pentru executare.
+
+## Istoric 0.66.229
 
 Pachetul este `org.meshchat.messenger.stable` (6829). Compilarea de verificare produce un APK nesemnat.
 

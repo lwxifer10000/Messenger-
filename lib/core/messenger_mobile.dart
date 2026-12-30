@@ -577,6 +577,11 @@ class MobileFallback {
       _core.rtc._cancel(id);
       _localChecks.removeWhere((k, _) => k.$1 == id);
       _askedReceipt.removeWhere((k, _) => k.$1 == id);
+      _savedCursor.remove(id);
+      _lateCursor.remove(id);
+      _piggybackAfter.remove(id);
+      _renewedAfter.remove(id);
+      _capacityUntil.remove(id);
       await _dropReceipts(id);
     }
     if (use) {
@@ -2262,6 +2267,8 @@ class MobileFallback {
       _localChecks.clear();
       _capacityUntil.clear();
       _piggybackAfter.clear();
+      _savedCursor.clear();
+      _lateCursor.clear();
       _renewedAfter.clear();
       _retryReply.clear();
       _resetHealth();
@@ -2390,6 +2397,8 @@ class MobileFallback {
     _askedReceipt.removeWhere((k, _) => k.$1 == id);
     _capacityUntil.remove(id);
     _piggybackAfter.remove(id);
+    _savedCursor.remove(id);
+    _lateCursor.remove(id);
     _renewedAfter.remove(id);
     await _dropReceipts(id);
     for (final entry in _invites.entries.toList()) {
@@ -2812,6 +2821,7 @@ class MobileFallback {
           (time < _lastReview || time - _lastReview >= (_changingNetwork ? 500 : 1000)) && _hasWork;
       if (_core.state.outbox.isEmpty) {
         _stranded.clear();
+        _lateCursor.clear();
         _askedReceipt.clear();
         _localChecks.clear();
       }
@@ -2825,12 +2835,15 @@ class MobileFallback {
           (k, _) =>
               _core.state.outbox[k.$2]?.undelivered?.contains(k.$1) != true,
         );
-        _askedReceipt.removeWhere((k, _) {
+        _askedReceipt.removeWhere((k, check) {
           final row = _core.state.outbox[k.$2];
           if (row == null || row.undelivered?.contains(k.$1) != true) return true;
           final at = _value(row, 'smpAt', k.$1);
-          // Expired rows must not hold any of the 512 probe positions.
-          return !_checking.contains(k) && at != null && time - at >= 3600000;
+          // Keep the short-lived challenge of a user/peer-triggered check
+          // past the original hour, without scheduling a background wake.
+          if (_checking.contains(k)) return false;
+          if (check.tries == _lateProbe) return time >= check.next;
+          return at != null && time - at >= 3600000;
         });
         _capacityUntil.removeWhere((_, until) => until <= time || until > time + 16000);
       }
@@ -3657,6 +3670,8 @@ class MobileFallback {
     if ((_capacityUntil[id] ?? 0) > now()) return 'smpCapacity229';
     if (items == null) return 'queued213';
     if (items > 0) return 'upload213';
+    final at = _value(m, 'smpAt', id);
+    if (at != null && now() - at >= 3600000) return 'lateProof230';
     if ((_askedReceipt[(id, m.id)]?.tries ?? 0) >= 5) return 'smpProofWait229';
     return 'receipt213';
   }
@@ -4098,7 +4113,10 @@ class MobileFallback {
     final age = now() - at;
     // Zero denotes a verified upload. Older Messenger versions only saved
     // the enqueue time, which is not evidence that the broker got the item.
+    // Expiration stops *periodic checks*, never invalidates a confirmed
+    // upload. A delayed ACK must not turn a sweep into a second text.
     final submitted = _value(m, 'smpItems', id) == 0;
+    if (submitted && _core._canRelay(m)) return true;
     return age < (submitted ? 3600000 : _core.tm('smpRetry'));
   }
 
@@ -4409,7 +4427,8 @@ class MobileFallback {
           m['manualRetryOnly'] != true &&
           _core._canRelay(m) &&
           m.undelivered?.contains(id) == true &&
-          _value(m, 'smpItems', id) == 0;
+          _value(m, 'smpItems', id) == 0 &&
+          (check.tries != _lateProbe || _lateEligible(id, m, now()));
     }
 
     if (!valid()) return;
@@ -4435,22 +4454,52 @@ class MobileFallback {
         key.$1 == id && value.tries >= 5 && !_checking.contains(key));
   }
 
+  // Separate from the normal five checks and the sixth proof-only renewal.
+  static const _lateProbe = 7;
+
+  bool _lateEligible(String id, Msg m, int time) {
+    final at = _value(m, 'smpAt', id);
+    if (at == null || time - at < 3600000 || _value(m, 'smpItems', id) != 0 ||
+        m.from != 'me' || m.privateSubmitted || !_automatic(m) ||
+        !_core._canRelay(m) || m.undelivered?.contains(id) != true ||
+        _core.state.lockedCall || !_known(id) || !_core._currentRecipient(m, id)) {
+      return false;
+    }
+    final chat = _core.chatOf(m.chatId);
+    return chat != null && !chat.vaultHidden && !chat.excluded;
+  }
+
+  // This is event-driven. Use the existing authenticated challenge protocol,
+  // so only a matching negative answer can repair a genuinely lost upload.
+  void _checkLate(String id, Msg m, int time) {
+    if (_closed || !available(id) || blockedFor(id) || !_lateEligible(id, m, time)) {
+      return;
+    }
+    _checkReceipt(id, m, time,
+        () => _roomFor(id, 'control/receipt', receipt: true), lateProof: true);
+  }
+
   void _checkReceipt(String id, Msg m, int time, bool Function() room,
-      {bool renewed = false}) {
+      {bool renewed = false, bool lateProof = false}) {
     final key = (id, m.id);
     final old = _askedReceipt[key];
     final tries = old?.tries ?? 0;
     bool needed() =>
         !_core._heldForTor(m) &&
+        (!lateProof || _lateEligible(id, m, now())) &&
         identical(_core.state.outbox[m.id], m) &&
         _value(m, 'smpItems', id) == 0 &&
         !m.unsent &&
         !m.retryPaused &&
         m['manualRetryOnly'] != true &&
         (m.undelivered?.contains(id) ?? false);
-    if ((renewed ? tries != 5 : tries >= 5) ||
+    if (lateProof && old != null && old.next > time &&
+        (tries == _lateProbe || old.proof != null)) {
+      return;
+    }
+    if ((!lateProof && (renewed ? tries != 5 : tries >= 5)) ||
         (old == null && _askedReceipt.length >= 512) ||
-        (!renewed && old != null && time < old.next) ||
+        (!renewed && !lateProof && old != null && time < old.next) ||
         (_capacityUntil[id] ?? 0) > time ||
         _checking.length >= 4 ||
         !needed() ||
@@ -4459,7 +4508,7 @@ class MobileFallback {
     }
     // Three prompt checks followed by two sparse checks. The check carries
     // only the original id, never a second copy of the message or reaction.
-    final delay = switch (tries) {
+    final delay = lateProof ? 120000 : switch (tries) {
       0 || 1 => _core.tm('smpReceiptCheck') << (tries + 1),
       2 => 120000,
       _ => 600000,
@@ -4476,9 +4525,8 @@ class MobileFallback {
       return;
     }
     _askedReceipt[key] = (tries: tries, next: time + 2000, proof: null);
-    // Only a matching authenticated negative response to one of these two
-    // probes can authorize a repair. Silence alone is not a request.
-    final proof = tries == 1 || tries == 3 ? hex(random(16)) : null;
+    // Silence alone is never permission to replay the text.
+    final proof = lateProof || tries == 1 || tries == 3 ? hex(random(16)) : null;
     var counted = false;
     void attempting() {
       // The final quota check happens after sealing. Count once even if a
@@ -4486,8 +4534,9 @@ class MobileFallback {
       if (counted) return;
       counted = true;
       _retryChecks++;
-      _askedReceipt[key] = (tries: tries + 1, next: now() + delay, proof: proof);
-      if (tries == 1 && !confirmedRecently(id)) _stalled209(id);
+      _askedReceipt[key] = (tries: lateProof ? _lateProbe : tries + 1,
+          next: now() + delay, proof: proof);
+      if (!lateProof && tries == 1 && !confirmedRecently(id)) _stalled209(id);
     }
     final original = _value(m, 'smpVia', id);
     final alternate = _routes(
@@ -4529,6 +4578,8 @@ class MobileFallback {
   int _recoveredReceipts = 0;
   final _capacityUntil = <String, int>{};
   final _piggybackAfter = <String, int>{};
+  final _savedCursor = <String, String>{};
+  final _lateCursor = <String, String>{};
   final _renewedAfter = <String, int>{};
 
   // Positive evidence may arrive on an ordinary reply even if the old
@@ -4545,11 +4596,16 @@ class MobileFallback {
     }
     final rows = _core.state.msgs(id);
     if (rows == null || rows.isEmpty) return const [];
-    final candidates = rows.reversed.take(24).where((m) =>
+    // Rotate over the loaded page so the same newest four IDs cannot
+    // permanently starve an older full queue. No unbounded history scan.
+    final eligible = rows.reversed.take(256).where((m) =>
         m.from == id && m.chatId == id && m.status == 'received' &&
         !m.unsent && m.text != null && m.att == null &&
-        m['reaction'] == null && m.id.startsWith('$id.')).take(4).toList();
-    if (candidates.isEmpty) return const [];
+        m['reaction'] == null && m.id.startsWith('$id.')).take(128).toList();
+    if (eligible.isEmpty) return const [];
+    final last = _savedCursor[id];
+    final start = (eligible.indexWhere((m) => m.id == last) + 1) % eligible.length;
+    final candidates = eligible.skip(start).take(4).toList();
     _piggybackAfter[id] = clock + 60000;
     final saved = <String>[];
     for (final m in candidates) {
@@ -4569,6 +4625,7 @@ class MobileFallback {
         saved.add(mid);
       }
     }
+    _savedCursor[id] = candidates.last.id;
     return saved;
   }
 
@@ -4598,8 +4655,8 @@ class MobileFallback {
   }
 
   // A fresh authenticated packet, never a connectivity callback, can
-  // authorize one more proof-only check per peer per minute. No challenge
-  // is attached and silence never authorizes a duplicate text.
+  // trigger one extra check per peer per minute. The sixth check is
+  // proof-only. Expired outbox rows need a fresh challenge for repair.
   void _wakeExhausted(String id) {
     final clock = _retryClock.elapsedMilliseconds;
     if (_closed || !available(id) || blockedFor(id) ||
@@ -4616,8 +4673,32 @@ class MobileFallback {
       _renewedAfter[id] = clock + 60000;
       _checkReceipt(id, m, time,
           () => _roomFor(id, 'control/receipt', receipt: true), renewed: true);
-      break;
+      return;
     }
+    // Even after a restart the encrypted outbox retains the upload timestamp.
+    // At most one eligible old item per minute, no idle presence pings.
+    final last = _lateCursor[id];
+    var past = last == null;
+    Msg? first;
+    for (final m in _core.state.outbox.values) {
+      final key = (id, m.id);
+      if (m.id == last) past = true;
+      if (_checking.contains(key) || !_lateEligible(id, m, time)) continue;
+      final previous = _askedReceipt[key];
+      if (previous != null && previous.next > time &&
+          (previous.tries == _lateProbe || previous.proof != null)) {
+        continue;
+      }
+      first ??= m;
+      if (past && m.id != last) {
+        first = m;
+        break;
+      }
+    }
+    if (first == null) return;
+    _lateCursor[id] = first.id;
+    _renewedAfter[id] = clock + 60000;
+    _checkLate(id, first, time);
   }
 
   void _forgetControl(String peer, (int, int) key) {

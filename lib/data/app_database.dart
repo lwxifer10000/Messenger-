@@ -10,6 +10,7 @@ import '../util/byte_encoding.dart';
 import '../crypto/database_vault.dart';
 
 part 'file_catalog.dart';
+part 'file_transactions.dart';
 part 'history_cursor.dart';
 part 'attachment_inventory.dart';
 part 'attachment_cleanup.dart';

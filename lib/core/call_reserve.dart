@@ -26,6 +26,7 @@ extension _ReserveCalls on SimplexCalls {
     s.reserve = false;
     _discardTrial(s);
     s.videoDeadline?.cancel();
+    _clearDeferredVideo(s);
     s.visualResend?.cancel();
     s.visualResend = null;
     s.visual?.close();

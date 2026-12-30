@@ -171,6 +171,9 @@ void main() {
         ]) {
           tester.binding.handleAppLifecycleStateChanged(stage);
         }
+        // Resume can arrive before the lock-screen PiP surface has exited.
+        groupPipAction!('unmute', calls.sessionId);
+        expect(calls.muted, true);
         groupPipAction!('exit', calls.sessionId);
         await tester.pumpAndSettle();
         expect(callInPip.value, false);

@@ -14,6 +14,7 @@ internal data class InstallRetry(
 ) {
     companion object {
         const val HOUR = 3_600_000L
+        const val MANUAL_WAIT = 15 * 60_000L
 
         fun read(p: SharedPreferences) = InstallRetry(
             tag = p.getString("retryRelease", null) ?: p.getString("failTag", "").orEmpty(),
@@ -33,6 +34,11 @@ internal data class InstallRetry(
         if (durable) check(edit.commit()) else edit.apply()
     }
 
+    // When the OS has dropped a manual request there is no confirmation
+    // left to display. A user retry can proceed after the waiter expires.
+    fun missingManual(now: Long, absent: Boolean, listed: Boolean) =
+        session >= 0 && absent && !listed && now - changed >= MANUAL_WAIT
+
     fun staleReservation(now: Long, isSealed: Boolean): Boolean =
         session >= 0 && !isSealed && !awaitingUser && now - changed >= 24 * HOUR
 
@@ -43,9 +49,7 @@ internal data class InstallRetry(
         if (session < 0) return Recovery.FREE
         val age = now - changed
         if (present && (!ours || active || staged)) return Recovery.WAIT
-        if (present && !awaitingUser && !isSealed && !staleReservation(now, false)) {
-            return Recovery.WAIT
-        }
+        if (stopped && !present) return Recovery.MANUAL
         val timeout = if (present && isSealed) 48 * HOUR else 24 * HOUR
         if (age in 0L until timeout || age in (-24 * HOUR) until 0L) return Recovery.WAIT
         return if (awaitingUser) Recovery.MANUAL else Recovery.RETRY
@@ -82,6 +86,8 @@ internal data class InstallRetry(
 
     fun result(id: Int, status: Int, now: Long): InstallRetry {
         if (id < 0 || id != session) return this
+        if (stopped) return if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) this
+            else copy(session = -1, changed = now, awaitingUser = false)
         return when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> copy(awaitingUser = true, changed = now)
             PackageInstaller.STATUS_FAILURE, PackageInstaller.STATUS_FAILURE_STORAGE,

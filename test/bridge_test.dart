@@ -61,9 +61,25 @@ void main() {
     expect(await bridge.inspectArchive('code', attachment: selection), isEmpty);
     calls.clear();
     respond((_) => {'inserted': false});
-    expect(await bridge.dbRestoreBlob('b', bytes), isFalse);
+    expect(await bridge.dbRestoreBlob('b', bytes, 'm', 'p', bytes, null), isFalse);
     expect(calls.single.method, 'dbRestoreBlob');
-    expect(args(), {'key': 'b', 'value': enc});
+    expect(args(), {'key': 'b', 'value': enc, 'id': 'm', 'peer': 'p', 'expected': enc});
+  });
+
+  test('230 file transactions carry the exact preconditions in one bridge call', () async {
+    respond((_) => {'inserted': true});
+    final updated = Uint8List.fromList([0, 1, 2]);
+    expect(await bridge.dbRestoreBlob('b', bytes, 'm', 'p', bytes, updated), isTrue);
+    expect(calls.single.method, 'dbRestoreBlob');
+    expect(args()['expected'], enc);
+    expect(args()['message'], b64(updated));
+    calls.clear();
+    respond((_) => {'committed': false});
+    expect(await bridge.dbXftpIntent('id', 'p', bytes, bytes, 'checkpoint',
+        bytes, updated, undo: true), isFalse);
+    expect(calls.single.method, 'dbXftpIntent');
+    expect(args(), {'id': 'id', 'peer': 'p', 'message': enc, 'marker': enc,
+        'key': 'checkpoint', 'previous': enc, 'next': b64(updated), 'undo': true});
   });
 
   test('212 traffic counters never trigger the multimedia test', () async {

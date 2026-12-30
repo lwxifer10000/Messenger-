@@ -89,19 +89,74 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
         write(writableDatabase, store, key, idx, value)
     }
 
-    /** A racing completed transfer must always win over an older archive. */
-    internal fun insertMissingBlob(key: String, sealed: ByteArray): Boolean {
-        require(key.isNotBlank() && sealed.size in 29..(20 * 1024 * 1024 + 28))
-        val id = privateIndex.key("blobs", key)
-        val meta = privateIndex.seal("blobs", id, null, key, null)
-        writableDatabase.compileStatement(
-            "INSERT OR IGNORE INTO rows (store,key,idx,value,meta) VALUES ('blobs',?,NULL,?,?)"
-        ).use { s ->
-            s.bindString(1, id)
-            s.bindBlob(2, sealed)
-            s.bindBlob(3, meta)
-            return s.executeInsert() != -1L
+    // Compare the reviewed encrypted revision inside the writer transaction.
+    // Bind bytes directly in SQLite, without a CursorWindow or a plaintext key.
+    private fun matches(db: SQLiteDatabase, store: String, key: String, idx: String?,
+                        expected: ByteArray?): Boolean {
+        val lookup = privateIndex.key(store, key)
+        if (expected == null) return DatabaseUtils.longForQuery(db,
+            "SELECT count(*) FROM rows WHERE store=? AND key=?", arrayOf(store, lookup)) == 0L
+        db.compileStatement("SELECT count(*) FROM rows WHERE store=? AND key=? AND idx IS ? AND value=?").use { s ->
+            s.bindString(1, store)
+            s.bindString(2, lookup)
+            val group = privateIndex.index(store, idx)
+            if (group == null) s.bindNull(3) else s.bindString(3, group)
+            s.bindBlob(4, expected)
+            return s.simpleQueryForLong() == 1L
         }
+    }
+
+    /** A racing completed transfer, revocation or message edit always wins. */
+    internal fun restoreMissingBlob(key: String, sealed: ByteArray, id: String, peer: String,
+                                    expected: ByteArray, updated: ByteArray?): Boolean {
+        require(key.isNotBlank() && sealed.size in 29..(20 * 1024 * 1024 + 28))
+        require(id.isNotBlank() && peer.isNotBlank() && expected.size >= 29 &&
+            (updated == null || updated.size >= 29))
+        var inserted = false
+        transaction { db ->
+            if (!matches(db, "messages", id, peer, expected) ||
+                !matches(db, "blobs", key, null, null) ||
+                !matches(db, "transfers", "send/$id", null, null) ||
+                !matches(db, "transfers", "xf219/$id", null, null) ||
+                !matches(db, "kv", "outbox/$id", null, null)) return@transaction
+            write(db, "blobs", key, null, sealed)
+            if (updated != null) write(db, "messages", id, peer, updated)
+            inserted = true
+        }
+        return inserted
+    }
+
+    /** The SDK lookup, encrypted message and series checkpoint must survive together. */
+    internal fun xftpIntent(id: String, peer: String, message: ByteArray,
+                            marker: ByteArray, key: String, previous: ByteArray?,
+                            next: ByteArray, undo: Boolean): Boolean {
+        require(id.matches(Regex("[a-f0-9]{32}")) && peer.isNotBlank() &&
+            key.matches(Regex("xftp229/[a-f0-9]{32}")))
+        require(message.size in 29..65536 && marker.size in 29..128 &&
+            next.size in 29..4096 && (previous == null || previous.size in 29..4096))
+        val transfer = "xf219/$id"
+        var committed = false
+        transaction { db ->
+            if (!matches(db, "messages", id, peer, if (undo) message else null) ||
+                !matches(db, "transfers", transfer, null, if (undo) marker else null) ||
+                !matches(db, "kv", key, null, if (undo) next else previous)) return@transaction
+            if (undo) {
+                fun remove(store: String, name: String) {
+                    check(db.delete("rows", "store=? AND key=?",
+                        arrayOf(store, privateIndex.key(store, name))) == 1)
+                }
+                remove("messages", id)
+                remove("transfers", transfer)
+                if (previous == null) remove("kv", key)
+                else write(db, "kv", key, null, previous)
+            } else {
+                write(db, "messages", id, peer, message)
+                write(db, "transfers", transfer, null, marker)
+                write(db, "kv", key, null, next)
+            }
+            committed = true
+        }
+        return committed
     }
 
     fun putMany(rows: List<Array<String?>>): Int {

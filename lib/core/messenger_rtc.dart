@@ -36,6 +36,8 @@ class _RtcSession {
   bool visualExhausted = false, manualVideo = false, manualPending = false;
   int manualRequest = 0;
   Map<String, dynamic>? earlyVideo;
+  Map<String, dynamic>? deferredVideo;
+  Timer? deferredExpiry;
   final window = VideoWindow();
   Timer? trialTimeout, videoDeadline, visualResend;
   RtcLink? trial;
@@ -166,6 +168,7 @@ class SimplexCalls {
       'routeRevision': s.revision,
       'torVideoExhausted': s.visualExhausted,
       'torVideoRetrying': s.manualPending,
+      'torVideoDeferred': s.deferredVideo != null,
       'torVideoManualSupported': s.manualVideo,
       if (_core.state.call?['firstVoiceFrameMs'] case final int ms)
         'firstVoiceFrameMs': ms,

@@ -163,12 +163,10 @@ internal object Opener {
     private fun announce(ctx: Context, key: ByteArray, o: SignalCore.Opened, msg: JSONObject, selfTag: ByteArray?, visibleNow: () -> Boolean, deferAlert: (() -> Unit) -> Unit): Array<String?> {
         val id = Ids.ripploId(o.tag)
         val contact = Shared.row(ctx, key, "contacts", id)
-        val (appLock, hidden) = MessageAlerts.privacy {
-            val settings = Shared.readRow(ctx, key, "kv", "settings")
-            (settings?.opt("appLock") != false && settings?.has("appLock") == true ||
-                settings?.opt("privateAlerts") != false ||
-                settings.optString("securityProfile", "balanced") !in setOf("balanced", "performance")) to !visibleNow()
+        val privacy = MessageAlerts.fromSettings(visibleNow) {
+            Shared.readRow(ctx, key, "kv", "settings")
         }
+        val (appLock, hidden) = privacy
         val pending = contact != null && contact.optString("request") == "in"
         var name = if (contact != null) Ids.clean(contact.optString("name")) else ""
         if (name.isEmpty()) {
@@ -184,7 +182,7 @@ internal object Opener {
         if (type == "msg" || type == "att") {
             if (pending || !WIRE_ID.matcher(msg.optString("id")).matches()) return NONE
             val stranger = contact != null && contact.optString("addedVia") == "incoming" && contact.optLong("cardSent") == 0L
-            var body = if (type == "msg") {
+            val body = if (type == "msg") {
                 val text: String? = msg.optString("text", null)
                 if (text == null || text.length > MAX_TEXT) return NONE
                 if (MessageAlerts.withdrawal(msg.has("reaction"), text)) return NONE
@@ -225,16 +223,13 @@ internal object Opener {
                 chatId = g
                 title = Ids.clean(chat.optString("name")) + ": " + name
             }
-            if (appLock) {
-                title = app
-                body = ctx.getString(R.string.new_message)
-            }
             // An authenticated direct Buzz must pass Dart's age, consent,
             // call, cooldown and opt-out checks. Keep notified=false so the
             // background isolate (or later replay) makes that decision once.
             if (type == "msg" && !msg.has("g") && msg.opt("buzz") == true &&
                 msg.optString("text") == "⚡ Buzz!") return NONE
-            deferAlert { Notifier.message(ctx, chatId, title, body) }
+            val (shown, preview) = privacy.preview(app, ctx.getString(R.string.new_message), name, title, body)
+            deferAlert { Notifier.message(ctx, chatId, shown, preview) }
             return arrayOf("1", null)
         }
         if (type == "invite") {

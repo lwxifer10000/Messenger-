@@ -2023,12 +2023,23 @@ void main() {
     expect(callInPip.value, true);
     await event('lock', 'stale');
     expect(a.state.call!.muted, false);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await event('lock', id);
     expect(a.state.call!.muted, true);
     expect(a.calls.video!.audioOnly, true);
     expect(callInPip.value, true);
     await event('unmute', id);
     expect(a.state.call!.muted, true);
+    // A queued unmute action is stale even when onResume wins the race
+    // against the final PiP exit, and must not reopen reception early.
+    for (final stage in [
+      AppLifecycleState.inactive, AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(stage);
+    }
+    await event('unmute', id);
+    expect(a.state.call!.muted, true);
+    expect(a.calls.video!.audioOnly, true);
     await event('dismiss', id);
     expect(callInPip.value, false);
     expect(a.calls.video!.audioOnly, true);

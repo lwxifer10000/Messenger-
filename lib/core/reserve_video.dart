@@ -24,7 +24,38 @@ extension _ReserveVideo on SimplexCalls {
   // scoped to this audio connection and never restarts the camera or ICE.
   static const _videoBackoff = [1, 4];
 
+  void _clearDeferredVideo(_RtcSession s) {
+    s.deferredExpiry?.cancel();
+    s.deferredExpiry = null;
+    s.deferredVideo = null;
+  }
+
+  // The other end can exhaust all its announcements before we see EOF.
+  // Retain one authenticated intent for this live channel. Retransmissions
+  // cannot extend its lifetime. Never close a socket on this signal alone.
+  void _deferVideo(_RtcSession s, Map<String, dynamic> msg) {
+    if (!s.manualVideo || !s.visualReady || s.visual == null ||
+        s.visualRevision < _videoBackoff.length || !_usingReserve(s) ||
+        s.deferredVideo != null) {
+      return;
+    }
+    final stamp = msg['ts'];
+    if (stamp is! int) return;
+    final ttl = min(35000, 40000 - (now() - stamp).abs());
+    if (ttl <= 0) return;
+    s.deferredVideo = {
+      'k': 'video193', 'attempt': s.attempt, 'ts': stamp,
+      if (s.caller) ...{
+        'videoRev': msg['videoRev'], 'onion': msg['onion'], 'token': msg['token'],
+      } else ...{
+        'videoRetry': msg['videoRetry'], 'videoRequest228': msg['videoRequest228'],
+      },
+    };
+    s.deferredExpiry = Timer(Duration(milliseconds: ttl), () => _clearDeferredVideo(s));
+  }
+
   void _detachVisual(_RtcSession s) {
+    _clearDeferredVideo(s);
     s.videoDeadline?.cancel();
     s.visualResend?.cancel();
     s.visualResend = null;
@@ -123,10 +154,17 @@ extension _ReserveVideo on SimplexCalls {
   void _lostVisual(_RtcSession s) {
     if (!_usingReserve(s) || s.visual == null) return;
     if (s.visualReady) s.metrics.videoDrops++;
+    final pending = s.deferredVideo;
     _detachVisual(s);
     final revision = s.visualRevision;
     if (revision >= _videoBackoff.length) {
       _exhaustVisual(s);
+      // Recheck the audio attempt, eligibility and age even if Android
+      // suspended this process before it could run the expiry timer.
+      if (pending != null && _canRetryVisual(s) &&
+          (now() - (pending['ts'] as int)).abs() < 40000) {
+        _enhancedSignal(s, pending);
+      }
       return;
     }
     if (s.caller) {
@@ -259,9 +297,13 @@ extension _ReserveVideo on SimplexCalls {
         if (request != null) {
           // A lost offer can leave the caller one or more revisions behind.
           // Only a new explicit request can advance an exhausted host.
-          if (request is int && request > s.manualRequest && _canRetryVisual(s)) {
-            s.manualRequest = request;
-            _retryVisual(s);
+          if (request is int && request > s.manualRequest) {
+            if (_canRetryVisual(s)) {
+              s.manualRequest = request;
+              _retryVisual(s);
+            } else if (retry == s.visualRevision) {
+              _deferVideo(s, msg);
+            }
           }
         } else if (retry == s.visualRevision && retry < _videoBackoff.length) {
           _lostVisual(s);
@@ -271,13 +313,16 @@ extension _ReserveVideo on SimplexCalls {
       // An older peer can still announce its original, unversioned route.
       final revision = msg['videoRev'] ?? 0;
       if (revision is! int || revision < s.visualRevision ||
-          (revision > _videoBackoff.length &&
-              (!s.manualVideo || revision == s.visualRevision ||
-                  (!s.visualExhausted && !s.manualPending) ||
-                  s.visual != null || !_usingReserve(s))) ||
           (revision != 0 && attempt == null) ||
           !OnionAudio.validOffer(msg['onion'], msg['token'])) {
         return;
+      }
+      if (revision > _videoBackoff.length) {
+        if (!s.manualVideo || revision == s.visualRevision || !_usingReserve(s)) return;
+        if (s.visual != null || (!s.visualExhausted && !s.manualPending)) {
+          _deferVideo(s, msg);
+          return;
+        }
       }
       if (!s.connected) {
         if (revision >= (s.earlyVideo?['videoRev'] ?? 0)) s.earlyVideo = msg;

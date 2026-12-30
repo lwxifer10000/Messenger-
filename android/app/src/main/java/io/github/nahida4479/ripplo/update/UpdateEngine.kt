@@ -51,9 +51,12 @@ internal object UpdateEngine {
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val state = InstallRetry.read(prefs)
         if (id < 0 || state.session != id || !state.awaitingUser) return
-        state.result(id, PackageInstaller.STATUS_FAILURE_BLOCKED, System.currentTimeMillis()).save(prefs)
+        // Preserve the session guard until Android confirms its release.
+        state.copy(stopped = true).save(prefs)
         Notifier.cancelAutoConfirm(ctx)
-        runCatching { ctx.packageManager.packageInstaller.abandonSession(id) }
+        if (releaseInvisible(ctx, id)) {
+            automaticResult(ctx, id, PackageInstaller.STATUS_FAILURE_BLOCKED)
+        }
     }
 
     private const val MAX_APK = 300L * 1024 * 1024
@@ -289,6 +292,7 @@ internal object UpdateEngine {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (id < 0 || p.getInt(MANUAL_SESSION, -1) != id) return
         p.edit { remove(MANUAL_SESSION).remove(MANUAL_START) }
+        runCatching { Notifier.cancelManualConfirm(ctx) }
         RipploMeshPlugin.installResult(ok, status, message)
     }
 
@@ -298,17 +302,19 @@ internal object UpdateEngine {
         if (id < 0 || prefs.getInt(MANUAL_SESSION, -1) != id) return
         // The confirmation could not be displayed. If Android still owns
         // a live or non-abandonable session, keep tracking it for reconcile.
-        val released = runCatching {
+        if (releaseInvisible(ctx, id)) finishManual(ctx, id, false, -1, message)
+        else RipploMeshPlugin.installResult(false, -1, message)
+    }
+
+    private fun releaseInvisible(ctx: Context, id: Int): Boolean =
+        runCatching {
             val pi = ctx.packageManager.packageInstaller
-            val info = pi.getSessionInfo(id) ?: return@runCatching true
+            val info = pi.getSessionInfo(id) ?: return@runCatching pi.mySessions.none { it.sessionId == id }
             if (info.installerPackageName != ctx.packageName || info.appPackageName != ctx.packageName ||
                 info.isActive || info.isStaged) return@runCatching false
             pi.abandonSession(id)
-            pi.getSessionInfo(id) == null
+            pi.getSessionInfo(id) == null && pi.mySessions.none { it.sessionId == id }
         }.getOrDefault(false)
-        if (released) finishManual(ctx, id, false, -1, message)
-        else RipploMeshPlugin.installResult(false, -1, message)
-    }
 
     @Synchronized
     private fun reconcile(ctx: Context, manual: Boolean): Boolean {
@@ -321,6 +327,12 @@ internal object UpdateEngine {
         } else InstallRetry.read(prefs)
         if (state.session < 0) return true
         val info = pi.getSessionInfo(state.session)
+        val listed = info == null && pi.mySessions.any { it.sessionId == state.session }
+        if (listed) return false
+        if (manual && state.missingManual(now, info == null, listed)) {
+            finishManual(ctx, state.session, false, -1, "installer timed out")
+            return true
+        }
         val action = state.recovery(now, info != null,
             info != null && info.installerPackageName == ctx.packageName && info.appPackageName == ctx.packageName,
             info?.isActive == true, info?.isStaged == true, info?.isSealed == true)
@@ -328,8 +340,7 @@ internal object UpdateEngine {
         if (info != null) {
             // Operate on our recorded session only. A refusal to abandon or
             // an asynchronous release must never start a parallel install.
-            pi.abandonSession(state.session)
-            if (pi.getSessionInfo(state.session) != null) return false
+            if (!releaseInvisible(ctx, state.session)) return false
         }
         if (manual) {
             finishManual(ctx, state.session, false, -1, "installer timed out")
@@ -401,7 +412,7 @@ internal object UpdateEngine {
                         if (p.getInt(MANUAL_SESSION, -1) == id && RipploMeshPlugin.installCall === call) {
                             RipploMeshPlugin.installResult(false, -1, "installer timed out")
                         }
-                    }, 15 * 60_000L)
+                    }, InstallRetry.MANUAL_WAIT)
                 }
             }
         } catch (e: Exception) {

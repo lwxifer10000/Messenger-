@@ -2467,6 +2467,76 @@ void main() {
     }
   });
 
+  test('230 old confirmed SMP upload waits in silence then verifies on peer contact', () async {
+    final x = Mailbox(), y = Mailbox();
+    final (a, b) = await cellular(x, y);
+    y.hold = true;
+    a.core.timing['smpReceiptCheck'] = 120000;
+    final original = await a.core.sendText(b.id, 'confirmare veche pierdută');
+    await waitFor(() => (original['smpItems'] as Map?)?[b.id] == 0 &&
+        y.submissions.isNotEmpty);
+    (original['smpAt'] as Map)[b.id] = clock.now() - 7200000;
+    await a.core.persistMsg(original);
+    final sent = x.submissions.length;
+    expect(a.core.mobile.pending(original, b.id), isTrue);
+    expect(a.core.mobile.pendingReason(b.id, original), 'lateProof230');
+    a.core.resendFor(b.id);
+    await a.core.mobile.sync();
+    await pause(550);
+    expect(x.submissions.length, sent);
+    expect(original.status, isNot('delivered'));
+    y.hold = false;
+    await b.core.sendText(a.id, 'm' * 600);
+    await waitFor(() => original.status == 'delivered', 9000);
+    expect(a.core.mobile.deliveryReport(), contains('proofChecks=1'));
+    expect(a.core.mobile.recoveredReceipts, 0);
+    expect(original['readByPeer'], isNot(true));
+    expect(b.state.msgs(a.id)!.where((m) => m.text == original.text), hasLength(1));
+    expect(await a.core.db.isQueued(original.id), isFalse);
+  });
+
+  test('230 explicit retry repairs a genuinely missing old upload after a challenge', () async {
+    final x = Mailbox(), y = Mailbox();
+    final (a, b) = await cellular(x, y);
+    x.hold = true;
+    a.core.timing['smpReceiptCheck'] = 120000;
+    final original = await a.core.sendText(b.id, 'nu a ajuns la destinatar');
+    await waitFor(() => (original['smpItems'] as Map?)?[b.id] == 0);
+    (original['smpAt'] as Map)[b.id] = clock.now() - 7200000;
+    await a.core.persistMsg(original);
+    final sent = x.submissions.length;
+    x.hold = false;
+    await a.core.retry(original.id);
+    await waitFor(() => original.status == 'delivered', 10000);
+    expect(a.core.mobile.deliveryReport(), contains('proofChecks=1'));
+    expect(x.submissions.length - sent, 2, reason: 'one challenge and one requested repair');
+    expect(b.state.msgs(a.id)!.where((m) => m.text == original.text), hasLength(1));
+    expect(await a.core.db.isQueued(original.id), isFalse);
+  });
+
+  test('230 repeated manual checks never replay old text on silence or quota', () async {
+    final x = Mailbox(), y = Mailbox();
+    final (a, b) = await cellular(x, y);
+    x.hold = true;
+    a.core.timing['smpReceiptCheck'] = 120000;
+    final original = await a.core.sendText(b.id, 'răspuns întârziat');
+    await waitFor(() => (original['smpItems'] as Map?)?[b.id] == 0);
+    (original['smpAt'] as Map)[b.id] = clock.now() - 7200000;
+    await a.core.persistMsg(original);
+    final sent = x.submissions.length;
+    await a.core.retry(original.id);
+    await waitFor(() => x.submissions.length > sent);
+    for (var n = 0; n < 3; n++) {
+      await a.core.retry(original.id);
+      await a.core.mobile.sync();
+    }
+    expect(x.submissions.length - sent, 1);
+    expect(a.core.mobile.deliveryReport(), contains('proofChecks=1'));
+    expect(await a.core.db.isQueued(original.id), isTrue);
+    expect(original.status, isNot('delivered'));
+    expect(b.state.msgs(a.id)?.any((m) => m.text == original.text), isNot(true));
+  });
+
   test('229 delayed diagnostics filter private rows and never transmit', () async {
     final x = Mailbox(), y = Mailbox();
     final (a, b) = await cellular(x, y);

@@ -126,6 +126,7 @@ class DirectMediaService : Service() {
                     conserve = power.isPowerSaveMode ||
                         power.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_SEVERE ||
                         (level in 0..20 && !battery.isCharging)
+                    camera?.samplePower(now, conserve)
                 }
             }
             return conserve

@@ -385,6 +385,11 @@ class Updater {
         'too large' => t('updateInvalid'),
         'download failed' || 'update failed' => t('updateRetry'),
         'busy' => t('updateBusy'),
+        'install failed -1: installer timed out' => t('updatePending230'),
+        'install failed -1: cannot show installer' ||
+        'install failed -1: cannot open installer' => t('updatePrompt230'),
+        _ when m.startsWith('install failed 6:') || m == 'install failed 6' =>
+          t('updateSpace230'),
         _ when m.startsWith('install failed 3:') || m == 'install failed 3' =>
           t('updateCancelled'),
         _ when m.startsWith('install failed') => t('updateRetry'),

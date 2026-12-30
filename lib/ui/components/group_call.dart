@@ -132,7 +132,7 @@ class _GroupOverlayState extends State<GroupOverlay> {
   static const pip = MethodChannel('messenger/callPip');
   String? mini;
   int pipRequest = 0;
-  bool pipConfirmed = false;
+  bool pipConfirmed = false, pipLocked = false;
   bool lastMute = false, finishing = false;
   Map<String, Object?> get params => {
     'id': mini,
@@ -146,6 +146,7 @@ class _GroupOverlayState extends State<GroupOverlay> {
     mini = null;
     pipRequest++;
     pipConfirmed = false;
+    pipLocked = false;
     callInPip.value = false;
     finishing = false;
     if (mounted) setState(() {});
@@ -197,18 +198,23 @@ class _GroupOverlayState extends State<GroupOverlay> {
 
   bool action(String name, Object? id) {
     if (mini == null || mini != id) return false;
+    // The old compact surface can still exist while Android is finishing it.
+    // Its controls must never act on the next room.
+    if (name != 'exit' && calls.sessionId != id) return true;
     switch (name) {
       case 'exit':
         restore();
       case 'lock':
         // Keep the compact surface until Android confirms PiP exit. Preserve
         // incoming audio and invalidate any pending microphone/camera grant.
-        if (calls.sessionId == id) calls.backgroundAudio();
+        pipLocked = true;
+        calls.backgroundAudio();
       case 'dismiss':
       case 'end':
         calls.leave();
       case 'mute':
       case 'unmute':
+        if (name == 'unmute' && (pipLocked || widget.core.state.lockedCall)) return true;
         if (calls.muted != (name == 'mute')) calls.mute();
     }
     return true;

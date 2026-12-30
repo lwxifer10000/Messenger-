@@ -23,8 +23,10 @@ internal class DirectCamera(
         if (Camera2Enumerator.isSupported(context)) Camera2Enumerator(context)
         else Camera1Enumerator(true)
     }
-    private data class Lens(val name: String, val fps: Int, val fast: android.util.Range<Int>?)
+    private data class Lens(val name: String, val fps: Int, val fast: android.util.Range<Int>?,
+                            val reduced: android.util.Range<Int>?)
     private val names = mutableMapOf<Boolean, Lens>()
+    private val pressure = HdCapturePressure()
     @Volatile var captureFps = 0
         private set
     private val conservative = mutableSetOf<Boolean>()
@@ -54,8 +56,12 @@ internal class DirectCamera(
                 ranges?.maxOfOrNull { HdProfile.normalRate(it.second) } ?: HdProfile.BASE_FPS
             val fps = HdProfile.captureRate(max, normal)
             val chosen = HdProfile.fastRange(fps, ranges.orEmpty())
-            if (best == null || fps > best.fps) best = Lens(name, fps,
-                chosen?.let { android.util.Range(it.first, it.second) })
+            if (best == null || fps > best.fps) {
+                val lower = chosen?.let { HdProfile.reducedRange(it, ranges.orEmpty()) }
+                best = Lens(name, fps,
+                    chosen?.let { android.util.Range(it.first, it.second) },
+                    lower?.let { android.util.Range(it.first, it.second) })
+            }
             if (fps == HdProfile.FPS) break
         }
         if (best != null) names[front] = best
@@ -64,6 +70,18 @@ internal class DirectCamera(
 
     private fun rate(lens: Lens, front: Boolean) =
         if (front in conservative) minOf(lens.fps, HdProfile.BASE_FPS) else lens.fps
+
+    // Never use changeCaptureFormat here. Some WebRTC capturers implement
+    // it by closing and reopening the camera. Only adjust an existing
+    // Camera2 request on this worker, while the user still wants video.
+    @Synchronized fun samplePower(now: Long, limited: Boolean) {
+        val active = fast ?: return
+        if (!allowed() || switching || !pressure.sample(now, limited)) return
+        val lens = names[currentFront] ?: return
+        val range = (if (pressure.reduced) lens.reduced else lens.fast) ?: return
+        val fps = HdProfile.normalRate(range.upper)
+        if (captureFps != fps && allowed() && active.adjust(range)) captureFps = fps
+    }
 
     // Some vendor camera HALs advertise 60 Hz but reject it in a call.
     // Retry once at 30 without renegotiating or stopping the voice track.
@@ -110,6 +128,8 @@ internal class DirectCamera(
         if (!enable) {
             ticket++
             switching = false
+            pressure.pause()
+            captureFps = 0
             fast?.close()
             fast = null
             val old = capture
@@ -130,7 +150,9 @@ internal class DirectCamera(
             val helper = requireNotNull(SurfaceTextureHelper.create("DirectCamera", egl))
             texture = helper
             try {
-                val session = FastCamera(context, chosen.name, currentFront, chosen.fast,
+                val startRange = if (pressure.reduced) chosen.reduced ?: chosen.fast else chosen.fast
+                captureFps = HdProfile.normalRate(startRange.upper)
+                val session = FastCamera(context, chosen.name, currentFront, startRange,
                     helper, requireNotNull(observer)) { recover(id) }
                 fast = session
                 session.start()

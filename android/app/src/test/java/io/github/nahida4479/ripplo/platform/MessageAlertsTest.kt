@@ -1,10 +1,44 @@
 package io.github.nahida4479.ripplo.platform
 
 import io.github.nahida4479.ripplo.data.PrivateIndex
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class MessageAlertsTest {
+    @Test fun coldInboxUsesStoredSenderOnlyForDirectGroupAndAttachmentNotices() {
+        val settings = JSONObject().put("privateAlerts", false).put("senderOnlyAlerts", true)
+        var reads = 0
+        val snapshot = MessageAlerts.fromSettings({ false }) { reads++; settings }
+        assertEquals(1, reads)
+        assertTrue(snapshot.hidden)
+        assertFalse(snapshot.locked)
+        settings.put("senderOnlyAlerts", false)
+        for (title in listOf("Ana", "Group: Ana")) {
+            for (text in listOf("private text", "Photo: caption", "Attachment: report.pdf")) {
+                assertEquals("Ana" to "New message",
+                    snapshot.preview("Messenger", "New message", "Ana", title, text))
+            }
+        }
+        val full = MessageAlerts.fromSettings({ false }) { settings }
+        assertEquals("Group: Ana" to "Message",
+            full.preview("Messenger", "New message", "Ana", "Group: Ana", "Message"))
+    }
+
+    @Test fun lockAndPrivateModeOverrideSenderOnlyEvenBeforeFlutterStarts() {
+        fun sender() = JSONObject().put("privateAlerts", false).put("senderOnlyAlerts", true)
+        val cases = listOf(null, JSONObject(), sender().put("appLock", true),
+            sender().put("privateAlerts", true), sender().put("securityProfile", "maximum"),
+            sender().put("senderOnlyAlerts", "false"))
+        for (settings in cases) {
+            val snapshot = MessageAlerts.fromSettings({ false }) { settings }
+            assertEquals("Messenger" to "New message",
+                snapshot.preview("Messenger", "New message", "Ana", "Group: Ana", "Message"))
+        }
+        assertEquals(MessageAlerts.Privacy(true, true),
+            MessageAlerts.fromSettings({ false }) { throw java.io.IOException() })
+    }
+
     @Test fun suppressOnlyReactionWithdrawals() {
         assertTrue(MessageAlerts.withdrawal(true, "✖️"))
         assertFalse(MessageAlerts.withdrawal(false, "✖️"))

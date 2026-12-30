@@ -25,6 +25,16 @@ internal object HdProfile {
         }.maxByOrNull { normalRate(it.first) }
     }
 
+    // Keep the HAL's units. A 15–60 range cannot cap the sensor at 30.
+    // Only use values reported for the current lens, preferring fixed 30.
+    fun reducedRange(fast: Pair<Int, Int>, ranges: List<Pair<Int, Int>>): Pair<Int, Int>? {
+        val scale = if (fast.second >= 1000) 1000 else 1
+        return ranges.filter { (lo, hi) ->
+            hi in (15 * scale)..(BASE_FPS * scale) && lo in 1..hi &&
+                (lo >= 1000) == (scale == 1000)
+        }.maxWithOrNull(compareBy<Pair<Int, Int>> { it.second }.thenBy { it.first })
+    }
+
     fun orientation(sensor: Int, rotation: Int, front: Boolean) =
         (sensor + (if (front) 90 else -90) * rotation + 360) % 360
 
@@ -55,6 +65,39 @@ internal object HdProfile {
     fun startRate(local: Boolean) = if (local) 3_800_000 else 1_800_000
 
     fun supports(width: Int, height: Int) = width == WIDTH && height == HEIGHT
+}
+
+/** Only count fresh Android power readings, spaced at least five seconds
+ * apart. Network bandwidth alone must not change the sensor. Recovery
+ * requires a longer stable period to avoid churning the camera pipeline. */
+internal class HdCapturePressure {
+    var reduced = false
+        private set
+    private var last: Long? = null
+    private var streak = 0
+
+    fun pause() {
+        last = null
+        streak = 0
+    }
+
+    fun sample(now: Long, limited: Boolean): Boolean {
+        val prior = last
+        if (prior != null) {
+            val delta = now - prior
+            if (delta in 0L until 5000L) return false
+            if (delta !in 5000L..15000L) streak = 0
+        }
+        last = now
+        if (limited == reduced) {
+            streak = 0
+            return false
+        }
+        if (++streak < (if (limited) 2 else 4)) return false
+        reduced = limited
+        streak = 0
+        return true
+    }
 }
 
 // Avoid locking calls at 30 when a stable intermediate uplink can

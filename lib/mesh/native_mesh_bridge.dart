@@ -625,8 +625,21 @@ class MeshBridge
   Future<bool> verifyArchive(String code) async =>
       (await inspectArchive(code))['verified'] == true;
 
-  Future<bool> dbRestoreBlob(String key, Uint8List sealed) async =>
-      _map(await _call('dbRestoreBlob', {'key': key, 'value': b64(sealed)}))['inserted'] == true;
+  Future<bool> dbRestoreBlob(String key, Uint8List sealed, String id, String peer,
+      Uint8List expected, Uint8List? updated) async =>
+      _map(await _call('dbRestoreBlob', {
+        'key': key, 'value': b64(sealed), 'id': id, 'peer': peer,
+        'expected': b64(expected), if (updated != null) 'message': b64(updated),
+      }))['inserted'] == true;
+
+  Future<bool> dbXftpIntent(String id, String peer, Uint8List message,
+      Uint8List marker, String key, Uint8List? previous, Uint8List next,
+      {required bool undo}) async =>
+      _map(await _call('dbXftpIntent', {
+        'id': id, 'peer': peer, 'message': b64(message), 'marker': b64(marker),
+        'key': key, if (previous != null) 'previous': b64(previous),
+        'next': b64(next), 'undo': undo,
+      }))['committed'] == true;
 
   Future<Map<String, bool>> deliveryHealth() async {
     final snapshot = _map(await _call('deliveryHealth'));

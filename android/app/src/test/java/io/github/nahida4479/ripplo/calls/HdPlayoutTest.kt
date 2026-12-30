@@ -4,6 +4,55 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HdPlayoutTest {
+    @Test fun sensorOnlyChangesOnSustainedPowerPressureAndStableRecovery() {
+        val sensor = HdCapturePressure()
+        assertFalse(sensor.reduced)
+        assertFalse(sensor.sample(0, true))
+        // Outbound stats arrive every two seconds but power data may be stale.
+        assertFalse(sensor.sample(2000, true))
+        assertFalse(sensor.sample(4000, true))
+        assertFalse(sensor.sample(6000, false))
+        assertFalse(sensor.sample(12000, true))
+        assertTrue(sensor.sample(18000, true))
+        assertTrue(sensor.reduced)
+        assertFalse(sensor.sample(24000, true))
+        repeat(3) { assertFalse(sensor.sample(30000L + it * 6000, false)) }
+        assertTrue(sensor.reduced)
+        assertTrue(sensor.sample(48000, false))
+        assertFalse(sensor.reduced)
+        assertFalse(sensor.sample(54000, false))
+    }
+
+    @Test fun cameraPauseAndMissingReadingsInvalidateThePowerStreak() {
+        val sensor = HdCapturePressure()
+        assertFalse(sensor.sample(0, true))
+        sensor.pause()
+        assertFalse(sensor.sample(6000, true))
+        assertFalse(sensor.sample(30000, true))
+        assertTrue(sensor.sample(36000, true))
+        repeat(3) { assertFalse(sensor.sample(42000L + it * 6000, false)) }
+        sensor.pause()
+        assertFalse(sensor.sample(60000, false))
+        assertTrue(sensor.reduced)
+        // Neither one hot sample nor a timer gap can restore full speed.
+        assertFalse(sensor.sample(66000, true))
+        repeat(3) { assertFalse(sensor.sample(72000L + it * 6000, false)) }
+        assertTrue(sensor.reduced)
+    }
+
+    @Test fun cameraPowerRangeMustMatchBothHardwareAndUnits() {
+        val fast = 60 to 60
+        val milli = 30000 to 60000
+        val choices = listOf(15 to 60, 30 to 30, 15 to 30, 15 to 24, 15000 to 30000)
+        assertEquals(30 to 30, HdProfile.reducedRange(fast, choices))
+        assertEquals(15 to 30, HdProfile.reducedRange(fast, choices.drop(2)))
+        assertEquals(15 to 24, HdProfile.reducedRange(fast, choices.drop(3)))
+        assertEquals(15000 to 30000, HdProfile.reducedRange(milli, choices))
+        assertNull(HdProfile.reducedRange(fast, listOf(fast, 15 to 60, 0 to 30, 30 to 5)))
+        assertNull(HdProfile.reducedRange(milli, listOf(15 to 30000, 30000 to 30999)))
+        assertNull(HdProfile.reducedRange(fast, emptyList()))
+    }
+
     @Test fun batteryAndThermalLimitsWinOverFastNetwork() {
         val rate = HdCadence()
         assertNull(rate.sample("none", 10_000_000, true))

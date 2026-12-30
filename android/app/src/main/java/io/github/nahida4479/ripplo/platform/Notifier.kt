@@ -74,6 +74,7 @@ internal object Notifier {
     const val ID_UPDATE_INFO = 4104
     // A pending system confirmation must survive ordinary app resumes.
     private const val ID_AUTO_CONFIRM = 4107
+    private const val ID_MANUAL_CONFIRM = 4108
     const val CH_RADIO = "meshtastic"
     const val EXTRA_RADIO = "messenger.radio"
     private const val ID_RADIO = 4106
@@ -447,11 +448,15 @@ internal object Notifier {
         post(ctx, ID_UPDATE_INFO, ctx.getString(R.string.update_available, tag), open(ctx))
     }
 
-    fun updateReady(ctx: Context, confirm: Intent, auto: Int): Boolean {
-        val pi = PendingIntent.getActivity(ctx, if (auto >= 0) auto else 1, confirm,
+    fun updateReady(ctx: Context, confirm: Intent, session: Int, automatic: Boolean): Boolean {
+        val pi = PendingIntent.getActivity(ctx, session, confirm,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return post(ctx, if (auto >= 0) ID_AUTO_CONFIRM else ID_UPDATE_INFO,
+        return post(ctx, if (automatic) ID_AUTO_CONFIRM else ID_MANUAL_CONFIRM,
             ctx.getString(R.string.update_ready), pi)
+    }
+
+    fun cancelManualConfirm(ctx: Context) {
+        NotificationManagerCompat.from(ctx).cancel(ID_MANUAL_CONFIRM)
     }
 
     fun cancelAutoConfirm(ctx: Context) {

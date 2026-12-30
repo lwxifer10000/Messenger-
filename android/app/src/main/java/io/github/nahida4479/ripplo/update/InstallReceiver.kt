@@ -21,7 +21,8 @@ class InstallReceiver : BroadcastReceiver() {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         if (auto >= 0) {
             val prefs = ctx.getSharedPreferences(UpdateEngine.PREFS, Context.MODE_PRIVATE)
-            if (InstallRetry.read(prefs).session != auto) return
+            val retry = InstallRetry.read(prefs)
+            if (retry.session != auto || (retry.stopped && status == PackageInstaller.STATUS_PENDING_USER_ACTION)) return
             UpdateEngine.automaticResult(ctx, auto, status)
             if (status != PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 Notifier.cancelAutoConfirm(ctx)
@@ -37,7 +38,7 @@ class InstallReceiver : BroadcastReceiver() {
             if (confirm != null) {
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 if (auto >= 0 || RipploMeshPlugin.installCall == null || !RipploMeshPlugin.foreground) {
-                    val posted = runCatching { Notifier.updateReady(ctx, confirm, auto) }.getOrDefault(false)
+                    val posted = runCatching { Notifier.updateReady(ctx, confirm, expected, auto >= 0) }.getOrDefault(false)
                     if (!posted) {
                         if (auto >= 0) {
                             UpdateEngine.discardConfirmation(ctx, auto)

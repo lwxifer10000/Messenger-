@@ -58,6 +58,28 @@ internal class VoiceSession {
     }
 }
 
+/** Remember only the most recent working input in this call. Android can
+ * reject VOICE_COMMUNICATION while still accepting MIC (or the reverse
+ * after a device change). A denied permission always stops the attempt. */
+internal class VoiceInput(
+    private val open: (Boolean) -> Unit,
+    private val release: () -> Unit,
+) {
+    private var lastRaw = false
+
+    fun start(raw: Boolean = lastRaw, allowAlternate: Boolean = true) {
+        try {
+            open(raw)
+            lastRaw = raw
+        } catch (e: RuntimeException) {
+            if (!allowAlternate || e is SecurityException) throw e
+            release()
+            open(!raw)
+            lastRaw = !raw
+        }
+    }
+}
+
 /** Mono, 48 kHz, 20 ms frames. Two frames are a complete fast Opus
  * batch. Waiting for three would require a second network packet.
  * Keep the full 100 ms rebuffer after an underrun. */

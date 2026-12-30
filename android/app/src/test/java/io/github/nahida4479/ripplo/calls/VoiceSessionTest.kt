@@ -4,6 +4,61 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VoiceSessionTest {
+    @Test fun returningFromWebRtcRestoresTheLastWorkingMicrophoneProfile() {
+        val attempts = mutableListOf<Boolean>()
+        var releases = 0
+        var rawRequired = true
+        val input = VoiceInput({ raw ->
+            attempts.add(raw)
+            if (raw != rawRequired) throw IllegalStateException("profile unavailable")
+        }, { releases++ })
+        input.start(raw = false)
+        assertEquals(listOf(false, true), attempts)
+        attempts.clear()
+        input.start()
+        assertEquals(listOf(true), attempts)
+        // A USB or Bluetooth device change can reverse the preferred source.
+        rawRequired = false
+        attempts.clear()
+        input.start()
+        input.start()
+        assertEquals(listOf(true, false, false), attempts)
+        assertEquals(2, releases)
+    }
+
+    @Test fun microphoneDenialAndAnExplicitSourceNeverTriggerAnAlternate() {
+        val attempts = mutableListOf<Boolean>()
+        val input = VoiceInput({ raw ->
+            attempts.add(raw)
+            if (raw) throw IllegalStateException()
+            throw SecurityException()
+        }, { fail("unexpected retry") })
+        try {
+            input.start(raw = false)
+            fail("permission failure was swallowed")
+        } catch (_: SecurityException) {}
+        try {
+            input.start(raw = true, allowAlternate = false)
+            fail("input failure was swallowed")
+        } catch (_: IllegalStateException) {}
+        assertEquals(listOf(false, true), attempts)
+    }
+
+    @Test fun failedHandoverTriesEachSourceAtMostOnce() {
+        val attempts = mutableListOf<Boolean>()
+        var releases = 0
+        val input = VoiceInput({ raw ->
+            attempts.add(raw)
+            throw IllegalStateException()
+        }, { releases++ })
+        try {
+            input.start()
+            fail("input failure was swallowed")
+        } catch (_: IllegalStateException) {}
+        assertEquals(listOf(false, true), attempts)
+        assertEquals(1, releases)
+    }
+
     @Test fun cameraConsentNeverTransfersToAnotherCall() {
         val session = VoiceSession()
         session.register("first") {}

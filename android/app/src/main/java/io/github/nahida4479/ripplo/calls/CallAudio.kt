@@ -45,6 +45,7 @@ internal class CallAudio(
     private var ns: NoiseSuppressor? = null
     private var captureThread: Thread? = null
     private var playThread: Thread? = null
+    private val input = VoiceInput(::startCapture, ::stopCapture)
 
     @Volatile
     private var muted = false
@@ -81,7 +82,9 @@ internal class CallAudio(
         if (!hasVoice) return
         try {
             startTrack()
-            startCapture(false)
+            // Return from WebRTC with the previously working capture
+            // profile. Do not reset the mute flag or selected route.
+            input.start()
         } catch (_: Exception) {
             val token = session
             stopAll()
@@ -327,13 +330,7 @@ internal class CallAudio(
         }
         restartedOutput = false
         startTrack()
-        try {
-            startCapture(raw)
-        } catch (e: RuntimeException) {
-            if (raw || e is SecurityException) throw e
-            stopCapture()
-            startCapture(true)
-        }
+        input.start(raw, allowAlternate = !raw)
     }
 
     @Suppress("DEPRECATION")
@@ -365,13 +362,7 @@ internal class CallAudio(
     private fun fallback() {
         if (record == null && track == null) return
         stopCapture()
-        try {
-            startCapture(true)
-        } catch (e: RuntimeException) {
-            if (e is SecurityException) throw e
-            stopCapture()
-            startCapture(false)
-        }
+        input.start(raw = true)
     }
 
     private fun startTrack() {

@@ -48,6 +48,7 @@ class _CallOverlayState extends State<CallOverlay> {
   String? _pipId;
   bool? _pipMute;
   bool _pipLocked = false;
+  int _pipRequest = 0;
   (String, bool)? _prepared;
 
   void _setMuted(bool muted) => (widget.onSetMuted ?? api.setMuted)(muted);
@@ -92,6 +93,7 @@ class _CallOverlayState extends State<CallOverlay> {
   };
 
   void _leave() {
+    _pipRequest++;
     _pipId = null;
     _pipLocked = false;
     _closing = false;
@@ -101,21 +103,24 @@ class _CallOverlayState extends State<CallOverlay> {
 
   Future<void> _enter(CallInfo call) async {
     if (_state.lockedCall || _pipId != null || call.id == null) return;
+    final request = ++_pipRequest;
+    bool current() => mounted && request == _pipRequest && _pipId == call.id;
     _pipId = call.id;
     _pipMute = call.muted;
     callInPip.value = true;
     setState(() {});
     // Draw the private compact content before Android captures the transition.
     await WidgetsBinding.instance.endOfFrame;
-    if (!mounted) return;
-    if (_state.call?.id != call.id || _state.call?.status != 'active') {
+    if (!current()) return;
+    if (_state.lockedCall || _pipLocked || _state.call?.id != call.id ||
+        _state.call?.status != 'active') {
       _leave();
       return;
     }
     try {
       if (await _pip.invokeMethod<bool>('enter', _params(call)) == true) return;
     } catch (_) {}
-    if (mounted) {
+    if (current()) {
       _leave();
       toast(t('callPipError'));
     }
@@ -262,8 +267,9 @@ class _CallOverlayState extends State<CallOverlay> {
         _video?.stop();
       },
       onResume: () {
-        _pipLocked = false;
-        _video?.restoreView();
+        // Android may resume before sending PiP exit. Keep any queued
+        // controls from the locked surface inert until that exit arrives.
+        if (!_pipLocked) _video?.restoreView();
         if (_state.call?.dir == 'in') setState(() {});
       },
     );
@@ -296,6 +302,10 @@ class _CallOverlayState extends State<CallOverlay> {
         return;
       }
       if (action.method == 'exit') {
+        if (_pipLocked && _state.call?.id == _pipId &&
+            WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+          _video?.restoreView();
+        }
         _leave();
         return;
       }

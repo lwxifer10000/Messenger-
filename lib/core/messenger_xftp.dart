@@ -478,7 +478,13 @@ class XftpTransfers {
           if (owner != null && row != null && !session.closed) {
             // The final item has its own durable SDK intent. There is no
             // remaining source to verify or submit after this point.
-            await db.del('kv', owner);
+            // The final SDK command already owns its durable identity.
+            // Housekeeping cannot turn it into a failed send.
+            try {
+              await db.del('kv', owner);
+            } catch (_) {
+              // A leftover checkpoint still excludes every attempted part.
+            }
           }
           return;
         }
@@ -508,7 +514,7 @@ class XftpTransfers {
     File? file;
     Msg? row;
     var submitted = false;
-    var recorded = false;
+    XftpReservation? reservation;
     final db = _core.db;
     _preparing.add(id);
     try {
@@ -560,7 +566,7 @@ class XftpTransfers {
         peer, lane, () => engine.sendFile(lane, '$id.mxf', caption,
           beforeSubmit: () async {
             if (!ready()) throw const SxException('xftpOffline');
-            final m = _core.addMsg({
+            final fields = <String, Object?>{
               'id': id,
               'chatId': peer,
               'ts': now(),
@@ -574,16 +580,28 @@ class XftpTransfers {
               if (part != null) 'xfPart': part.metadata,
               if (plan != null) 'xfPlan229': true,
               ..._fields(lane, null, name, size, b64(key)),
-            });
-            row = m;
-            _active[id] = m;
-            await db.waitForMessage(id);
-            if (!ready() || m.unsent || !identical(_active[id], m)) {
-              throw const SxException('xftpOffline');
-            }
-            if (part != null && plan != null) {
-              await db.put('kv', XftpCheckpoint.key(part), plan.record(part.index + 1));
-              recorded = true;
+            };
+            if (part != null) {
+              if (plan == null) throw const SxException('xftpIncomplete');
+              // Publish the row to the UI only after the SDK lookup marker
+              // and the new high-water mark have committed with it.
+              reservation = await db.stageXftpIntent(fields, XftpCheckpoint.key(part),
+                  part.index == 0 ? null : plan.record(part.index),
+                  plan.record(part.index + 1), current: ready);
+              if (reservation == null) throw const SxException('xftpIncomplete');
+              if (!ready() || db.deleting.contains(id)) throw const SxException('xftpOffline');
+              final state = _core.state;
+              if (state.msgs(peer) == null) state.messages[peer] = state.list<Msg>();
+              final m = _track(Msg(state.map(fields)));
+              if (m.unsent || m['xfIntent'] != fields['xfIntent'] ||
+                  !part.matchesRow(m, peer, true)) {
+                throw const SxException('xftpIncomplete');
+              }
+              _active[id] = row = m;
+            } else {
+              final m = _core.addMsg(fields);
+              _active[id] = row = m;
+              await db.waitForMessage(id);
               if (!ready() || m.unsent || !identical(_active[id], m)) {
                 throw const SxException('xftpOffline');
               }
@@ -610,25 +628,27 @@ class XftpTransfers {
         // source and its durable identity. Only read the SDK history.
         return row;
       }
-      if (recorded && !session.closed && plan != null && part != null) {
+      if (part != null) {
+        // This path is strictly pre-submit. Never erase a later writer's
+        // progress or its ciphertext if a bridge result was lost.
+        final staged = reservation;
         try {
-          final key = XftpCheckpoint.key(part);
-          if (part.index == 0) {
-            await db.del('kv', key);
-          } else {
-            await db.put('kv', key, plan.record(part.index));
+          if (staged != null && await db.cancelXftpIntent(staged) && !session.closed) {
+            _core.state.msgs(peer)?.removeWhere((item) => item.id == id);
           }
+          if (await db.hasMsg(id)) file = null;
         } catch (_) {
-          // A conservative high-water mark prevents any accidental replay.
+          file = null;
         }
-      }
-      final m = row;
-      if (m != null && !session.closed && identical(_active[id], m)) {
-        m.unsent = true;
-        _core.state.msgs(peer)?.removeWhere((item) => item.id == id);
-        try {
-          await db.delMsg(id);
-        } catch (_) {}
+      } else {
+        final m = row;
+        if (m != null && !session.closed && identical(_active[id], m)) {
+          m.unsent = true;
+          _core.state.msgs(peer)?.removeWhere((item) => item.id == id);
+          try {
+            await db.delMsg(id);
+          } catch (_) {}
+        }
       }
       if (file != null) {
         try {

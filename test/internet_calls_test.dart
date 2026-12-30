@@ -725,7 +725,7 @@ void main() {
     a.core.hangUp();
   }, timeout: const Timeout(Duration(seconds: 65)));
 
-  for (final mode in ['allow', 'decline', 'tls', 'hot', 'hotOneSided', 'onion', 'onionAckLoss', 'forced', 'forcedOffline', '227 video recovery']) {
+  for (final mode in ['allow', 'decline', 'tls', 'hot', 'hotOneSided', 'onion', 'onionAckLoss', 'forced', 'forcedOffline', '227 video recovery', '230 delayed video EOF']) {
   test(
     'direct 190 Maximum Tor signaling and isolated chat: $mode',
     () async {
@@ -795,7 +795,8 @@ void main() {
           throwsStateError,
         );
       }
-      final recoverVideo = mode == '227 video recovery';
+      final delayedEof = mode == '230 delayed video EOF';
+      final recoverVideo = mode == '227 video recovery' || delayedEof;
       final proxy = AudioProxy(allowReset: mode == 'onionAckLoss');
       await proxy.start();
       addTearDown(proxy.close);
@@ -860,6 +861,7 @@ void main() {
           });
           addTearDown(speaking.cancel);
           for (var loss = 1; loss <= 3; loss++) {
+            if (delayedEof && loss == 3) break;
             // The first loopback tunnel carries audio. Cut only the most
             // recent video tunnel, including both ends of the proxy.
             proxy.cutVideo();
@@ -881,6 +883,56 @@ void main() {
             b.core.calls.video!.toggle();
             await waitFor(() => a.core.calls.video!.remote.value != null &&
                 b.core.calls.video!.remote.value != null, 4000);
+          }
+          if (delayedEof) {
+            // Both the original recipient and the caller can see the
+            // failure first. Delay EOF until every announcement was sent.
+            for (final callerFirst in [true, false]) {
+              final first = callerFirst ? a : b;
+              final latePeer = callerFirst ? b : a;
+              final opened = proxy.sockets.length;
+              final release = proxy.splitVideo(callerFirst: callerFirst);
+              await waitFor(() => first.core.rtc.canRetryTorVideo, 4000);
+              expect(latePeer.core.rtc.canRetryTorVideo, false);
+              var sent = 0;
+              first.mesh.sealHook = (tag, bytes) async {
+                final msg = convert.jsonDecode(convert.utf8.decode(bytes)) as Map;
+                if (msg['k'] == 'video193') sent++;
+                return first.mesh.sig.signalSeal(tag, bytes);
+              };
+              expect(first.core.rtc.retryTorVideo(session), true);
+              await waitFor(() => latePeer.core.rtc.torReport!['torVideoDeferred'] == true);
+              await waitFor(() => sent == 3, 9000);
+              await pause(250);
+              first.mesh.sealHook = null;
+              expect(latePeer.state.call?['reserveRoute'], 'Tor · Onion Video');
+              expect(latePeer.core.rtc.torReport!['torVideoDeferred'], true);
+              expect(proxy.sockets.length, opened);
+              final heard = voiceB.played.length;
+              release();
+              await waitFor(() => a.state.call?['reserveRoute'] == 'Tor · Onion Video' &&
+                  b.state.call?['reserveRoute'] == 'Tor · Onion Video' &&
+                  proxy.sockets.length == opened + 2, 5000);
+              await waitFor(() => voiceB.played.length > heard);
+              for (final u in [a, b]) {
+                final report = u.core.rtc.torReport!;
+                expect(report['torVideoDeferred'], false);
+                expect(report['torVideoRetrying'], false);
+                expect(report['torConnections'], 1);
+                expect(report['torAudioDrops'], 0);
+                expect(report['torVideoManual'], callerFirst ? 1 : 2);
+                expect(u.state.call?.id, session);
+              }
+              expect(cameraA.starts, 3);
+              expect(cameraB.starts, 3);
+              expect(cameraA.stops, 3);
+              expect(cameraB.stops, 3);
+            }
+            speaking.cancel();
+            proxy.expectHangup();
+            a.core.hangUp();
+            await waitFor(() => proxy.removed == 6);
+            return;
           }
           a.core.calls.video!.toggle();
           await pause(150);
@@ -1040,6 +1092,7 @@ void main() {
       expect(y.port(), 9150);
       a.core.hangUp();
     },
+    timeout: mode == '230 delayed video EOF' ? const Timeout(Duration(seconds: 55)) : null,
   );
 
   }
