@@ -3,11 +3,12 @@ part of 'app_database.dart';
 /// No captions, message text, transfer credentials, thumbnails or paths.
 typedef AttachmentInfo = ({
   String peer, String id, String kind, String name, int size, int ts,
-  bool incoming, bool repeated, String? blob,
+  bool incoming, bool repeated, String? blob, String transfer,
 });
 
 class FileSummary {
   int count = 0, bytes = 0, sent = 0, received = 0, repeated = 0;
+  int matches = 0;
   final recent = <AttachmentInfo>[];
 }
 
@@ -21,19 +22,24 @@ extension AttachmentInventory on Db {
     String query = '',
     String? kind,
     int limit = 60,
+    (int, String)? after,
+    int minBytes = 0,
+    int since = 0,
+    String? transfer,
+    bool oldestFirst = false,
   }) async {
     final result = FileSummary();
     final blobs = <String>{};
     final terms = query.toLowerCase().split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
     void trim() {
       result.recent.sort((a, b) {
-        final order = b.ts.compareTo(a.ts);
+        final order = oldestFirst ? a.ts.compareTo(b.ts) : b.ts.compareTo(a.ts);
         return order == 0 ? b.id.compareTo(a.id) : order;
       });
       if (result.recent.length > limit) result.recent.length = limit;
     }
     if (!current()) return null;
-    await for (final page in _pages(peer)) {
+    await for (final page in _filePages(peer, current)) {
       if (!current()) return null;
       for (final row in page) {
         final id = row['id'] as String;
@@ -68,11 +74,31 @@ extension AttachmentInventory on Db {
         } else {
           result.sent += size;
         }
-        if (kind != null && kind != type) continue;
+        final timestamp = (row['ts'] as num?)?.toInt() ?? 0;
+        final status = row['status'];
+        final phase = row['xfFailed'] == true || status == 'failed' ||
+            status == 'xftpFailed' ? 'failed' :
+            row['xfSaved'] == true || status == 'xftpSent' ||
+            status == 'delivered' || status == 'read' ||
+            (incoming && stored != null && status == 'received')
+                ? 'done' : 'other';
+        if (timestamp < since || size < minBytes ||
+            (transfer != null && phase != transfer) ||
+            (kind != null && kind != type)) {
+          continue;
+        }
         final label = name.toLowerCase();
         if (!terms.every(label.contains)) continue;
+        if (after != null) {
+          final cmp = timestamp.compareTo(after.$1);
+          if ((oldestFirst ? cmp : -cmp) < 0 ||
+              (cmp == 0 && id.compareTo(after.$2) <= 0)) {
+            continue;
+          }
+        }
+        result.matches++;
         result.recent.add((peer: peer, id: id, kind: type, name: name,
-            size: size, ts: (row['ts'] as num?)?.toInt() ?? 0,
+            size: size, ts: timestamp, transfer: phase,
             incoming: incoming, repeated: duplicate, blob: stored));
       }
       if (result.recent.length > limit) trim();

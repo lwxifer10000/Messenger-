@@ -2033,7 +2033,12 @@ abstract class _Base {
         await _recoverUnlistedChats();
       }
       await recoverOutbox(reset: restored);
-      if (restored) await db.fileChecks(reset: true);
+      if (restored) {
+        await db.migrateFileChecks(
+          state.chats.where((c) => c.type == 'direct').map((c) => c.id),
+          restored: true,
+        );
+      }
       if (state.settings.maximum) await _pinTorOutbox();
       // Serialize local recovery with incoming chunks, without waiting for a peer.
       if (restored) {
@@ -2099,6 +2104,7 @@ abstract class _Base {
         await rtc._restore(false);
         await mobile._restore(false);
         await xftp._restoreChecks();
+        xftp._startMigration();
       }
     }
     state.ready = true;
@@ -2391,6 +2397,7 @@ abstract class _Base {
     }
     typingTimers.clear();
     state.livePositions.clear();
+    await xftp._migration;
     await dbOrNull?.close();
   }
 

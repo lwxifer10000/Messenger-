@@ -115,3 +115,32 @@ Future<void> deleteMedia(String? path) async {
     _playbackFiles.remove(path);
   } catch (_) {}
 }
+
+// Only abandoned player files created by newMediaPath. Never recurse, follow
+// links, touch a current player, or inspect a chat's original attachment.
+Future<int> stalePlaybackBytes({bool purge = false, Directory? directory}) async {
+  final dir = directory ?? await _root();
+  if (await FileSystemEntity.type(dir.path, followLinks: false) !=
+      FileSystemEntityType.directory) {
+    return 0;
+  }
+  // M4A names may be unsent recordings. Never sweep that extension.
+  final owned = RegExp(r'^[a-f0-9]{32}(\.(mp4|webm|mov|3gp|mkv|mp3|ogg|wav))?$');
+  final before = DateTime.now().subtract(const Duration(days: 1));
+  var bytes = 0;
+  await for (final entry in dir.list(followLinks: false)) {
+    if (entry is! File || !owned.hasMatch(entry.uri.pathSegments.last)) continue;
+    try {
+      final info = await entry.stat();
+      if (info.type != FileSystemEntityType.file ||
+          !info.modified.isBefore(before) || _playbackFiles.contains(entry.path)) {
+        continue;
+      }
+      if (purge) await entry.delete();
+      bytes += info.size;
+    } on FileSystemException {
+      continue;
+    }
+  }
+  return bytes;
+}

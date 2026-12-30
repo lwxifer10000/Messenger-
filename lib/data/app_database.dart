@@ -8,6 +8,7 @@ import '../mesh/native_mesh_bridge.dart';
 import '../util/byte_encoding.dart';
 import '../crypto/database_vault.dart';
 
+part 'file_catalog.dart';
 part 'history_cursor.dart';
 part 'attachment_inventory.dart';
 
@@ -240,6 +241,7 @@ class Db {
 
   // Keep the write order for each message even when vault operations finish
   // out of order. An index never contains the message or its recipient.
+  int _catalogRevision = 0;
   final _writes = <String, Future<void>>{};
   static const _prefix = 'outbox';
   Future<void> _ordered(String id, Future<void> Function() task) {
@@ -270,7 +272,8 @@ class Db {
     for (final key in await keysByPrefix('transfers', 'xf219')) {
       final id = key.substring('xf219/'.length);
       final row = await get('messages', id);
-      if (row is HistoryRow && row['id'] == id && tracksFile(row)) {
+      if (row is HistoryRow && row['id'] == id &&
+          (tracksFile(row) || (reset && row['deliveryRoute'] == 'xftp'))) {
         if (reset) {
           // A later history load must not revive an old native item.
           row['xfDetached'] = true;
@@ -405,10 +408,15 @@ class Db {
     final id = m['id'] as String;
     final bytes = utf8(jsonEncode(m));
     final pending = isPendingMessage(m);
+    final catalogPeer = m['att'] is Map ? m['chatId'] as String? : null;
     final file = m['deliveryRoute'] == 'xftp';
     final tracking = file && tracksFile(m);
     return _ordered(id, () async {
       if (pending) await put('kv', '$_prefix/$id', true);
+      if (catalogPeer != null) {
+        _catalogRevision++;
+        await _addReference(catalogPeer, id);
+      }
       if (tracking) await put('transfers', 'xf219/$id', true);
       await putBin('messages', id, bytes, idx: m['chatId'] as String?);
       if (m['from'] == 'system' && m['callRecord'] is Map) {
@@ -560,13 +568,19 @@ class Db {
     final list = rows.values.toList();
     num ts(HistoryRow m) => m['ts'] is num ? m['ts'] as num : 0;
     final native = _nativePages != null;
+    if (native) {
+      // The native tie-breaker is independent of insertion order.
+      list.sort((a, b) {
+        final c = ts(a).compareTo(ts(b));
+        return c != 0 ? c : (a['id'] as String).compareTo(b['id'] as String);
+      });
+      return list;
+    }
     final order = [for (var i = 0; i < list.length; i++) i]
       ..sort((a, b) {
         final c = ts(list[a]).compareTo(ts(list[b]));
         if (c != 0) return c;
-        return native
-            ? (list[a]['id'] as String).compareTo(list[b]['id'] as String)
-            : a.compareTo(b);
+        return a.compareTo(b);
       });
     return [for (final i in order) list[i]];
   }

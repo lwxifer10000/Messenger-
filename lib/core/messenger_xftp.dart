@@ -295,6 +295,23 @@ class XftpTransfers {
     }
   }
 
+  Future<void>? _migration;
+  void _startMigration() {
+    final session = _core._delivery;
+    final db = _core.db;
+    _migration = () async {
+      try {
+        if (await db.get('kv', 'xfMigration220') == true || session.closed) return;
+        final peers = _core.state.chats.where((c) => c.type == 'direct').map((c) => c.id);
+        await db.migrateFileChecks(peers, restored: false, stopped: () => session.closed);
+        if (!session.closed) await _restoreChecks();
+      } catch (_) {
+        // Leave the migration marker unset on failure. History remains usable.
+        if (!session.closed) diagLog('XFTP recovery scan deferred');
+      }
+    }();
+  }
+
   Future<void> _restoreChecks() async {
     final session = _core._delivery;
     for (final row in await _core.db.fileChecks(reset: false)) {
@@ -511,7 +528,10 @@ class XftpTransfers {
           }) ??
           false;
     }
-    if (m['deliveryRoute'] != 'xftp' || m['xfDetached'] == true) return false;
+    if (m['deliveryRoute'] != 'xftp' ||
+        (m['xfDetached'] == true && m['xfSaved'] != true)) {
+      return false;
+    }
     if (m.from != 'me' && m['xfSaved'] != true) {
       m.remove('xfFailed');
       await _poll(m, accept: true);

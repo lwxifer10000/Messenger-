@@ -1,17 +1,23 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:ui' as ui;
 
+import 'package:crypto/crypto.dart' show sha256;
+import 'package:flutter/foundation.dart' show compute;
 import 'package:material_ui/material_ui.dart';
+import '../ui_request_state.dart' as requests;
 
 import '../../core/app_state.dart';
 import '../../core/direct_document.dart' show documentChannel;
 import '../../core/messenger_core.dart' show Core;
 import '../../data/app_database.dart';
-import '../../data/attachment_file_cache.dart' show playbackEpoch;
+import '../../data/attachment_file_cache.dart' show playbackEpoch, stalePlaybackBytes;
 import '../../translations.dart';
 import '../shared_widgets.dart';
 import 'chat_document.dart' show fileSizeLabel, transferTime;
 import 'outbox_sheet.dart';
+
+String _digest(List<int> data) => sha256.convert(data).toString();
 
 String _tr(String ro, String en) => locale.value == 'ro' ? ro : en;
 
@@ -44,13 +50,22 @@ class _TransferCenterState extends State<TransferCenter> {
       if (!current()) return;
       final chat = core.chatOf(item.peer);
       if (chat == null || !visible(chat) || hidden(chat, item.id)) continue;
+      ui.ImmutableBuffer? buffer;
+      ui.ImageDescriptor? descriptor;
       ui.Codec? codec;
       try {
         final bytes = await core.db.getBin('blobs', item.blob!);
         if (!current()) return;
         if (bytes == null || bytes.length != item.size) continue;
-        codec = await ui.instantiateImageCodec(bytes,
-            targetWidth: 160, targetHeight: 160, allowUpscaling: false);
+        buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+        descriptor = await ui.ImageDescriptor.encoded(buffer);
+        final w = descriptor.width, h = descriptor.height;
+        if (!current() || w < 1 || h < 1 || w * h > 32000000) continue;
+        final scale = 160 / (w > h ? w : h);
+        codec = await descriptor.instantiateCodec(
+          targetWidth: scale >= 1 ? w : (w * scale).round().clamp(1, 160),
+          targetHeight: scale >= 1 ? h : (h * scale).round().clamp(1, 160),
+        );
         final frame = await codec.getNextFrame();
         if (!current() || !visible(chat) || hidden(chat, item.id)) {
           frame.image.dispose();
@@ -61,10 +76,67 @@ class _TransferCenterState extends State<TransferCenter> {
         // An unavailable preview must not prevent other files from opening.
       } finally {
         codec?.dispose();
+        descriptor?.dispose();
+        buffer?.dispose();
       }
     }
   }
   (int, int)? traffic;
+  (int, int, int)? storage;
+  int stale = 0;
+  bool confirmClean = false, selecting = false, large = false, month = false;
+  bool oldest = false;
+  String? phase;
+  final picked = <String>{};
+  final hashes = <String, String>{};
+  final pages = <(int, String)>[];
+  static const pageSize = 24;
+  int order(AttachmentInfo a, AttachmentInfo b) {
+    final c = oldest ? a.ts.compareTo(b.ts) : b.ts.compareTo(a.ts);
+    return c == 0 ? a.id.compareTo(b.id) : c;
+  }
+
+  void selectOrOpen(AttachmentInfo item) {
+    final chat = core.chatOf(item.peer);
+    if (chat == null || !visible(chat) || hidden(chat, item.id)) return;
+    if (selecting) {
+      setState(() {
+        if (!picked.add(item.id)) picked.remove(item.id);
+      });
+      return;
+    }
+    requests.ui.searchTarget = (chat: item.peer, message: item.id);
+    open(item.peer);
+  }
+
+  void filter(void Function() change) {
+    setState(change);
+    if (scanned) unawaited(scan());
+  }
+
+  Future<void> clean() async {
+    if (!allowed || running) return;
+    if (!confirmClean) {
+      setState(() => confirmClean = true);
+      return;
+    }
+    final ticket = generation;
+    setState(() => running = true);
+    try {
+      await stalePlaybackBytes(purge: true);
+      final left = await stalePlaybackBytes();
+      if (mounted && ticket == generation) setState(() => stale = left);
+    } catch (_) {
+      if (mounted && ticket == generation) setState(() => failed = true);
+    } finally {
+      if (mounted && ticket == generation) {
+        setState(() {
+          confirmClean = false;
+          running = false;
+        });
+      }
+    }
+  }
   bool running = false, failed = false, scanned = false;
   String? selected, kind;
   late final AppLifecycleListener life;
@@ -93,9 +165,14 @@ class _TransferCenterState extends State<TransferCenter> {
     search.clear();
     setState(() {
       traffic = null;
+      storage = null;
+      stale = 0;
+      pickingReset();
       summaries.clear();
       running = scanned = failed = false;
-      selected = null;
+      selected = kind = phase = null;
+      month = large = oldest = false;
+      pages.clear();
     });
   }
 
@@ -120,15 +197,26 @@ class _TransferCenterState extends State<TransferCenter> {
     if (chat != null && visible(chat)) Navigator.pop(context, id);
   }
 
-  Future<void> scan() async {
+  void pickingReset() {
+    confirmClean = selecting = false;
+    picked.clear();
+    hashes.clear();
+  }
+
+  Future<void> scan({bool paging = false}) async {
     if (!allowed || running) return;
     final db = core.db;
     final ticket = ++generation;
     releaseImages();
+    if (!paging) pages.clear();
     final query = search.text.trim();
+    final since = month ? DateTime.now().subtract(const Duration(days: 30)).millisecondsSinceEpoch : 0;
     bool current() => ticket == generation && allowed && identical(core.dbOrNull, db);
     setState(() {
       traffic = null;
+      storage = null;
+      stale = 0;
+      pickingReset();
       summaries.clear();
       running = true;
       scanned = failed = false;
@@ -145,6 +233,23 @@ class _TransferCenterState extends State<TransferCenter> {
         // Traffic counters are optional and independent of file history.
       }
       if (!current()) return;
+      try {
+        final data = await documentChannel.invokeMethod<Object?>('appStorage')
+            .timeout(const Duration(seconds: 2));
+        if (!current()) return;
+        if (data case [int used, int cache, int free]) storage = (used, cache, free);
+      } catch (_) {
+        // Storage accounting is optional.
+      }
+      try {
+        if (!current()) return;
+        final bytes = Platform.isAndroid ? await stalePlaybackBytes().timeout(const Duration(seconds: 1)) : 0;
+        if (!current()) return;
+        stale = bytes;
+      } catch (_) {
+        // Some platforms have no player cache.
+      }
+      if (!current()) return;
       final chats = state.chats.toList();
       for (final chat in chats) {
         if (!current()) return;
@@ -152,19 +257,39 @@ class _TransferCenterState extends State<TransferCenter> {
         final data = await db.fileSummary(chat.id,
             current: () => current() && visible(chat),
             hidden: (id) => hidden(chat, id),
-            query: query, kind: kind);
+            query: query, kind: kind, oldestFirst: oldest, transfer: phase,
+            since: since, minBytes: large ? 10485760 : 0, limit: pageSize,
+            after: pages.lastOrNull);
         if (!current()) return;
         if (data != null && data.count > 0 && visible(chat)) {
           summaries[chat.id] = data;
         }
       }
+      if (!current()) return;
+      final listed = summaries.values.expand((s) => s.recent).toList()..sort(order);
+      final window = listed.take(pageSize).toList();
+      final sizes = <int, int>{};
+      for (final item in window) {
+        sizes[item.size] = (sizes[item.size] ?? 0) + 1;
+      }
+      for (final item in window) {
+        if (!current()) return;
+        if (sizes[item.size] == 1 || item.blob == null || item.size > 20971520) continue;
+        final chat = core.chatOf(item.peer);
+        if (chat == null || !visible(chat) || hidden(chat, item.id)) continue;
+        try {
+          final bytes = await db.getBin('blobs', item.blob!);
+          if (!current()) return;
+          if (bytes == null || bytes.length != item.size) continue;
+          final hash = await compute(_digest, bytes);
+          if (!current()) return;
+          hashes[item.id] = hash;
+        } catch (_) {
+          // A missing blob cannot be counted as verified duplicate content.
+        }
+      }
       if (current() && kind == 'image' && state.settings['hidePreviews'] != true) {
-        final photos = [
-          for (final s in summaries.values)
-            for (final f in s.recent)
-              if (f.blob != null && f.size <= 4 * 1024 * 1024) f,
-        ]..sort((a, b) => b.ts.compareTo(a.ts));
-        await preview(photos.take(9).toList(), current);
+        await preview(window.where((f) => f.blob != null && f.size <= 4194304).toList(), current);
       }
     } catch (_) {
       if (current()) failed = true;
@@ -214,7 +339,17 @@ class _TransferCenterState extends State<TransferCenter> {
         for (final e in totals)
           for (final item in e.value.recent)
             if (!hidden(chats[e.key]!, item.id)) item,
-      ]..sort((a, b) => b.ts.compareTo(a.ts));
+      ]..sort(order);
+      final window = recent.take(pageSize).toList();
+      final chosen = window.where((f) => picked.contains(f.id));
+      final sum = chosen.fold<int>(0, (n, f) => n + f.size);
+      final more = totals.fold<int>(0, (n, e) => n + e.value.matches) > pageSize;
+      final seen = <String>{};
+      final duplicates = <String>{
+        for (final f in window)
+          if (hashes[f.id] case final hash?)
+            if (!seen.add(hash)) hash,
+      };
       final types = <String?, String>{
         null: _tr('Toate', 'All'), 'image': _tr('Foto', 'Photos'),
         'video': 'Video', 'audio': 'Audio', 'file': _tr('Fișiere', 'Files'),
@@ -253,6 +388,14 @@ class _TransferCenterState extends State<TransferCenter> {
               'On-demand local scan. Sizes describe attachments in history. Network overhead and free disk space are excluded.')),
           if (traffic case (final rx, final tx))
             RSheetText('${_tr("Trafic total al aplicației de la pornirea telefonului", "App traffic since device boot")} · ↓ ${fileSizeLabel(rx)} · ↑ ${fileSizeLabel(tx)}'),
+          if (storage case (final used, final cache, final free))
+            RSheetText('${_tr("Date aplicație", "App data")} ${fileSizeLabel(used)} · ${_tr("din care cache", "including cache")} ${fileSizeLabel(cache)} · ${_tr("Liber", "Free")} ${fileSizeLabel(free)}'),
+          if (stale > 0)
+            RBtn(text: confirmClean ? _tr('Confirmă ștergerea copiilor temporare', 'Confirm temporary copy removal')
+                : '${_tr("Copii de redare inactive de peste 24 h", "Unused playback copies over 24 h")} · ${fileSizeLabel(stale)}',
+              onTap: running ? null : clean),
+          if (confirmClean)
+            RBtn(text: t('cancel'), onTap: running ? null : () => setState(() => confirmClean = false)),
           RField(hint: _tr('Caută în numele fișierelor', 'Search file names'),
             controller: search, privateInput: true, enabled: !running,
             onSubmitted: (_) => scan()),
@@ -264,6 +407,17 @@ class _TransferCenterState extends State<TransferCenter> {
                   setState(() => kind = e.key);
                   if (scanned) unawaited(scan());
                 }),
+          ]),
+          Wrap(spacing: 6, runSpacing: 4, children: [
+            for (final (label, activeFilter, change) in <(String, bool, void Function())>[
+              (_tr('30 zile', '30 days'), month, () => month = !month),
+              ('≥ 10 MiB', large, () => large = !large),
+              (_tr('Finalizate', 'Completed'), phase == 'done', () => phase = phase == 'done' ? null : 'done'),
+              (_tr('Eșuate', 'Failed'), phase == 'failed', () => phase = phase == 'failed' ? null : 'failed'),
+              (_tr('Vechi întâi', 'Oldest first'), oldest, () => oldest = !oldest),
+            ])
+              RBtn(sm: true, text: label, kind: activeFilter ? RBtnKind.primary : RBtnKind.ghost,
+                onTap: running ? null : () => filter(change)),
           ]),
           if (selected != null)
             RBtn(text: _tr('Toate conversațiile', 'All conversations'),
@@ -288,25 +442,46 @@ class _TransferCenterState extends State<TransferCenter> {
                   if (e.value.repeated > 0)
                     '${_tr("Referințe repetate", "Repeated references")} · ${e.value.repeated}',
                 ].join(' · ')),
-                onTap: () {
+                onTap: running ? null : () {
                   selected = e.key;
                   unawaited(scan());
                 }),
+            if (window.isNotEmpty)
+              RBtn(sm: true, text: selecting
+                  ? '${_tr("Gata", "Done")} · ${chosen.length} · ${fileSizeLabel(sum)}'
+                  : _tr('Selectează mai multe', 'Select multiple'),
+                onTap: () => setState(() { selecting = !selecting; picked.clear(); })),
             if (thumbs.isNotEmpty && state.settings['hidePreviews'] != true)
               Wrap(spacing: 6, runSpacing: 6, children: [
-                for (final item in recent.take(60))
+                for (final item in window)
                   if (thumbs[item.id] case final image?)
                     Semantics(button: true, label: chats[item.peer]!.name,
-                      child: GestureDetector(onTap: () => open(item.peer),
+                      child: GestureDetector(onTap: () => selectOrOpen(item),
                         child: ClipRRect(borderRadius: BorderRadius.circular(12),
                           child: RawImage(image: image, width: 82, height: 82, fit: BoxFit.cover)))),
               ]),
-            RSection(_tr('Rezultate recente', 'Recent matches')),
-            for (final item in recent.take(60))
+            RSection('${_tr("Rezultate", "Matches")} · ${pages.length + 1}'),
+            for (final item in window)
               REntry(item.kind == 'image' ? LucideIcons.picture : LucideIcons.folder,
                 item.name.isEmpty ? types[item.kind]! : item.name,
-                subtitle: RHint('${chats[item.peer]!.name} · ${types[item.kind]} · ${fileSizeLabel(item.size)}'),
-                onTap: () => open(item.peer)),
+                trailing: selecting ? RBadge(picked.contains(item.id) ? '✓' : '○') : null,
+                subtitle: RHint([
+                  chats[item.peer]!.name, types[item.kind]!, fileSizeLabel(item.size),
+                  if (item.ts > 0 && item.ts < 8640000000000000)
+                    DateTime.fromMillisecondsSinceEpoch(item.ts).toString().split(' ').first,
+                  if (duplicates.contains(hashes[item.id])) _tr('Conținut identic', 'Identical content'),
+                ].join(' · ')),
+                onTap: () => selectOrOpen(item)),
+            if (pages.isNotEmpty)
+              RBtn(text: _tr('Pagina anterioară', 'Previous page'), onTap: () {
+                pages.removeLast();
+                unawaited(scan(paging: true));
+              }),
+            if (window.isNotEmpty && more)
+              RBtn(text: _tr('Pagina următoare', 'Next page'), onTap: () {
+                pages.add((window.last.ts, window.last.id));
+                unawaited(scan(paging: true));
+              }),
           ],
           RBtn(text: t('close'), kind: RBtnKind.ghost, onTap: () => Navigator.pop(context)),
         ],

@@ -15,6 +15,56 @@ HistoryRow document(int n) => {
 
 void main() {
   setUpAll(setUpGoldens);
+
+  test('220 encrypted catalog pages, ties, updates, deletion and filters', () async {
+    final raw = MemoryRawStore();
+    final vault = Vault(List.filled(32, 7));
+    final db = Db(raw, vault);
+    addTearDown(db.close);
+    for (var i = 0; i < 80; i++) {
+      await db.putMsg({...document(i), 'ts': i ~/ 2, 'status': i.isEven ? 'delivered' : 'failed'});
+    }
+    final ids = <String>{};
+    (int, String)? cursor;
+    for (var i = 0; i < 4; i++) {
+      final result = (await db.fileSummary('peer', current: () => true,
+          hidden: (_) => false, after: cursor, limit: 24))!;
+      for (final f in result.recent) {
+        expect(ids.add(f.id), isTrue);
+      }
+      final last = result.recent.last;
+      cursor = (last.ts, last.id);
+    }
+    expect(ids.length, 80);
+    expect(await db.get('kv', 'fileRefs220/peer'), hasLength(80));
+    await db.delMsg('doc78');
+    await db.putMsg({...document(81), 'status': 'delivered'});
+    final newer = (await db.fileSummary('peer', current: () => true,
+        hidden: (_) => false, since: 37, transfer: 'done'))!;
+    expect(newer.recent.map((f) => f.id), ['doc81', 'doc76', 'doc74']);
+    final big = (await db.fileSummary('peer', current: () => true,
+        hidden: (_) => false, minBytes: 101))!;
+    expect(big.matches, 0);
+  });
+
+  test('220 legacy XFTP markers recover once and detach on restore', () async {
+    final db = Db(MemoryRawStore(), Vault(List.filled(32, 8)));
+    addTearDown(db.close);
+    final file = {...document(1), 'deliveryRoute': 'xftp', 'status': 'xftpSending',
+      'xfFile': 5, 'xfItem': 8, 'xfLane': 7};
+    await db.putMsg(file);
+    await db.del('transfers', 'xf219/doc1');
+    await db.migrateFileChecks(['peer'], restored: false);
+    await db.migrateFileChecks(['peer'], restored: false);
+    expect((await db.fileChecks(reset: false)).single['xfFile'], 5);
+    await db.del('transfers', 'xf219/doc1');
+    await db.migrateFileChecks(['peer'], restored: true);
+    expect(await db.fileChecks(reset: false), isEmpty);
+    final saved = await db.get('messages', 'doc1') as Map;
+    expect(saved['xfDetached'], true);
+    expect(saved['xfLane'], isNull);
+    expect(saved['att'], file['att']);
+  });
   test('219 encrypted inventory filters recalled, hidden and missing items', () async {
     final db = Db(MemoryRawStore(), Vault(List.filled(32, 4)));
     addTearDown(db.close);

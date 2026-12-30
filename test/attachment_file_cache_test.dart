@@ -45,6 +45,25 @@ void main() {
     messenger.setMockMethodCallHandler(channel, null);
     cache.deleteSync(recursive: true);
   });
+  test('220 manual cleanup spares drafts, links, recent files and active players', () async {
+    final old = DateTime.now().subtract(const Duration(days: 3));
+    final abandoned = await File(await newMediaPath('.mp4')).writeAsString('old');
+    final draft = await File(await newMediaPath('.m4a')).writeAsString('draft');
+    final recent = await File(await newMediaPath('.mp4')).writeAsString('new');
+    final active = File(await writeMedia(Uint8List(5), 'video/mp4'));
+    final link = await Link(await newMediaPath('.mp4')).create(draft.path);
+    for (final file in [abandoned, draft, active]) {
+      await file.setLastModified(old);
+    }
+    expect(await stalePlaybackBytes(), 3);
+    expect(await abandoned.exists(), isTrue);
+    expect(await stalePlaybackBytes(purge: true), 3);
+    expect(await abandoned.exists(), isFalse);
+    for (final entity in [draft, active, recent, link]) {
+      expect(await entity.exists(), isTrue);
+    }
+    await revokePlayback();
+  });
   test(
     'locking purges player copies and refuses late writes without deleting drafts',
     () async {

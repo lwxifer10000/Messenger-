@@ -340,6 +340,20 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
 
     @Suppress("DEPRECATION")
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        if (call.method == "appStorage") {
+            val ctx = application
+            worker.execute {
+                val sizes = runCatching {
+                    val manager = ctx.getSystemService(android.app.usage.StorageStatsManager::class.java)
+                    val stats = requireNotNull(manager).queryStatsForUid(
+                        android.os.storage.StorageManager.UUID_DEFAULT, android.os.Process.myUid()
+                    )
+                    listOf(stats.dataBytes, stats.cacheBytes, ctx.filesDir.usableSpace)
+                }.getOrNull()
+                main.post { result.success(sizes) }
+            }
+            return
+        }
         if (call.method == "appTraffic") {
             val uid = android.os.Process.myUid()
             val rx = android.net.TrafficStats.getUidRxBytes(uid)
