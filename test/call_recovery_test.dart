@@ -92,6 +92,8 @@ int _testElapsed = 100000;
 
 class _Phone {
   _Phone({
+    Future<void> Function()? microphone,
+    Future<bool> Function(String, String)? negotiate,
     int Function()? elapsedMs,
     bool video = true,
     bool repair = false,
@@ -100,6 +102,8 @@ class _Phone {
     DirectConfig? config,
   }) {
     calls = Calls(
+      ensureMic: microphone ?? () async {},
+      beforeMedia: negotiate,
       elapsedMs: elapsedMs ?? () => _testElapsed,
       state: state,
       allowWifiHandover: (_) => handover,
@@ -254,6 +258,30 @@ void main() {
       await end(tester);
     });
   }
+
+  testWidgets('219 stalled microphone cannot activate after timeout', (tester) async {
+    final permission = Completer<void>();
+    final phone = _Phone(microphone: () => permission.future);
+    await a.calls.start('b');
+    await phone.calls.onSignal('a', a.signals.first);
+    final answer = phone.calls.accept();
+    await tester.pump(const Duration(seconds: 45));
+    await answer;
+    expect(phone.state.call?.reason, 'mic');
+    permission.complete();
+    await tester.pump(const Duration(seconds: 1));
+    expect(phone.state.call, isNull);
+    await end(tester);
+  });
+
+  testWidgets('219 failed negotiation closes the accepted call', (tester) async {
+    final phone = _Phone(negotiate: (_, _) async => throw StateError('offline'));
+    await a.calls.start('b');
+    await phone.calls.onSignal('a', a.signals.first);
+    await phone.calls.accept();
+    expect(phone.state.call?.reason, 'unreachable');
+    await end(tester);
+  });
 
   testWidgets('video invitation starts only the consenting caller camera', (
     tester,

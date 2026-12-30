@@ -108,6 +108,11 @@ class MobileFallback {
   bool _enabled = false, _polling = false, _closed = false;
   bool failed = false;
   int _lastSync = 0, _lastProbeScan = 0;
+  int? _lastSuccessfulPoll;
+  int? get syncAgeSeconds {
+    final at = _lastSuccessfulPoll;
+    return at == null ? null : max(0, _retryClock.elapsedMilliseconds - at) ~/ 1000;
+  }
   bool _background = false;
   bool _all = true;
   final _exceptions = <String>{};
@@ -1311,6 +1316,7 @@ class MobileFallback {
       'lastSubmit=$_lastSubmit receiptAgeSeconds=${age(_lastProof)} blockedPeers=${_quotaUntil.values.where((t) => t > now()).length}',
       'path211=$deliveryStage lowPower=$_lowPower suspended=$suspended pendingJoins=${_retryJoin.length} pendingReplay=${_pendingInbox.length}',
       'fileChecks=${_core.xftp._timers.length} fileBackoffs=${_core.xftp._failures.length}',
+      'successfulPollAgeSeconds=${syncAgeSeconds ?? -1}',
       'timerWakes=$_timerWakes nativeWakes=$_nativeWakes intervalMs=$_interval frequentIdleWakes=$frequentWakes',
       'recentPeerProofs=${_proof209.keys.where(confirmedRecently).length} localRepairs=$_localRepairs209',
       'joining=${_invites.values.where((r) => r['peer'] != null).length} missingRoutes=${_missingRoute.length} pendingReplies=${_retryReply.length}',
@@ -2363,6 +2369,7 @@ class MobileFallback {
   }
 
   Future<void> _disable() async {
+    _lastSuccessfulPoll = null;
     _failedCommits = _commitAfter = 0;
     _volatileInbox.clear();
     if (!_autoConsent) clearPrivateRoutes();
@@ -3413,6 +3420,10 @@ class MobileFallback {
       if (!current()) return;
       _syncFailures = _retryAt = 0;
       _syncStage = 'ready';
+      if (torReady && !offline && _laneRetry.isEmpty) {
+        _lastSuccessfulPoll = _retryClock.elapsedMilliseconds;
+      }
+      if (torReady && !offline && _negotiating) _core.rtc._routeAvailable();
       if (_refreshTransfers && torReady && !offline) {
         _refreshTransfers = false;
         _core.xftp._routeRestored();

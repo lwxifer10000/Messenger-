@@ -36,7 +36,7 @@ class _RtcSession {
   int revision = 0, generation = -1, setupRequests = 0, setupWaits = 0;
   Stopwatch? lastAttempt, reopened;
   int quickRepairs = 0;
-  bool requestedRepair = false;
+  bool requestedRepair = false, waitingForRoute = false;
 
   final ready = Completer<bool>();
 }
@@ -479,13 +479,25 @@ class SimplexCalls {
 
   // Exactly one fresh ICE exchange after acceptance, even if both phones
   // observe failure at once. Only the original recipient can create an offer.
+  // Only release a wait caused by a missing route. Do not replay an offer
+  // or shorten the normal retry budget for an already submitted request.
+  void _routeAvailable() {
+    final s = _session;
+    if (s == null || !s.waitingForRoute || !_settingUp(s) ||
+        s.revision != 0 || !available(s.peer)) {
+      return;
+    }
+    _retrySetup(s);
+  }
+
   void _retrySetup(_RtcSession s) {
     if (!_settingUp(s) || s.revision != 0) return;
     s.retry?.cancel();
     _core.state.call = {...?_core.state.call, 'retryingIce': true};
     // Wi-Fi loss during acceptance may temporarily leave Android with no
     // validated default route. The call's original setup deadline still applies.
-    if (!available(s.peer)) {
+    s.waitingForRoute = !available(s.peer);
+    if (s.waitingForRoute) {
       final delay = s.setupWaits++ < 2 ? 300 : 900;
       s.retry = Timer(Duration(milliseconds: delay), () => _retrySetup(s));
       return;

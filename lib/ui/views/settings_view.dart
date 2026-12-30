@@ -1883,11 +1883,12 @@ class _SettingsViewState extends State<SettingsView> {
     final blocked = s.devCrypto || s.insecureStorage ||
         s.integrity.status == 'mismatch' || incomplete;
     final checkRoutes = enabled && tor && !incomplete && api.core.dbOrNull != null;
+    final hidden = {for (final c in s.chats) if (c.vaultHidden) c.id};
     final pairing = <String>[];
     var total = 0, ready = 0, calls = 0, missing = 0;
     if (relay != null && checkRoutes) {
       for (final id in s.contacts.keys) {
-        if (!relay.selected(id)) continue;
+        if (s.lockedCall || hidden.contains(id) || !relay.selected(id)) continue;
         final route = relay.monitorRoute(id);
         if (route == 'monitorOff' || route == 'trust212') continue;
         total++;
@@ -1902,7 +1903,8 @@ class _SettingsViewState extends State<SettingsView> {
         if (api.core.rtc.directReady(id)) calls++;
       }
     }
-    final queued = s.outbox.values.where((m) => m.waiting).length;
+    final queued = s.lockedCall ? 0 : s.outbox.values.where(
+        (m) => m.waiting && !m.unsent && !hidden.contains(m.chatId)).length;
     final retry = relay != null && enabled && !relay.offline &&
         !relay.reconnecting && !blocked && !relay.unsupportedBridge &&
         (relay.failed || relay.suspended > 0);
@@ -1957,6 +1959,11 @@ class _SettingsViewState extends State<SettingsView> {
                   : transport ?? counts,
               detail: waiting),
         ]),
+        if (enabled && !blocked && !s.lockedCall)
+          _hintRow(relay.syncAgeSeconds == null
+              ? _tr('Se așteaptă prima sincronizare SMP', 'Awaiting the first SMP sync')
+              : _tr('Ultima sincronizare SMP acum ${relay.syncAgeSeconds} s',
+                  'Last SMP sync ${relay.syncAgeSeconds} s ago')),
         if (retry)
           RBtn(text: _tr('Reconectează SimpleX', 'Reconnect SimpleX'),
               onTap: () => api.core.mobile.reconnect()),

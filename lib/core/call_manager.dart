@@ -389,7 +389,12 @@ class Calls {
       );
     }
     onFinished?.call(c.peer, c.idB64);
-    c.audio?.stop();
+    try {
+      c.audio?.stop();
+    } catch (_) {
+      // A detached audio backend must not leave the UI in an active call.
+      lastStage = 'microphone';
+    }
     final startedAt = state.call?.startedAt ?? 0;
     _set({'usedVideo': c.hadVideo || c.video?.usedVideo == true});
     log(c.peer, reason, startedAt != 0 ? max(0, _elapsed - c.liveAt) : 0);
@@ -411,7 +416,15 @@ class Calls {
     c.ringTimer?.cancel();
     _set({'status': 'connecting'});
     if (beforeMedia != null) {
-      final ready = await beforeMedia!(c.peer, c.idB64);
+      bool ready;
+      try {
+        // Longer than the full direct + onion negotiation budget (78 s).
+        ready = await beforeMedia!(c.peer, c.idB64)
+            .timeout(const Duration(seconds: 90));
+      } catch (_) {
+        if (!c.done) _finish(c, 'unreachable', 'end');
+        return;
+      }
       if (c.done) return;
       if (!ready) {
         _finish(c, 'unreachable', 'end');
@@ -419,13 +432,15 @@ class Calls {
       }
     }
     try {
-      await ensureMic();
+      await ensureMic().timeout(const Duration(seconds: 45));
       if (c.done) return;
-      c.audio = await newAudio();
-      if (c.done) {
-        c.audio!.stop();
-        return;
-      }
+      // The factory can finish after hangup or timeout. Retire that specific
+      // instance without ever publishing it as the next call's audio.
+      c.audio = await newAudio().then((audio) {
+        if (c.done) audio.stop();
+        return audio;
+      }).timeout(const Duration(seconds: 12));
+      if (c.done) return;
       final audio = c.audio!;
       if (audio is OpusCallAudio) {
         audio.onRouteChanged = () {
@@ -435,11 +450,9 @@ class Calls {
           if (identical(_cur, c) && !c.done) hangup();
         };
       }
-      await audio.start((frames) => js.fire(_sendFrames(c, frames)));
+      await audio.start((frames) => js.fire(_sendFrames(c, frames)))
+          .timeout(const Duration(seconds: 12));
     } catch (_) {
-      try {
-        c.audio?.stop();
-      } catch (_) {}
       _finish(c, 'mic', 'end');
       return;
     }
