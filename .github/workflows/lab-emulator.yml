@@ -1,0 +1,175 @@
+name: Android emulator verification for Messenger 0.66.225
+on:
+  push:
+    branches: ['lab/messenger-225-android-check']
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [stable-upgrade, instrumentation]
+    env:
+      TZ: Europe/Warsaw
+      GRADLE_OPTS: -Dorg.gradle.parallel=true
+      MESSENGER_STABLE_SEPARATE: 'false'
+      MESSENGER_SMP: 'false'
+      RIPPLO_DEV_BUILD: 'true'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check hardware acceleration and provision Android emulator
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-35;google_apis;x86_64"
+          "$tools/sdkmanager" --install platform-tools emulator "$image"
+          echo no | "$tools/avdmanager" create avd --name test225 -k "$image" --force
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+      - name: Download and identify published ARM64 APKs
+        if: matrix.task == 'stable-upgrade'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for n in 224 225; do
+            gh release download "v0.66.$n" -R "$GITHUB_REPOSITORY" -p "Messenger-v0.66.$n-arm64-v8a.apk" -O "$n.apk"
+          done
+          echo '9b88c6a262057d3eb7e4b857c04260381829edd4a81f14260c4f84c9d9eea8e7  224.apk' | sha256sum -c -
+          echo '95370dcb42387bcfb9ba32b395321b18b50f52861b4e01f7408c75d92cad56c4  225.apk' | sha256sum -c -
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        if: matrix.task == 'instrumentation'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle*
+            android/gradle.properties
+            android/gradle/wrapper/gradle-wrapper.properties
+            pubspec.lock
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        if: matrix.task == 'instrumentation'
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+          pub-cache-key: "pub-android-3.50.1-${{ hashFiles('pubspec.lock') }}"
+      - name: Check toolchain and prepare dependencies
+        if: matrix.task == 'instrumentation'
+        run: |
+          # Use the Central mirror before the default endpoint on shared runners.
+          mkdir -p "$HOME/.gradle/init.d"
+          cat >"$HOME/.gradle/init.d/messenger-central.gradle" <<'GROOVY'
+          beforeSettings { settings ->
+              settings.dependencyResolutionManagement.repositories {
+                  google()
+                  maven { url = new URI('https://maven-central.storage-download.googleapis.com/maven2/') }
+              }
+              settings.pluginManagement.repositories {
+                  google()
+                  maven { url = new URI('https://maven-central.storage-download.googleapis.com/maven2/') }
+                  gradlePluginPortal()
+              }
+          }
+          beforeProject { project ->
+              // Flutter's included Gradle build forbids project repositories.
+              if (project.gradle.parent != null) return
+              [project.buildscript.repositories, project.repositories].each { repos ->
+                  repos.google()
+                  repos.maven { url = project.uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+              }
+          }
+          GROOVY
+          bash tool/verify_android.sh --check-tools
+          flutter pub get --enforce-lockfile
+      - name: Prepare required JNI NDK with bounded retries
+        if: matrix.task == 'instrumentation'
+        run: |
+          set -euo pipefail
+          ndk=28.2.13676358
+          compiler="$ANDROID_HOME/ndk/$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          for delay in 0 10 30; do
+            if test -x "$compiler"; then break; fi
+            sleep "$delay"
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" || continue
+          done
+          test -x "$compiler"
+      - name: Prepare debug instrumentation for the emulator ABI
+        if: matrix.task == 'instrumentation'
+        run: |
+          set -euo pipefail
+          flutter build apk --debug --flavor full --target-platform android-x64 --no-pub
+          cd android
+          ./gradlew -Ptarget-platform=android-x64 :app:assembleFullDebugAndroidTest
+          ./gradlew --stop
+      - name: Boot disposable emulator with no user accounts
+        timeout-minutes: 7
+        run: |
+          set -euo pipefail
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd test225 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072 -cores 2 -camera-front none -camera-back none > "$RUNNER_TEMP/avd.log" 2>&1 </dev/null &
+          pid=$!
+          for attempt in {1..120}; do
+            if ! kill -0 "$pid"; then tail -40 "$RUNNER_TEMP/avd.log"; exit 1; fi
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | tr -d '\r' | grep -Fx 1
+          adb shell getprop ro.product.cpu.abilist
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
+          adb shell input keyevent 82
+      - name: Install Stable then update in place without clearing the app
+        if: matrix.task == 'stable-upgrade'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          pkg=org.meshchat.messenger.stable
+          adb shell getprop ro.product.cpu.abilist | grep -F arm64-v8a
+          for n in 224 225; do
+            adb install -r "$n.apk"
+            adb shell dumpsys package "$pkg" > "$n.txt"
+            grep -F "versionCode=68$n " "$n.txt"
+            grep -F "versionName=0.66.$n" "$n.txt"
+            grep -E 'firstInstallTime=|appId=|primaryCpuAbi=' "$n.txt" | sort -u > "identity$n"
+            grep -F 'firstInstallTime=' "identity$n"
+            adb shell am start -W -n "$pkg/io.github.nahida4479.ripplo.MainActivity" | tee start.txt
+            grep -F 'Status: ok' start.txt
+            sleep 15
+            adb shell pidof "$pkg"
+            adb shell dumpsys activity activities > activities.txt
+            grep -E "(topResumedActivity|mResumedActivity).*$pkg/" activities.txt
+            adb shell am force-stop "$pkg"
+          done
+          diff -u identity224 identity225
+          echo 'Stable upgrade passed'
+      - name: Run Android notification and XFTP tests against the debug package
+        if: matrix.task == 'instrumentation'
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          cd android
+          ./gradlew -Ptarget-platform=android-x64 :app:connectedFullDebugAndroidTest
+          python3 - <<'PYTEST'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          passed=set()
+          for f in Path('../build/app/outputs/androidTest-results/connected').rglob('*.xml'):
+              for test in ET.parse(f).iter('testcase'):
+                  if not any(test.find(k) is not None for k in ('failure','error','skipped')):
+                      passed.add(test.attrib['name'])
+          print('Android tests passed:', sorted(passed))
+          assert {'notificationOnlyRedeemsOnce','authenticatedFileRoundTripWithAndroidProvider'} <= passed
+          PYTEST
+      - name: Stop disposable emulator
+        if: always()
+        run: adb emu kill || true
