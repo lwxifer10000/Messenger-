@@ -13,6 +13,12 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'callTorVideoLost',
+      'xftpDraftBusy',
+      'xftpRequestText',
+      'xftpDamaged',
+      'xftpDetached',
+      'xftpRequestResend',
       'xftpSpace',
       'artSceneHoney',
       'artSceneFan',

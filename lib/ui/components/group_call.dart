@@ -197,8 +197,9 @@ class _GroupOverlayState extends State<GroupOverlay> {
       onPause: () {
         // An explicit break has its own two-minute deadline. Keep the mic
         // muted and the camera off until a manual rejoin.
-        if (calls.group != null && mini == null && !calls.away) calls.leave();
+        if (mini == null) calls.backgroundAudio();
       },
+      onResume: calls.foregroundAudio,
     );
     calls.addListener(changed);
   }

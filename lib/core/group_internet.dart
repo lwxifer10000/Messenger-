@@ -64,7 +64,7 @@ extension _GroupTransport on GroupCalls {
       return;
     }
     if (m['a'] == 'propose' && from == r.members.first && candidate == null) {
-      if (requested ||
+      if (requested || r.listenOnly || away ||
           !r.complete ||
           !eligible(r.group, peer, online: r.online)) {
         fire(_send(r, from, 'refuse', {'peer': peer, 'proposal': token}));

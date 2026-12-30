@@ -3,7 +3,7 @@
 Pachetul este `org.meshchat.messenger.stable` (6827). Compilarea de verificare produce un APK nesemnat.
 
 - Mesaje prin SimpleX și Tor. O coadă locală plină amână verificarea livrării fără a consuma una dintre cele cinci încercări. Sincronizarea grupează verificările pe destinatar într-o singură parcurgere a cozii.
-- Dacă se întrerupe doar canalul video Tor, apelul audio continuă. Canalul video are două încercări de reconectare, iar camera rămâne oprită până când utilizatorul o repornește. Pauza de două minute din apelul de grup continuă în fundal.
+- Dacă se întrerupe doar canalul video Tor, apelul audio continuă. Canalul video are două încercări de reconectare, iar camera rămâne oprită până când utilizatorul o repornește. Pauza de două minute din apelul de grup continuă în fundal. Dacă minimizezi un apel de grup activ în afara ferestrei video, poți auzi în continuare participanții. Camera, microfonul și înregistrarea se opresc. La revenire, le poți reactiva manual.
 - Selectorul audio se actualizează la schimbarea ieșirii active și la conectarea sau deconectarea căștilor.
 - XFTP salvează intenția de trimitere înaintea expedierii. Dacă lipsește răspunsul, verifică ultimele 300 de elemente de pe aceeași legătură fără a retrimite fișierul. Pentru copiile deteriorate sau indisponibile după restaurare, utilizatorul poate pregăti o cerere de retrimitere.
 - Galeria reutilizează până la 2.048 de rezultate ordonate între pagini. Selecția continuă între pagini și numără o singură dată referințele la aceeași copie. Nu șterge atașamente.

@@ -171,6 +171,8 @@ class _Room {
   CallAudio? audio;
   bool? speaker;
   int routeRequest = 0;
+  bool listenOnly = false;
+  int mediaGeneration = 0;
   bool repairingMic = false;
   int? lastFrames;
   int stalled = 0;
@@ -954,7 +956,7 @@ class GroupCalls extends ChangeNotifier {
       r.finished.add(token);
       if (r.request == token) stopRecording();
     } else if (action == 'ask' &&
-        !away &&
+        !away && !r.listenOnly &&
         candidate == null &&
         r.complete &&
         from == r.members.first &&
@@ -987,7 +989,7 @@ class GroupCalls extends ChangeNotifier {
   int get retention => _room?.keep ?? 7;
   void requestRecording(int days) {
     final r = _room;
-    if (r == null ||
+    if (r == null || r.listenOnly ||
         !r.live ||
         !r.host ||
         !r.complete ||
@@ -1097,7 +1099,7 @@ class GroupCalls extends ChangeNotifier {
   }
 
   void _broadcast(_Room r, int kind, Uint8List data) {
-    if (!_valid(r) || !r.live || (away && kind < 2)) return;
+    if (!_valid(r) || !r.live || ((away || r.listenOnly) && kind < 2)) return;
     final id = unhex(r.id);
     final seq = r.serial++;
     _save(r, r.self, kind, data);
@@ -1250,6 +1252,7 @@ class GroupCalls extends ChangeNotifier {
     bool? viaNet,
     Future<Uint8List?> Function()? compact,
   }) async {
+    final generation = r.mediaGeneration;
     final epoch = approved && r.announced ? r.request : null;
     try {
       // Keep local camera quality unchanged for the other participants.
@@ -1332,6 +1335,7 @@ class GroupCalls extends ChangeNotifier {
         data,
       );
       if (!_valid(r) || !r.peers.contains(peer)) return;
+      if (data.first < 2 && (r.mediaGeneration != generation || r.listenOnly || away)) return;
       final packet = concat([
         Uint8List.fromList([_groupTag]),
         bytes,
@@ -1602,7 +1606,7 @@ class GroupCalls extends ChangeNotifier {
           r.incomingRoute[peer] = route;
         }
       }
-      if (away && kind < 2) {
+      if ((away && kind < 2) || (r.listenOnly && kind == 1)) {
         r.seq[key] = frame.seq;
         r.last[peer] = ms;
         return;
@@ -1748,9 +1752,38 @@ class GroupCalls extends ChangeNotifier {
     }
   }
 
+  // Only an already joined call may keep playing in the background. PiP
+  // has separate, visible controls. Never reopen the camera or unmute on
+  // resume, even when an earlier permission prompt finally completes.
+  void backgroundAudio() {
+    final r = _room;
+    if (r == null || r.listenOnly || away) return;
+    if (!r.live) {
+      leave();
+      return;
+    }
+    r.listenOnly = true;
+    r.mediaGeneration++;
+    if (!r.muted) {
+      r.muted = true;
+      r.audio?.setMuted(true);
+    }
+    r.frames.clear();
+    stopRecording();
+    if (candidate != null) fire(answerAddition(false));
+    if (cameraOn) fire(camera());
+    notifyListeners();
+  }
+
+  void foregroundAudio() {
+    final r = _room;
+    if (r != null) r.listenOnly = false;
+  }
+
   void stepOut() {
     final r = _room;
     if (r == null || !live || away || r.opening || candidate != null) return;
+    r.mediaGeneration++;
     stopRecording();
     if (!r.muted) mute();
     if (cameraOn) fire(camera());
@@ -1835,7 +1868,7 @@ class GroupCalls extends ChangeNotifier {
   }
 
   void mute() {
-    if (away) return;
+    if (away || _room?.listenOnly == true) return;
     final r = _room;
     if (r == null) return;
     r.muted = !r.muted;
@@ -1846,6 +1879,8 @@ class GroupCalls extends ChangeNotifier {
   Future<void> camera({bool flip = false}) async {
     final r = _room;
     if (away || r == null || !r.live || !r.video || r.opening) return;
+    final generation = r.mediaGeneration;
+    bool current() => _valid(r) && !r.listenOnly && generation == r.mediaGeneration;
     r.opening = true;
     try {
       if (cameraOn) {
@@ -1858,11 +1893,11 @@ class GroupCalls extends ChangeNotifier {
         if (!flip) return;
         r.front = !r.front;
       }
-      if (!_valid(r)) return;
+      if (!current()) return;
       if (!await _camera.permission().timeout(const Duration(seconds: 45))) {
         throw StateError('camera permission');
       }
-      if (!_valid(r)) return;
+      if (!current()) return;
       try {
         if (!await _camera.start(r.front)) throw StateError('camera');
       } on TimeoutException {
@@ -1870,7 +1905,7 @@ class GroupCalls extends ChangeNotifier {
         if (identical(_room, r)) await _camera.stop();
         rethrow;
       }
-      if (!_valid(r)) {
+      if (!current()) {
         await _camera.stop();
         return;
       }

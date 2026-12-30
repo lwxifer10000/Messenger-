@@ -157,6 +157,22 @@ void main() {
         expect(calls.live, true);
         final session = calls.sessionId;
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        // Minimize an ordinary active group call without entering PiP.
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        expect(calls.live, isTrue);
+        expect(calls.away, isFalse);
+        expect(calls.muted, isTrue);
+        calls.mute();
+        expect(calls.muted, isTrue);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        expect(calls.sessionId, session);
+        expect(calls.muted, isTrue);
+        calls.mute();
+        expect(calls.muted, isFalse);
         calls.stepOut();
         expect(calls.away, isTrue);
         for (final stage in [

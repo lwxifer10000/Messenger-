@@ -280,7 +280,7 @@ class Db {
           // A later history load must not revive an old native item.
           row['xfDetached'] = true;
           for (final field in const [
-            'xfLane', 'xfItem', 'xfFile', 'xfDownloading', 'xfReceiptPending',
+            'xfLane', 'xfItem', 'xfFile', 'xfIntent', 'xfDownloading', 'xfReceiptPending',
           ]) {
             row.remove(field);
           }

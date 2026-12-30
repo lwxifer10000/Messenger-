@@ -184,6 +184,29 @@ void main() {
     expect(await db.fileSummary('peer', current: () => false, hidden: (_) => false), isNull);
   });
 
+  test('227 XFTP pending intent survives a restart but never a restore', () async {
+    final raw = MemoryRawStore();
+    final vault = Vault(List.filled(32, 3));
+    final db = Db(raw, vault);
+    final intent = {...document(1), 'deliveryRoute': 'xftp',
+      'status': 'xftpSending', 'xfLane': 7, 'xfIntent': 'a' * 64};
+    await db.putMsg(intent);
+    await db.close();
+    final reopened = Db(raw, vault);
+    addTearDown(reopened.close);
+    final recovered = (await reopened.fileChecks(reset: false)).single;
+    expect(recovered['xfIntent'], intent['xfIntent']);
+    expect(recovered['xfFile'], isNull);
+    expect(await reopened.isQueued('doc1'), isFalse);
+    expect(await reopened.fileChecks(reset: true), isEmpty);
+    final detached = await reopened.get('messages', 'doc1') as Map;
+    expect(detached['xfDetached'], isTrue);
+    expect(detached['xfIntent'], isNull);
+    expect(detached['xfLane'], isNull);
+    expect(detached['attachmentMissing'], isTrue);
+    expect(await reopened.fileChecks(reset: false), isEmpty);
+  });
+
   test('219 XFTP recovery index drops finished and restored transfer references', () async {
     final raw = MemoryRawStore();
     final vault = Vault(List.filled(32, 3));

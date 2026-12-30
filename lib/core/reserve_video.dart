@@ -176,7 +176,9 @@ extension _ReserveVideo on SimplexCalls {
       if (revision is! int || revision < s.visualRevision ||
           revision > _videoBackoff.length ||
           (revision != 0 && attempt == null) ||
-          !OnionAudio.validOffer(msg['onion'], msg['token'])) return;
+          !OnionAudio.validOffer(msg['onion'], msg['token'])) {
+        return;
+      }
       if (!s.connected) {
         if (revision >= (s.earlyVideo?['videoRev'] ?? 0)) s.earlyVideo = msg;
         return;

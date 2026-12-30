@@ -62,9 +62,11 @@ internal object ReleaseDownload {
         while (true) {
             val offset = file.length()
             val c = open(offset)
+            var partial = false
             try {
-                val partial = c.responseCode == 206
-                val total = when (c.responseCode) {
+                val status = c.responseCode
+                partial = status == 206
+                val total = when (status) {
                     206 -> partialTotal(c, offset, limit)
                     200 -> c.contentLengthLong.takeIf { c.getHeaderField("Content-Range") == null }
                     416 -> null

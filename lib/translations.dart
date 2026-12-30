@@ -1253,6 +1253,11 @@ const Map<String, String> _en = {
   'xftpDownloading': 'Downloading…',
   'xftpPreparing': 'Preparing XFTP file…',
   'xftpLimit': 'For files over 999 MB use direct transfer.',
+  'xftpDraftBusy': 'Finish your current message first.',
+  'xftpRequestText': 'Could you please send this file again?',
+  'xftpDamaged': 'Damaged copy',
+  'xftpDetached': 'Unavailable after restore',
+  'xftpRequestResend': 'Request resend',
   'xftpSpace': 'Free up storage on this phone and try again.',
   'xftpError':
       'XFTP unavailable. Check your connection, storage space and file availability.',
@@ -2950,6 +2955,11 @@ const Map<String, String> _ro = {
   'xftpDownloading': 'Se descarcă…',
   'xftpPreparing': 'Se pregătește fișierul XFTP…',
   'xftpLimit': 'Pentru fișiere de peste 999 MB folosește transferul direct.',
+  'xftpDraftBusy': 'Finalizează mai întâi mesajul început.',
+  'xftpRequestText': 'Poți să îmi retrimiți acest fișier, te rog?',
+  'xftpDamaged': 'Copie deteriorată',
+  'xftpDetached': 'Indisponibil după restaurare',
+  'xftpRequestResend': 'Cere retrimiterea',
   'xftpSpace': 'Eliberează spațiu pe telefon și încearcă din nou.',
   'xftpError':
       'XFTP indisponibil. Verifică rețeaua, spațiul liber și disponibilitatea fișierului.',
