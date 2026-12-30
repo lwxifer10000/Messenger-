@@ -234,20 +234,33 @@ extension _MobileMaintenance on MobileFallback {
         _rebindAfter != null && _rebindAfter! > clock) {
       interval = min(interval, max(150, _rebindAfter! - clock));
     }
-    if (_timer?.isActive == true && (_interval == interval ||
-        (_deferredRebind && _nextTick > clock && _nextTick <= clock + interval &&
-            _interval <= normal))) {
+    // After an SMP failure with Tor already running, sync() would return
+    // before contacting the engine until _retryAt. Skip only those empty
+    // background ticks. A route change clears _retryAt and reschedules.
+    final cooling = _background && enabled && !offline && _torPort != null &&
+        _retryAt > clock + interval && !_deferredRebind && !_autoConsent &&
+        !_pendingTraffic && _pendingInbox.isEmpty && _volatileInbox.isEmpty;
+    if (cooling) interval = _retryAt - clock;
+    if (_timer?.isActive == true && (cooling
+        ? _nextTick == _retryAt
+        : _interval == interval ||
+            (_deferredRebind && _nextTick > clock && _nextTick <= clock + interval &&
+                _interval <= normal))) {
       return;
     }
     _timer?.cancel();
     _interval = interval;
     _nextTick = clock + interval;
-    _timer = Timer.periodic(Duration(milliseconds: interval), (_) {
+    void wake() {
       _nextTick = 0;
       _timerWakes++;
       _observeWake();
       _extraPages = 0;
+      // Restore ordinary maintenance even if another poll owns the engine.
+      if (cooling) _scheduleMaintenance();
       fire(sync());
-    });
+    }
+    final delay = Duration(milliseconds: interval);
+    _timer = cooling ? Timer(delay, wake) : Timer.periodic(delay, (_) => wake());
   }
 }

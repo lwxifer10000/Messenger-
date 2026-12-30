@@ -1,5 +1,10 @@
 // Exercise two real Messenger cores with a synthetic SMP mailbox. Start at
 // the post-verification crash boundary, without any real attachment or relay.
+import 'dart:async';
+import 'package:ripplo/core/messenger_core.dart' show XftpTransfers;
+import 'package:ripplo/crypto/database_vault.dart' show Vault;
+import 'package:ripplo/data/app_database.dart' show Db, MemoryRawStore;
+import 'package:ripplo/simplex/chat.dart' show SxException;
 import 'package:flutter_test/flutter_test.dart';
 import '../../test/core_msgs_test.dart' hide main;
 import '../../test/simplex_test.dart' show Mailbox, pair, path;
@@ -10,6 +15,51 @@ class _Files extends Mailbox {
 }
 
 void main() {
+  test('225 acceptance survives a lost SDK reply without a second submission', () async {
+    final raw = MemoryRawStore(), vault = Vault(List.filled(32, 7));
+    final db = Db(raw, vault);
+    final row = <String, Object?>{
+      'id': 'peer.${'d' * 32}', 'chatId': 'peer', 'from': 'peer', 'ts': 1,
+      'status': 'received', 'deliveryRoute': 'xftp', 'xfFailed': true,
+      'xfLane': 3, 'xfItem': 4, 'xfFile': 5,
+      'att': {'kind': 'file', 'size': 7, 'name': 'file.dat'},
+    };
+    var attempts = 0;
+    Future<void> start() => XftpTransfers.trackDownload(
+      row, persist: () => db.putMsg(row),
+      submit: () async {
+        attempts++;
+        final saved = (await db.fileChecks(reset: false)).single;
+        expect(saved['xfDownloading'], isTrue);
+        expect(saved['xfFailed'], isNull);
+        expect(saved['xfSaved'], isNull);
+        throw TimeoutException('lost reply');
+      },
+    );
+    await expectLater(start(), throwsA(isA<TimeoutException>()));
+    await start();
+    expect(attempts, 1);
+    await db.close();
+    final reopened = Db(raw, vault);
+    addTearDown(reopened.close);
+    final pending = (await reopened.fileChecks(reset: false)).single;
+    expect(pending['id'], row['id']);
+    expect(pending['xfDownloading'], isTrue);
+    expect(pending['xfReceiptPending'], isNull);
+  });
+
+  test('225 a failed marker write keeps retry available and never submits', () async {
+    final row = <String, Object?>{'xfFailed': true};
+    var submitted = false;
+    await expectLater(XftpTransfers.trackDownload(
+      row,
+      persist: () async { throw StateError('disk full'); },
+      submit: () async { submitted = true; },
+    ), throwsStateError);
+    expect(submitted, isFalse);
+    expect(row, {'xfFailed': true});
+  });
+
   test('224 offline taps retain one pending download and its recovery marker', () async {
     nodes.clear();
     final x = _Files(), y = _Files();
@@ -27,11 +77,23 @@ void main() {
       'xfLane': 3, 'xfItem': 4, 'xfFile': 5, 'xfDownloading': true,
       'att': {'kind': 'file', 'size': 7, 'name': 'file.dat'},
     });
+    final failedId = '${a.id}.${'e' * 32}';
+    await b.core.db.putMsg({
+      'id': failedId, 'chatId': a.id, 'from': a.id,
+      'ts': DateTime.now().millisecondsSinceEpoch,
+      'status': 'received', 'deliveryRoute': 'xftp',
+      'xfLane': 3, 'xfItem': 6, 'xfFile': 7, 'xfFailed': true,
+      'att': {'kind': 'file', 'size': 7, 'name': 'retry.dat'},
+    });
     final cursor = await b.core.db.history(a.id);
     addTearDown(cursor.close);
     await b.core.showHistory(cursor, current: () => true);
     final message = b.state.msgs(a.id)!.singleWhere((m) => m.id == id);
     final transfers = b.core.xftp;
+    final failed = b.state.msgs(a.id)!.singleWhere((m) => m.id == failedId);
+    await expectLater(transfers.open(failed), throwsA(isA<SxException>()));
+    expect(failed['xfFailed'], isTrue);
+    expect(failed['xfDownloading'], isNull);
     expect(transfers.waitingForNetwork(id), isTrue);
     for (var i = 0; i < 10; i++) {
       expect(await transfers.open(message), isFalse);

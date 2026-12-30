@@ -156,6 +156,33 @@ class _Phone {
 }
 
 void main() {
+  testWidgets('225 Tor pressure keeps local preview and resumes without a burst', (tester) async {
+    final source = _Camera();
+    var blocked = true;
+    var uploaded = 0;
+    final video = CallVideo(
+      source, (_) {}, (frame, token) async {
+        if (frame.length > 1) uploaded++;
+        return true;
+      }, () => 3, hd: true, speed: () => 2700,
+      reserveHeight: () => 720, previewOnly: () => blocked,
+    );
+    video.tick(3);
+    video.toggle();
+    await tester.pump();
+    expect(source.levels, [1]);
+    expect(video.local.value, isNotNull);
+    expect(uploaded, 0);
+    blocked = false;
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(source.levels, [1, 3]);
+    expect(uploaded, 1);
+    video.close();
+    await tester.pump(const Duration(seconds: 1));
+    expect(uploaded, 1);
+    expect(source.stops, 1);
+  });
+
   testWidgets('211 blocked alert never rings until presentation is confirmed', (tester) async {
     final a = _Phone(), b = _Phone();
     await a.calls.start('b');

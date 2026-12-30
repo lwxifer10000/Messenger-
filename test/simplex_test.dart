@@ -903,6 +903,31 @@ void main() {
     expect(x.proxy, isNotNull);
   });
 
+  test('225 idle SMP backoff skips empty wakes but a new route syncs immediately', () async {
+    final x = _Unavailable();
+    final a = await phone('Ada', x, legacy: false);
+    final relay = a.core.mobile;
+    a.core.timing['smpBackground'] = 80;
+    await relay.enable(localPolicy);
+    await waitFor(() => relay.torReady);
+    a.mesh.emit('relayVisibility', {'background': true});
+    x.fail = true;
+    path(a, 'mobile', 2);
+    await waitFor(() => relay.failed);
+    int metric(String key) => int.parse(
+      RegExp('$key=([0-9]+)').firstMatch(relay.deliveryReport())![1]!,
+    );
+    final wakes = metric('timerWakes');
+    expect(metric('intervalMs'), greaterThan(2000));
+    await pause(360);
+    expect(metric('timerWakes'), wakes);
+    x.fail = false;
+    path(a, 'wifi', 3);
+    await waitFor(() => relay.torReady && !relay.failed, 2200);
+    expect(a.core.internet.generation, 3);
+    expect(metric('intervalMs'), lessThan(2000));
+  });
+
   test('211 low power only stretches idle sweeps', () {
     expect(MobileFallback.quietSweep(2000, 0, lowPower: true, busy: false), 16000);
     expect(MobileFallback.quietSweep(2000, 0, lowPower: true, busy: true), 8000);

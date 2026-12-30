@@ -1,4 +1,14 @@
-# Messenger 0.66.224 · candidat Android ARM64
+# Messenger 0.66.225 · candidat Android ARM64
+
+Pachetul este `org.meshchat.messenger.stable` (6825). Compilarea de verificare produce un APK nesemnat.
+
+- Apăsarea lungă pe difuzor deschide selectorul în ecranul apelului. Selectorul se închide la blocare, schimbarea sesiunii sau trecerea în fundal. Prima selecție consumă cererea.
+- Când canalul video prin Tor este ocupat, previzualizarea locală folosește o rezoluție mai mică. După pierderea confirmărilor video, se așteaptă confirmarea unui singur cadru de probă înainte de reluarea ritmului obișnuit. Sunetul și comenzile își păstrează prioritatea.
+- Messenger salvează local starea descărcării înainte de a cere acceptarea unui fișier XFTP. După un răspuns întârziat poate verifica același transfer fără să repete acceptarea.
+- În fundal, dacă Tor rulează și nu există trafic în așteptare, temporizatorul SMP poate aștepta până la următoarea reîncercare. Schimbarea rețelei rămâne tratată separat.
+- Verificările cu două telefoane rămân necesare pentru rutele audio, întreruperile de rețea, apelurile de durată și măsurarea consumului în repaus.
+
+## Istoric 0.66.224
 
 Pachetul este `org.meshchat.messenger.stable` (6824). Compilarea de verificare produce un APK nesemnat.
 

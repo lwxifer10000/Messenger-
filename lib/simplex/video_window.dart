@@ -12,9 +12,11 @@ class VideoWindow {
 
   final int Function() _now;
   String? _stalled;
+  bool _probing = false;
   void reset() {
     _inFlight.clear();
     _stalled = null;
+    _probing = false;
     _tier = 1;
     _good = _pause = _rtt = 0;
     _last = -10000;
@@ -56,6 +58,18 @@ class VideoWindow {
     if (audio) _pause = _now() + 1800;
   }
 
+  int get _limit => _probing || rtt > 1000 ? 1 : rtt > 500 ? 2 : 3;
+
+  // A hint before JPEG encoding. Admission below still owns the deadline
+  // and rechecks the queue after capture, even if the route has changed.
+  bool get previewOnly {
+    final now = _now();
+    if (now < _pause) return true;
+    if (_inFlight.isEmpty) return false;
+    final age = now - _inFlight.values.first;
+    return age < 4500 && (age > 1600 || _inFlight.length >= _limit);
+  }
+
   bool admit(Uint8List frame) {
     final now = _now();
     if (frame.length < 31 || frame.length > 60030) return false;
@@ -71,10 +85,10 @@ class VideoWindow {
       if (now - _inFlight.values.first < 4500) return false;
       _inFlight.clear();
       _stalled = null;
+      _probing = true;
     }
     // Avoid a queue of several already stale frames on a slow path.
-    final limit = rtt > 1000 ? 1 : rtt > 500 ? 2 : 3;
-    if (_inFlight.length >= limit) return false;
+    if (_inFlight.length >= _limit) return false;
     _inFlight[_tag(frame)] = now;
     return true;
   }
@@ -89,6 +103,8 @@ class VideoWindow {
     final tag = _tag(data);
     final start = _inFlight.remove(tag);
     if (start == null) return;
+    _probing = false;
+    if (_now() - _last >= 4000) _good = 0;
     _last = _now();
     _rtt = (_last - start).clamp(1, 60000);
     if (_stalled == tag) {

@@ -7,39 +7,110 @@ import '../ui_request_state.dart' show toast;
 
 part 'signal_call_paths.dart';
 
-Future<void> showCallOutputs(BuildContext context, CallAudioOutputs audio) async {
-  if (!audio.current) {
-    toast(t('callRouteError'));
-    return;
+// The app shell paints calls beside its Navigator. Keep the picker inside
+// that call's protected surface, never on a conversation's navigation stack.
+class CallOutputPicker extends StatefulWidget {
+  const CallOutputPicker({super.key});
+
+  @override
+  State<CallOutputPicker> createState() => CallOutputPickerState();
+}
+
+class CallOutputPickerState extends State<CallOutputPicker> {
+  CallAudioOutputs? _request;
+  Listenable? _changes;
+  bool Function()? _allowed;
+  AppLifecycleListener? _life;
+  List<({int id, String kind, bool active})> _options = const [];
+
+  bool get _valid => mounted && _allowed?.call() == true && _request?.current == true;
+
+  void _detach() {
+    _changes?.removeListener(_check);
+    _changes = null;
+    _life?.dispose();
+    _life = null;
+    _allowed = null;
+    _request = null;
+    _options = const [];
   }
-  final options = await audio.devices();
-  if (!context.mounted || !audio.current) return;
-  if (options.isEmpty) {
-    toast(t('callRouteError'));
-    return;
+
+  void _check() {
+    if (!_valid) _close();
   }
-  final ro = locale.value == 'ro';
-  String label(String kind) => switch (kind) {
-    'speaker' => t('callSpeaker'),
-    'ear' => ro ? 'Cască telefon' : 'Earpiece',
-    'wired' => ro ? 'Căști cu fir' : 'Wired headset',
-    _ => kind,
-  };
-  final picked = await showDialog<int>(
-    context: context,
-    builder: (ctx) => Dialog(backgroundColor: ctx.rc.bg,
-      child: SingleChildScrollView(padding: const EdgeInsets.all(16),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          RLabel(ro ? 'Ieșire audio' : 'Audio output'),
-          for (final device in options)
+
+  void _close() {
+    if (mounted && _request != null) setState(_detach);
+  }
+
+  @override
+  void dispose() {
+    _detach();
+    super.dispose();
+  }
+
+  Future<void> open(CallAudioOutputs audio, Listenable changes, bool Function() allowed) async {
+    if (_request != null || !allowed() ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    if (!audio.current) {
+      toast(t('callRouteError'));
+      return;
+    }
+    _request = audio;
+    _allowed = allowed;
+    _changes = changes..addListener(_check);
+    _life = AppLifecycleListener(onStateChange: (state) {
+      if (state != AppLifecycleState.resumed) _close();
+    });
+    final options = await audio.devices();
+    if (!identical(_request, audio)) return;
+    if (!_valid || options.isEmpty) {
+      if (_valid) toast(t('callRouteError'));
+      _close();
+      return;
+    }
+    setState(() => _options = options);
+  }
+
+  Future<void> _select(CallAudioOutputs audio, int id) async {
+    if (!identical(_request, audio) || _options.isEmpty || !_valid) return;
+    // Consume this tap before yielding. The Android request owns the slot
+    // until it returns, unless this call ends or the app is hidden.
+    setState(() => _options = const []);
+    final ok = await audio.select(id);
+    if (!identical(_request, audio)) return;
+    if (!ok && _valid) toast(t('callRouteError'));
+    _close();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final audio = _request;
+    if (audio == null || _options.isEmpty || !_valid) return const SizedBox.shrink();
+    final ro = locale.value == 'ro';
+    final title = ro ? 'Ieșire audio' : 'Audio output';
+    String label(String kind) => switch (kind) {
+      'speaker' => t('callSpeaker'),
+      'ear' => ro ? 'Cască telefon' : 'Earpiece',
+      'wired' => ro ? 'Căști cu fir' : 'Wired headset',
+      _ => kind,
+    };
+    return BlockSemantics(
+      child: RSheet(
+        label: title,
+        onDismiss: _close,
+        children: [
+          RSheetTitle(title),
+          for (final device in _options)
             RBtn(text: '${device.active ? "✓ " : ""}${label(device.kind)}',
-                onTap: () => Navigator.pop(ctx, device.id)),
-          RBtn(text: t('cancel'), kind: RBtnKind.ghost, onTap: () => Navigator.pop(ctx)),
-        ]))),
-  );
-  if (!context.mounted || picked == null || !audio.current) return;
-  final ok = await audio.select(picked);
-  if (!ok && context.mounted && audio.current) toast(t('callRouteError'));
+                onTap: () => _select(audio, device.id)),
+          RBtn(text: t('cancel'), kind: RBtnKind.ghost, onTap: _close),
+        ],
+      ),
+    );
+  }
 }
 
 LucideData callDirection({required bool missed, required bool incoming}) =>

@@ -4,6 +4,46 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/simplex/video_window.dart';
 
 void main() {
+  test('225 a feedback outage allows a single probe until its own ACK', () {
+    var time = 0;
+    final window = VideoWindow(clock: () => time);
+    Uint8List frame(int i) => Uint8List(500)..last = i;
+    Uint8List ack(int i) => Uint8List(17)..first = 5..last = i;
+    for (var i = 0; i < 3; i++) {
+      expect(window.previewOnly, isFalse);
+      expect(window.admit(frame(i)), isTrue);
+    }
+    expect(window.previewOnly, isTrue);
+    expect(window.admit(Uint8List(31)), isTrue);
+    time = 4500;
+    expect(window.previewOnly, isFalse);
+    expect(window.admit(frame(3)), isTrue);
+    time += 80;
+    window.receipt(ack(1));
+    expect(window.previewOnly, isTrue);
+    expect(window.admit(frame(4)), isFalse);
+    window.receipt(ack(3));
+    expect(window.previewOnly, isFalse);
+    expect(window.admit(frame(4)), isTrue);
+    expect(window.admit(frame(5)), isTrue);
+    window.congested(audio: true);
+    expect(window.previewOnly, isTrue);
+    window.reset();
+    expect(window.previewOnly, isFalse);
+  });
+
+  test('225 stale video samples cannot carry a partial promotion', () {
+    var time = 0;
+    final window = VideoWindow(clock: () => time);
+    for (var i = 0; i < 12; i++) {
+      expect(window.admit(Uint8List(500)..last = i), isTrue);
+      time += 80;
+      window.receipt(Uint8List(17)..first = 5..last = i);
+      if (i == 10) time += 4000;
+    }
+    expect(window.height, 240);
+  });
+
   test('207 isolated audio delays do not suppress video after silence', () {
     var time = 0;
     final w = VideoWindow(clock: () => time);

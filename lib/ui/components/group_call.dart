@@ -244,8 +244,18 @@ class _GroupOverlayState extends State<GroupOverlay> {
     super.dispose();
   }
 
+  final _picker = GlobalKey<CallOutputPickerState>();
+
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      _callSurface(context),
+      CallOutputPicker(key: _picker),
+    ],
+  );
+
+  Widget _callSurface(BuildContext context) => ListenableBuilder(
     listenable: calls,
     builder: (context, _) {
       if (calls.away) {
@@ -550,7 +560,12 @@ class _GroupOverlayState extends State<GroupOverlay> {
                           ),
                           if (calls.speaker case final enabled?)
                             GestureDetector(
-                              onLongPress: () => showCallOutputs(context, calls.outputs()),
+                              onLongPress: () => _picker.currentState?.open(
+                                calls.outputs(),
+                                Listenable.merge([calls, core.state, callInPip]),
+                                () => mounted && core.state.ready && !core.state.lockedCall &&
+                                    !callInPip.value && calls.live && !calls.away,
+                              ),
                               child: RIconBtn(
                                 label: t('callSpeaker'),
                                 child: CallGlyph(CallSymbol.speaker, enabled ? c.accent : c.text, size: 24),

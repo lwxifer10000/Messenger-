@@ -210,7 +210,12 @@ class _CallOverlayState extends State<CallOverlay> {
   Future<void> _outputs(CallInfo call) async {
     final id = call.id;
     if (id == null || _state.call?.id != id) return;
-    await showCallOutputs(context, api.core.calls.outputs(id));
+    await _picker.currentState?.open(
+      api.core.calls.outputs(id),
+      Listenable.merge([_state, callInPip]),
+      () => mounted && _state.ready && !_state.lockedCall && !callInPip.value &&
+          _state.call?.id == id && _state.call?.status == 'active',
+    );
   }
 
   Widget _speaker(CallInfo c) => CallButton(
@@ -405,8 +410,18 @@ class _CallOverlayState extends State<CallOverlay> {
     return t(c.dir == 'in' ? 'incomingCall' : 'calling');
   }
 
+  final _picker = GlobalKey<CallOutputPickerState>();
+
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      _callSurface(context),
+      CallOutputPicker(key: _picker),
+    ],
+  );
+
+  Widget _callSurface(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([_state, locale]),
     builder: (context, _) {
       final c = _state.call;

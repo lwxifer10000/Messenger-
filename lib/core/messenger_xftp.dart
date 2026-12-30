@@ -488,6 +488,26 @@ class XftpTransfers {
     }
   }
 
+  // Persist the recovery marker before the SDK can start receiving bytes.
+  // This also keeps the row live when the chat closes during acceptance.
+  static Future<void> trackDownload(
+    Map<String, Object?> row, {
+    required Future<void> Function() persist,
+    Future<void> Function()? submit,
+  }) async {
+    if (row['xfDownloading'] == true) return;
+    final failed = row.remove('xfFailed');
+    row['xfDownloading'] = true;
+    try {
+      await persist();
+    } catch (_) {
+      row.remove('xfDownloading');
+      if (failed != null) row['xfFailed'] = failed;
+      rethrow;
+    }
+    if (submit != null) await submit();
+  }
+
   Future<void> _poll(
     Msg m, {
     bool accept = false,
@@ -508,6 +528,7 @@ class XftpTransfers {
     _active[m.id] = m;
     var committing = false;
     var readingStatus = false;
+    var accepting = false;
     try {
       if (!valid()) return;
       if (m['xfSaved'] == true) {
@@ -559,14 +580,21 @@ class XftpTransfers {
         if (!valid() || !available(m.chatId)) return;
         if (automatic && !_core._autoAccept(m.chatId)) return;
         if (space != true) throw const SxException('xftpError');
-        await _engine!.receiveFile(f);
-      } else if (!const {'rcvAccepted', 'rcvTransfer'}.contains(f.status)) {
+        final engine = _engine!;
+        await trackDownload(m, persist: () => _core.persistMsg(m), submit: () async {
+          if (!valid()) return;
+          if (!identical(_engine, engine) || !available(m.chatId) ||
+              !_mobile._routes(m.chatId).contains(m['xfLane']) ||
+              (automatic && !_core._autoAccept(m.chatId))) {
+            throw const SxException('xftpOffline');
+          }
+          accepting = true;
+          await engine.receiveFile(f);
+        });
+      } else if (const {'rcvAccepted', 'rcvTransfer'}.contains(f.status)) {
+        await trackDownload(m, persist: () => _core.persistMsg(m));
+      } else {
         throw const SxException('xftpError');
-      }
-      if (!valid()) return;
-      if (m['xfDownloading'] != true) {
-        m['xfDownloading'] = true;
-        await _core.persistMsg(m);
       }
       if (valid()) _schedule(m, 3);
     } catch (error) {
@@ -584,6 +612,12 @@ class XftpTransfers {
           (error is SxException && const {
             'xftpOffline', 'xftpPendingInfo', 'sxRequestFailed', 'sxTimeout',
           }.contains(error.code));
+      if (accepting && temporary) {
+        // A missing reply does not imply the SDK rejected the command.
+        // Query this exact item, without submitting another acceptance.
+        _schedule(m);
+        return;
+      }
       if (valid() && readingStatus && polling && temporary && !accept) {
         // The restored-route callback may already have run while the old
         // request was waiting. Its timeout must not delay the new route.
@@ -650,7 +684,6 @@ class XftpTransfers {
         _resume([m]);
         return false;
       }
-      m.remove('xfFailed');
       await _poll(m, accept: true);
       return false;
     }

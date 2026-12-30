@@ -265,6 +265,7 @@ class CallVideo {
     this.rttMs,
     this.reserveHeight,
     this.videoRtt,
+    this.previewOnly,
     this.waitForHandover,
     this.checkPath,
     this.media,
@@ -358,6 +359,7 @@ class CallVideo {
   final String? Function()? internet;
   final int Function()? rttMs;
   final int Function()? reserveHeight, videoRtt;
+  final bool Function()? previewOnly;
   int _sentBytes = 0, _receivedBytes = 0;
   int _txWidth = 0, _txHeight = 0;
   final bool Function()? waitForHandover;
@@ -688,7 +690,11 @@ class CallVideo {
           continue;
         }
         final epoch = _streamEpoch;
-        final quality = _withholdVideo && captureLevel > 0 ? 1 : captureLevel;
+        // Preserve the local preview during audio priority or a full Tor
+        // window. No high-resolution JPEG or media send for a blocked slot.
+        final limited = _withholdVideo || previewOnly?.call() == true;
+        final available = captureLevel;
+        final quality = limited && available > 0 ? 1 : available;
         if (quality == 0) {
           // A route may disappear between two camera frames, before the
           // periodic call monitor has a chance to pause this stream.
@@ -706,8 +712,8 @@ class CallVideo {
         if (frame == null) throw StateError('camera');
         if (isVideoImage(frame) && captureLevel >= quality) {
           local.value = frame;
-          if (_withholdVideo) {
-            // Keep the peer's own preview responsive without uploading it.
+          if (_withholdVideo || previewOnly?.call() == true) {
+            // A pause may also begin while a frame is being captured.
             await _delay(200);
             nextFrame = clock.elapsedMilliseconds;
             continue;

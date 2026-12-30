@@ -1,6 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/core/call_manager.dart' show CallAudioOutputs;
+import 'package:ripplo/ui/components/call_controls.dart';
+import 'package:ripplo/ui/shared_widgets.dart' show RBtn;
+
+import 'support/pump_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -12,6 +19,82 @@ void main() {
   ];
 
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  testWidgets('225 call picker expires on lock, replacement and app inactivity',
+      (tester) async {
+    final picker = GlobalKey<CallOutputPickerState>();
+    final unlocked = ValueNotifier(true);
+    addTearDown(unlocked.dispose);
+    final session = ValueNotifier<String?>('group');
+    addTearDown(session.dispose);
+    var selections = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'audioOutputs') return options;
+      selections++;
+      return true;
+    });
+    await pumpScreen(tester, CallOutputPicker(key: picker), theme: Brightness.dark);
+    Future<void> open() async {
+      await picker.currentState!.open(
+        CallAudioOutputs(() => session.value, () async {}),
+        Listenable.merge([unlocked, session]), () => unlocked.value,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('USB'), findsOneWidget);
+    }
+    await open();
+    unlocked.value = false;
+    await tester.pump();
+    expect(find.text('USB'), findsNothing);
+    unlocked.value = true;
+    await open();
+    session.value = 'replacement';
+    await tester.pump();
+    expect(find.text('USB'), findsNothing);
+    await open();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(find.text('USB'), findsNothing);
+    expect(selections, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('225 call picker accepts a single request and a single selection',
+      (tester) async {
+    final picker = GlobalKey<CallOutputPickerState>();
+    final active = ValueNotifier(true);
+    addTearDown(active.dispose);
+    final result = Completer<bool>();
+    var discoveries = 0, selections = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'audioOutputs') {
+        discoveries++;
+        return options;
+      }
+      selections++;
+      return result.future;
+    });
+    await pumpScreen(tester, CallOutputPicker(key: picker), theme: Brightness.dark);
+    Future<void> open() => picker.currentState!.open(
+      CallAudioOutputs(() => 'live', () async {}), active, () => active.value,
+    );
+    await Future.wait([open(), open()]);
+    await tester.pumpAndSettle();
+    final choose = tester.widget<RBtn>(find.ancestor(
+      of: find.text('USB'), matching: find.byType(RBtn),
+    )).onTap!;
+    choose();
+    choose();
+    await open();
+    result.complete(true);
+    await tester.pumpAndSettle();
+    expect(discoveries, 1);
+    expect(selections, 1);
+    expect(find.text('USB'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   test('224 shared audio picker routes the selected device and refreshes once', () async {
     var refreshes = 0;

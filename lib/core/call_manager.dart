@@ -173,6 +173,7 @@ class Calls {
     this.beforeMedia,
     this.reserveHeight,
     this.videoRtt,
+    this.previewOnly,
     this.recoverRtc,
     this.canRepairMedia,
     this.allowWifiHandover,
@@ -184,6 +185,7 @@ class Calls {
   }) : _t = {..._defaultTiming, ...timing};
 
   final int Function()? reserveHeight, videoRtt;
+  final bool Function()? previewOnly;
   final String Function()? network;
   final DirectConfig? Function(String peer, String? node)? directConfig;
   final RipploState state;
@@ -596,6 +598,7 @@ class Calls {
         () => _quality(c).level,
         reserveHeight: adaptive ? height : null,
         videoRtt: adaptive ? videoRtt : null,
+        previewOnly: adaptive ? previewOnly : null,
         hd: c.media != null || c.hd,
         media: c.media,
         checkPath: checkVideoPath == null

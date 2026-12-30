@@ -495,7 +495,15 @@ abstract class _Base {
         if (s == null || !s.reserve || s.onion == null) return 720;
         return s.visualReady ? s.window.height : 0;
       },
-      videoRtt: () => rtc._session?.window.rtt ?? 0,
+      videoRtt: () {
+        final s = rtc._session;
+        return s != null && s.reserve && s.visualReady ? s.window.rtt : 0;
+      },
+      previewOnly: () {
+        final s = rtc._session;
+        return s != null && s.reserve && s.onion != null &&
+            (!s.visualReady || s.window.previewOnly);
+      },
       network: () => internet.path.name,
       allowWifiHandover: (peer) => rtc._allowsWifi(peer),
       canRepairMedia: (peer) => rtc.available(peer),
