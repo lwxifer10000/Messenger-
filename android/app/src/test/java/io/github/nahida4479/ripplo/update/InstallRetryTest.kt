@@ -21,6 +21,19 @@ class InstallRetryTest {
         assertTrue(success.eligible("v0.66.229", now, false))
     }
 
+    @Test fun onlyOldWritableReservationsAreAbandoned() {
+        val pending = InstallRetry().submitted(tag, 81, now)
+        assertFalse(pending.staleReservation(now + 23 * hour, false))
+        assertTrue(pending.staleReservation(now + 24 * hour, false))
+        assertFalse(pending.staleReservation(now + 48 * hour, true))
+        val prompt = pending.result(81, PackageInstaller.STATUS_PENDING_USER_ACTION, now)
+        assertFalse(prompt.staleReservation(now + 48 * hour, false))
+        val unavailable = prompt.result(81, PackageInstaller.STATUS_FAILURE_BLOCKED, now)
+        assertEquals(-1, unavailable.session)
+        assertFalse(unavailable.eligible(tag, now + 500 * hour, false))
+        assertTrue(unavailable.eligible("v0.66.229", now, false))
+    }
+
     @Test fun rejectionOrWaitingForConfirmationNeverRepeatsThePrompt() {
         val pending = InstallRetry().submitted(tag, 12, now)
             .result(12, PackageInstaller.STATUS_PENDING_USER_ACTION, now)

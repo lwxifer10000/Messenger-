@@ -2394,12 +2394,26 @@ void main() {
         (second['smpItems'] as Map?)?[a.id] == 0);
     expect(a.core.mobile.oldestWaitingSeconds, greaterThanOrEqualTo(0));
     expect(a.core.mobile.deliveryReport(), isNot(contains('mesaj A')));
-    x.hold = y.hold = false;
     await waitFor(() => !a.core.mobile.deliveryReport().contains('proofChecks=0') &&
         !b.core.mobile.deliveryReport().contains('proofChecks=0'), 6500);
     // A control handoff alone cannot mark either missing message delivered.
     expect(first.status, isNot('delivered'));
     expect(second.status, isNot('delivered'));
+  });
+
+  test('a proven missing message can be repaired in the reserved slot', () async {
+    final x = Mailbox(), y = Mailbox();
+    final (a, b) = await cellular(x, y);
+    x.pendingLimit = 2;
+    x.hold = true;
+    a.core.timing['smpReceiptCheck'] = 450;
+    final m = await a.core.sendText(b.id, 'recuperare autorizată');
+    await waitFor(() => (m['smpItems'] as Map?)?[b.id] == 0);
+    expect(y.frames, isEmpty);
+    x.hold = false;
+    await waitFor(() => m.status == 'delivered', 12000);
+    expect(b.state.msgs(a.id)!.where((row) => row.text == m.text), hasLength(1));
+    expect(await a.core.db.isQueued(m.id), isFalse);
   });
 
   test('a full local SMP queue preserves receipt checks until it drains', () async {

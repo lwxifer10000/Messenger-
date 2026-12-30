@@ -1559,6 +1559,7 @@ class MobileFallback {
   int _intent = 0;
   int _nextReceiptWake = 0;
   int _lastRouteWake = -1000;
+  int _fastRouteAfter = 0;
   Timer? _routeWake;
   Future<void>? _disabling;
 
@@ -2501,9 +2502,13 @@ class MobileFallback {
     _core.state.touch();
     _routeWake?.cancel();
     _routeWake = null;
-    // Coalesce noisy callbacks, but reopen the verified route sooner when a
-    // message or receipt is waiting. Idle devices retain the one-second cap.
-    final wakeWindow = _receipts.isNotEmpty || _hasWork ? 350 : 1000;
+    // Accelerate one close pair of callbacks for a pending delivery. A
+    // flapping default network must not sustain a faster background scan.
+    final accelerate = _background && !offline && _core.state.call == null &&
+        clock - _lastRouteWake < 1000 && clock >= _fastRouteAfter &&
+        (_receipts.isNotEmpty || _hasWork);
+    final wakeWindow = accelerate ? 350 : 1000;
+    if (accelerate) _fastRouteAfter = clock + 8000;
     if (!_maintain) {
       fire(_stop());
     } else if (_background &&
@@ -4401,6 +4406,7 @@ class MobileFallback {
         _core.textBody(m, _core.groupOf(m.chatId)),
         lane: lane,
         needed: valid,
+        receiptRepair: true,
       ),
     );
   }
@@ -4607,6 +4613,7 @@ class MobileFallback {
     bool Function()? needed,
     int? lane,
     void Function()? attempting,
+    bool receiptRepair = false,
     void Function(int via, int item)? submitted,
   }) async {
     if ((_quotaUntil[id] ?? 0) > now()) {
@@ -4628,6 +4635,7 @@ class MobileFallback {
         needed: needed,
         lane: lane,
         attempting: attempting,
+        receiptRepair: receiptRepair,
         submitted: submitted,
       );
     } finally {
@@ -4646,6 +4654,7 @@ class MobileFallback {
     bool Function()? needed,
     int? lane,
     void Function()? attempting,
+    bool receiptRepair = false,
     void Function(int via, int item)? submitted,
   }) async {
     final peer = _core.contactOf(id);
@@ -4750,7 +4759,7 @@ class MobileFallback {
             ? _submitControl<int>(id, n, () {
                 attempting?.call();
                 return engine.send(n, frame);
-              }, (i) => i, receipt: const {
+              }, (i) => i, receipt: receiptRepair || const {
                 'smpReceipt', 'smpReceiptCheck', 'smpMissingV1',
               }.contains(body['t']))
             : engine.send(n, frame);
@@ -4777,6 +4786,11 @@ class MobileFallback {
       }
     }
     if (item == null || via == null) throw const SxException('sxRequestFailed');
+    // A verified missing challenge can immediately require this slot for
+    // repair. Query only the control, never infer a delivery receipt from it.
+    if (body['t'] == 'smpReceiptCheck' || body['t'] == 'smpMissingV1') {
+      fire(_reviewControls(id));
+    }
     submitted?.call(via, item);
     if (message != null &&
         !message.unsent &&

@@ -79,7 +79,7 @@ extension _ReserveVideo on SimplexCalls {
       'id': s.id, 'k': 'video193', 'attempt': s.attempt,
       'videoRetry': revision,
       if (manual) 'videoRequest228': request,
-    }, needed: waiting).then((posted) {
+    }, needed: waiting).then<void>((posted) {
       if (manual && !posted && waiting()) {
         s.videoDeadline?.cancel();
         _exhaustVisual(s);

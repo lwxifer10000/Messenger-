@@ -41,6 +41,19 @@ internal object UpdateEngine {
         val after = before.result(id, status, System.currentTimeMillis())
         if (after != before) after.save(prefs)
     }
+
+    @Synchronized
+    fun discardConfirmation(ctx: Context, id: Int) {
+        // With no visible action Android would keep a live session that
+        // nobody can approve. Leave the normal manual update path available.
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val state = InstallRetry.read(prefs)
+        if (id < 0 || state.session != id || !state.awaitingUser) return
+        state.result(id, PackageInstaller.STATUS_FAILURE_BLOCKED, System.currentTimeMillis()).save(prefs)
+        Notifier.cancelAutoConfirm(ctx)
+        runCatching { ctx.packageManager.packageInstaller.abandonSession(id) }
+    }
+
     private const val MAX_APK = 300L * 1024 * 1024
     private val TAG: Pattern = Pattern.compile("^v(\\d+)\\.(\\d+)\\.(\\d+)")
     private val DEV_TAG: Pattern = Pattern.compile("^dev-(\\d+)$")
@@ -328,9 +341,19 @@ internal object UpdateEngine {
             val fresh = r != null && (if (isDev(ctx)) r.build > installedBuild(ctx) else newer(r.tag, installedVersion(ctx)!!))
             if (r == null || !fresh || r.tag == sp.getString("attempted", "")) return
             val state = InstallRetry.read(sp)
-            val live = state.session >= 0 &&
-                ctx.packageManager.packageInstaller.getSessionInfo(state.session) != null
-            if (!state.eligible(r.tag, System.currentTimeMillis(), live)) return
+            val installer = ctx.packageManager.packageInstaller
+            val info = if (state.session >= 0) installer.getSessionInfo(state.session) else null
+            val now = System.currentTimeMillis()
+            if (info != null && state.staleReservation(now, info.isSealed)) {
+                // A process exit between writing the reservation and commit
+                // leaves a writable session with no possible final callback.
+                if (info.installerPackageName != ctx.packageName || info.appPackageName != ctx.packageName) return
+                installer.abandonSession(state.session)
+                automaticResult(ctx, state.session, PackageInstaller.STATUS_FAILURE)
+                return
+            }
+            if (!state.eligible(r.tag, now, info != null)) return
+            if (state.session >= 0 && info == null) Notifier.cancelAutoConfirm(ctx)
             tag = r.tag
             // Preview updates must be selected by the user in Messenger.
             if (r.preview || !canInstall(ctx)) {

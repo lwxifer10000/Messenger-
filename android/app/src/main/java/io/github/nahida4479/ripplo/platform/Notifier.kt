@@ -72,6 +72,8 @@ internal object Notifier {
     const val ID_MESSAGE = 4102
     const val ID_UPDATED = 4103
     const val ID_UPDATE_INFO = 4104
+    // A pending system confirmation must survive ordinary app resumes.
+    private const val ID_AUTO_CONFIRM = 4107
     const val CH_RADIO = "meshtastic"
     const val EXTRA_RADIO = "messenger.radio"
     private const val ID_RADIO = 4106
@@ -419,9 +421,13 @@ internal object Notifier {
         }
     }
 
-    private fun post(ctx: Context, id: Int, text: String, target: PendingIntent?) {
-        if (!allowed(ctx)) return
+    private fun post(ctx: Context, id: Int, text: String, target: PendingIntent?): Boolean {
+        if (!allowed(ctx) || !NotificationManagerCompat.from(ctx).areNotificationsEnabled()) return false
         createChannels(ctx)
+        val manager = ctx.getSystemService(NotificationManager::class.java) ?: return false
+        if (manager.getNotificationChannel(CH_UPDATES)?.importance == NotificationManager.IMPORTANCE_NONE) {
+            return false
+        }
         val n = builder(ctx, CH_UPDATES)
             .setContentTitle(ctx.getString(R.string.app_name))
             .setContentText(text)
@@ -429,9 +435,11 @@ internal object Notifier {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(target)
             .build()
-        try {
+        return try {
             NotificationManagerCompat.from(ctx).notify(id, n)
+            true
         } catch (ignored: SecurityException) {
+            false
         }
     }
 
@@ -439,9 +447,15 @@ internal object Notifier {
         post(ctx, ID_UPDATE_INFO, ctx.getString(R.string.update_available, tag), open(ctx))
     }
 
-    fun updateReady(ctx: Context, confirm: Intent) {
-        val pi = PendingIntent.getActivity(ctx, 1, confirm, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        post(ctx, ID_UPDATE_INFO, ctx.getString(R.string.update_ready), pi)
+    fun updateReady(ctx: Context, confirm: Intent, auto: Int): Boolean {
+        val pi = PendingIntent.getActivity(ctx, if (auto >= 0) auto else 1, confirm,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return post(ctx, if (auto >= 0) ID_AUTO_CONFIRM else ID_UPDATE_INFO,
+            ctx.getString(R.string.update_ready), pi)
+    }
+
+    fun cancelAutoConfirm(ctx: Context) {
+        NotificationManagerCompat.from(ctx).cancel(ID_AUTO_CONFIRM)
     }
 
     fun cancelUpdated(ctx: Context) {

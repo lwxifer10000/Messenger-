@@ -19,7 +19,10 @@ class InstallReceiver : BroadcastReceiver() {
             val prefs = ctx.getSharedPreferences(UpdateEngine.PREFS, Context.MODE_PRIVATE)
             if (InstallRetry.read(prefs).session != auto) return
             UpdateEngine.automaticResult(ctx, auto, status)
-            if (status != PackageInstaller.STATUS_PENDING_USER_ACTION) return
+            if (status != PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Notifier.cancelAutoConfirm(ctx)
+                return
+            }
         }
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             val confirm: Intent? = if (Build.VERSION.SDK_INT >= 33) {
@@ -30,7 +33,14 @@ class InstallReceiver : BroadcastReceiver() {
             if (confirm != null) {
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 if (auto >= 0 || RipploMeshPlugin.installCall == null || !RipploMeshPlugin.foreground) {
-                    Notifier.updateReady(ctx, confirm)
+                    val posted = runCatching { Notifier.updateReady(ctx, confirm, auto) }.getOrDefault(false)
+                    if (!posted) {
+                        if (auto >= 0) {
+                            UpdateEngine.discardConfirmation(ctx, auto)
+                        } else {
+                            RipploMeshPlugin.installResult(false, -1, "cannot show installer")
+                        }
+                    }
                 } else {
                     try {
                         ctx.startActivity(confirm)
@@ -39,7 +49,7 @@ class InstallReceiver : BroadcastReceiver() {
                     }
                 }
             } else if (auto >= 0) {
-                UpdateEngine.automaticResult(ctx, auto, PackageInstaller.STATUS_FAILURE)
+                UpdateEngine.discardConfirmation(ctx, auto)
             } else {
                 RipploMeshPlugin.installResult(false, -1, "cannot open installer")
             }

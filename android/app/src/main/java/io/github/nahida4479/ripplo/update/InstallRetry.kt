@@ -33,6 +33,9 @@ internal data class InstallRetry(
         if (durable) check(edit.commit()) else edit.apply()
     }
 
+    fun staleReservation(now: Long, isSealed: Boolean): Boolean =
+        session >= 0 && !isSealed && !awaitingUser && now - changed >= 24 * HOUR
+
     fun eligible(candidate: String, now: Long, sessionLive: Boolean): Boolean {
         // Never start a second session over a pending Android confirmation.
         if (session >= 0 && sessionLive) return false
