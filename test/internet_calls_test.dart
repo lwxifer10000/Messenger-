@@ -644,6 +644,9 @@ void main() {
       for (final phone in [a, b]) {
         final report = phone.core.rtc.torReport!;
         expect(report['firstVoiceFrameMs'], greaterThanOrEqualTo(0));
+        expect(report['setupRequests'], isA<int>());
+        expect(report['quickRepairsCurrent'], isA<int>());
+        expect(report['waitingForRoute'], isA<bool>());
         expect(report.toString(), isNot(contains(phone.id)));
       }
       (i.isEven ? a : b).core.hangUp();

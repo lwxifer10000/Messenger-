@@ -2581,10 +2581,13 @@ void main() {
     expect(a.core.mobile.delayedMessages, {'rtcOffline': 1});
     final report = a.core.mobile.deliveryReport();
     expect(report, contains('delayed30s=1'));
+    expect(report, contains('delayReason.rtcOffline=1'));
+    expect(report, contains('routeRecoverySamples='));
     expect(report, isNot(contains(m.text!)));
     expect(report, isNot(contains(b.id)));
     a.state.lockedCall = true;
     expect(a.core.mobile.delayedMessages, isEmpty);
+    expect(a.core.mobile.deliveryReport(), isNot(contains('delayReason.rtcOffline')));
     a.state.lockedCall = false;
     expect(x.submissions.length, sent);
   });

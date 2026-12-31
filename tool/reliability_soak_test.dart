@@ -14,6 +14,9 @@ void main() {
   final seconds = int.parse(
     Platform.environment['MESSENGER_SOAK_SECONDS'] ?? '12',
   );
+  if (seconds < 12 || seconds > 600) {
+    throw ArgumentError('MESSENGER_SOAK_SECONDS must be between 12 and 600');
+  }
   test(
     'repeat interruptions, resumptions, handovers and message delivery',
     () async {
@@ -30,7 +33,7 @@ void main() {
         () => a.state.neighbors.isEmpty && b.state.neighbors.isEmpty,
       );
       final timer = Stopwatch()..start();
-      var n = 0;
+      var n = 0, totalDeliveryMs = 0, maxDeliveryMs = 0;
       do {
         final (u, v) = n.isEven ? (a, b) : (b, a);
         final gen = 4 * n + 3;
@@ -38,6 +41,7 @@ void main() {
         await waitFor(() => !u.core.mobile.available(v.id));
         final msg = await u.core.sendText(v.id, 'cycle $n');
         expect(msg.status, isNot('delivered'));
+        final delivery = Stopwatch()..start();
         path(u, n % 4 < 2 ? 'mobile' : 'wifi', gen + 1);
         path(v, n % 4 < 2 ? 'wifi' : 'mobile', gen + 1);
         await waitFor(
@@ -45,6 +49,9 @@ void main() {
           5000,
         );
         await waitFor(() => msg.status == 'delivered', 7500);
+        final elapsed = delivery.elapsedMilliseconds;
+        totalDeliveryMs += elapsed;
+        maxDeliveryMs = max(maxDeliveryMs, elapsed);
         expect(await u.core.db.isQueued(msg.id), false);
         expect(
           v.state.msgs(u.id)!.where((r) => r.id == '${u.id}.${msg.id}'),
@@ -56,7 +63,9 @@ void main() {
       expect(b.state.outbox, isEmpty);
       // ignore: avoid_print
       print(
-        'handover cycles=$n elapsed_ms=${timer.elapsedMilliseconds} queued=0',
+        'handover cycles=$n elapsed_ms=${timer.elapsedMilliseconds} queued=0 '
+        'synthetic_delivery_mean_ms=${(totalDeliveryMs / n).round()} '
+        'synthetic_delivery_max_ms=$maxDeliveryMs',
       );
     },
     timeout: Timeout(Duration(seconds: seconds + 600)),

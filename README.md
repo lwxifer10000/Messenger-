@@ -1,4 +1,15 @@
-# Messenger 0.66.232 · Android ARM64
+# Messenger 0.66.233 · Android ARM64
+
+Pachetul este `org.meshchat.messenger.stable` (6833). Compilarea de verificare produce un APK nesemnat.
+
+- **Regresii Android permanente.** Fiecare candidat Stable rulează cele șapte teste instrumentate Android pe emulator x86_64 izolat, plus testele Kotlin/JVM, Flutter și loopback existente. Candidatul ARM64 nu este reținut dacă verificările pentru exact același commit nu reușesc. Rezultatele incomplete, omise sau duplicate sunt respinse.
+- **Securitate.** Bariera Stable verifică pachetul, ABI-ul, SDK-urile, cele 35 de permisiuni și hash-urile bibliotecilor SimpleX și Tor din APK-ul Stable 0.66.232 deja verificat. Controalele existente pentru servicii Google, telefonie și endpoint-uri de apel rămân active. Orice actualizare intenționată a acestei baze cere revizuire explicită.
+- **Diagnostic local.** Raportul de livrare grupează întârzierile după cauze cunoscute și adaugă numărul, media și maximul măsurătorilor de revenire pe rută din sesiunea curentă. Diagnosticul apelului arată cererile de refacere a semnalizării, reparațiile pe ruta curentă și așteptarea unei rute validate. Nu adaugă probe de rețea, identificatori de contacte sau telemetrie.
+- **Anduranță.** Testul de reconectare sintetică rulează cel puțin 1.000 de cicluri, cu durată minimă configurabilă (12, 120 sau 600 secunde la lansarea manuală a fluxului de comunicații). Raportează și timpul mediu/maxim de livrare în simulare; acestea nu sunt măsurători ale rețelei Tor reale.
+- **Comparații pe telefon.** Instrumentul local `python3 tool/android_observation.py` salvează un instantaneu JSON; folosește `--summarize 01.json 02.json 03.json` pentru rezumatul unei sesiuni și `--compare-sessions baseline.json candidate.json` pentru două liste JSON de instantanee. Compară PSS, temperatura bateriei și descărcarea măsurabilă a întregului telefon. Folosește același dispozitiv, condiții, sarcină și durate similare; deconectează USB între măsurători. Datele incomplete nu se interpretează drept zero.
+- **Limite.** Emulatorul nu dovedește conectivitatea între două telefoane reale, CGNAT, comportamentul modemului, Bluetooth audio, temperatura sau autonomia reală. Aceste măsurători rămân teste pe dispozitive fizice. Transporturile SimpleX + Tor și logica funcționalităților rămân neschimbate.
+
+## Istoric 0.66.232
 
 Pachetul este `org.meshchat.messenger.stable` (6832). Compilarea de verificare produce un APK nesemnat.
 

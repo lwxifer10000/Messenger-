@@ -3,6 +3,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      soak_seconds:
+        description: Minimum synthetic reconnection endurance duration
+        type: choice
+        options: ['12', '120', '600']
+        default: '12'
   push:
     branches:
       - main
@@ -105,6 +111,8 @@ jobs:
           retention-days: 1
       - name: Simulated handover, storage and media stress
         if: always() && !cancelled() && matrix.suite == 'stress'
+        env:
+          MESSENGER_SOAK_SECONDS: ${{ github.event_name == 'workflow_dispatch' && inputs.soak_seconds || '12' }}
         run: |
           flutter test --no-pub -j 2 --reporter expanded \
             tool/network_handover_test.dart tool/reliability_soak_test.dart \

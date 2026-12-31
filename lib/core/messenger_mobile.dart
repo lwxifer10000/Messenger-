@@ -41,6 +41,7 @@ class MobileFallback {
   int _handoverUntil = 0;
   int? _routeStarted;
   int? lastRouteReadyMs;
+  final _routeRecovery = RouteRecoveryDiagnostics();
   int get receiptDeferrals => _capacityWaits;
   int get recoveredReceipts => _recoveredReceipts;
   Map<String, int> get delayedMessages => _delayReasons();
@@ -3329,7 +3330,9 @@ class MobileFallback {
       if (torReady && !offline && _laneRetry.isEmpty) {
         _lastSuccessfulPoll = _retryClock.elapsedMilliseconds;
         if (_routeStarted case final started?) {
-          lastRouteReadyMs = _retryClock.elapsedMilliseconds - started;
+          final elapsed = _retryClock.elapsedMilliseconds - started;
+          lastRouteReadyMs = elapsed;
+          _routeRecovery.observe(elapsed);
           _routeStarted = null;
         }
       }

@@ -1861,6 +1861,12 @@ class _SettingsViewState extends State<SettingsView> {
                 '${_tr("Cea mai lungă pauză media observată", "Longest observed media gap")} $silence ms · ${_tr("Întreruperi P2P", "P2P drops")} ${report["p2pDrops"]}',
               if (report['routeRevision'] case final int revision)
                 '${_tr("Revizia conexiunii", "Connection revision")} $revision',
+              if (report['setupRequests'] case final int requests when requests > 0)
+                '${_tr("Cereri de refacere a semnalizării", "Signaling recovery requests")} $requests',
+              if (report['quickRepairsCurrent'] case final int repairs when repairs > 0)
+                '${_tr("Reparații pe ruta curentă", "Repairs on current route")} $repairs',
+              if (report['waitingForRoute'] == true)
+                _tr('În așteptarea unei rute validate', 'Waiting for a validated route'),
               if (report['rttVariationMs'] case final int variation)
                 '${_tr("Variație RTT", "RTT variation")} $variation ms',
               if (report['lossPercent'] case final int loss)

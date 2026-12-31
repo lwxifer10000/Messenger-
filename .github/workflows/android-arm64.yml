@@ -163,17 +163,18 @@ jobs:
           if grep -q 'application-debuggable' "$RUNNER_TEMP/package-info"; then exit 1; fi
           if apksigner verify "$apk" >/dev/null 2>&1; then exit 1; fi
           python3 tool/inspect_iroh.py "$apk" --without-iroh
+          python3 tool/check_stable_baseline.py "$apk"
           sha256sum "$apk"
       # Run all four Flutter shards and stress tests in the existing Debian
       # workflow. Ubuntu text rasterization differs from the golden baseline.
-      - name: Require all communication regressions for this exact candidate
+      - name: Require all communication and Android device regressions for this exact candidate
         if: startsWith(github.ref_name, 'build/messenger-smp-stable-')
         timeout-minutes: 30
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for workflow in communications.yml native-loopback.yml; do
+          for workflow in communications.yml native-loopback.yml android-device.yml; do
             endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs"
             while true; do
               result=$(gh api -X GET "$endpoint" -f event=push -f branch="$GITHUB_REF_NAME" \
