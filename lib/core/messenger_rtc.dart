@@ -190,6 +190,15 @@ class SimplexCalls {
       if (_core.state.call?['cameraFirstFrameMs'] case final int ms)
         'cameraFirstFrameMs': ms,
       if (s.reserve) ...s.window.diagnostics,
+      if (s.reserve && s.visual != null) ...s.visual!.receiptDiagnostics,
+      if (s.reserve) ...{
+        if ((_core.state.call?['videoStats'] as Map?)?['height'] case final int h)
+          'torVideoActualHeight': h,
+        if ((_core.state.call?['videoStats'] as Map?)?['jpegQuality'] case final int q)
+          'torVideoJpegQuality': q,
+        if ((_core.state.call?['videoStats'] as Map?)?['targetBytes'] case final int bytes)
+          'torVideoTargetBytes': bytes,
+      },
       'torVideoExhausted': s.visualExhausted,
       'torVideoRetrying': s.manualPending,
       'torVideoDeferred': s.deferredVideo != null,

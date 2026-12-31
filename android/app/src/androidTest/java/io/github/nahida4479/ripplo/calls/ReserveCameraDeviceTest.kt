@@ -53,10 +53,11 @@ class ReserveCameraDeviceTest {
                 val captured = requireNotNull(image) { "Camera2 never delivered a JPEG" }
                 val bytes = captured["bytes"] as ByteArray
                 assertTrue(bytes.size in 5..60000)
-                if (smaller && bytes.size > 3400) {
-                    // Oversized complex frames are valid soft-cap fallback,
-                    // not a camera failure. The Dart timer uses actual bytes.
-                    assertNull(captured["jpegQuality"])
+                if (smaller) {
+                    // A soft byte target cannot force Q12 pixelation. Even
+                    // a complex virtual scene must return a legible JPEG
+                    // or use the hard packet-cap fallback at much larger sizes.
+                    assertTrue((captured["jpegQuality"] as Int) >= 40)
                 }
                 assertTrue(bytes[0].toInt() in 0..3)
                 assertEquals(255, bytes[1].toInt() and 255)

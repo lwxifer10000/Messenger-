@@ -508,6 +508,19 @@ abstract class _Base {
         return s != null && s.reserve && s.onion != null &&
             (!s.visualReady || s.window.previewOnly);
       },
+      reserveSlotChanged: (maxMs) {
+        final s = rtc._session;
+        if (s == null || !s.visualReady || !s.reserve) {
+          return Future<void>.delayed(Duration(milliseconds: maxMs));
+        }
+        // If a receipt freed the slot during capture, wake immediately.
+        return s.window.previewOnly ? s.window.waitForChange(maxMs) : Future<void>.value();
+      },
+      reserveDiagnostics: () {
+        final s = rtc._session;
+        if (s == null || !s.reserve || !s.visualReady) return const <String, int>{};
+        return {...s.window.diagnostics, ...?s.visual?.receiptDiagnostics};
+      },
       network: () => internet.path.name,
       allowWifiHandover: (peer) => rtc._allowsWifi(peer),
       canRepairMedia: (peer) => rtc.available(peer),

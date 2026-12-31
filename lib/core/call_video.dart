@@ -125,7 +125,13 @@ int _reserveFps(int height) => switch (height) {
 };
 
 int reserveJpegTarget(int height) {
-  final bytes = (reserveBudgetKbps(height) * 550 / (8 * _reserveFps(height))).floor() - 70;
+  // Budget enough data for a legible image before chasing FPS. A simple
+  // scene may still run at the faster pacing ceiling; a complex scene
+  // retains detail at a lower cadence within the same audio reserve.
+  final clarityFps = switch (height) {
+    <= 144 => 4, <= 240 => 5, <= 360 => 6, <= 480 => 8, _ => 10,
+  };
+  final bytes = (reserveBudgetKbps(height) * 550 / (8 * clarityFps)).floor() - 70;
   return bytes.clamp(1800, 57000);
 }
 
@@ -179,7 +185,7 @@ class ReserveCamera implements FrameCamera {
   final int Function() height;
   static const _channel = MethodChannel('messenger/callVideo');
   int _epoch = 0;
-  int width = 0, actualHeight = 0;
+  int width = 0, actualHeight = 0, jpegQuality = 0;
   bool deviceLimited = false;
   bool _first = true, _front = true, _retried = false;
   String stage = 'idle';
@@ -223,6 +229,8 @@ class ReserveCamera implements FrameCamera {
           width = frame['width'] as int;
           actualHeight = frame['height'] as int;
           deviceLimited = frame['deviceLimited'] == true;
+          final q = frame['jpegQuality'];
+          jpegQuality = q is int && q >= 1 && q <= 100 ? q : 0;
           return bytes;
         }
       }
@@ -353,6 +361,8 @@ class CallVideo {
     this.reserveVideoExhausted,
     this.videoRtt,
     this.previewOnly,
+    this.reserveSlotChanged,
+    this.reserveDiagnostics,
     this.waitForHandover,
     this.checkPath,
     this.media,
@@ -449,8 +459,10 @@ class CallVideo {
   final int Function()? reserveHeight, videoRtt;
   final bool Function()? reserveVideoExhausted;
   final bool Function()? previewOnly;
+  final Future<void> Function(int)? reserveSlotChanged;
+  final Map<String, int> Function()? reserveDiagnostics;
   int _sentBytes = 0, _receivedBytes = 0;
-  int _txWidth = 0, _txHeight = 0;
+  int _txWidth = 0, _txHeight = 0, _txTarget = 0, _txJpegQuality = 0;
   final bool Function()? waitForHandover;
   final void Function()? checkPath;
 
@@ -598,8 +610,12 @@ class CallVideo {
         final source = camera;
         update({'videoStats': {
           'codec': 'JPEG',
-          if (source is ReserveCamera && source.constrained && sentFps > 0)
-            'targetBytes': reserveJpegTarget(source.targetHeight),
+          if (_txTarget > 0 && sentFps > 0) ...{
+            'targetHeight': _txTarget,
+            'targetBytes': reserveJpegTarget(_txTarget),
+          },
+          if (_txJpegQuality > 0 && sentFps > 0) 'jpegQuality': _txJpegQuality,
+          ...?reserveDiagnostics?.call(),
           if (sentFps > 0) 'fps': sentFps,
           if (source is ReserveCamera && source.deviceLimited && sentFps > 0)
             'deviceLimited': true,
@@ -833,7 +849,16 @@ class CallVideo {
               nextFrame = clock.elapsedMilliseconds;
               continue;
             }
-            await _delay(200);
+            // While the ACK window is full, wait for a fresh slot or the
+            // existing preview deadline. This never transmits a preview.
+            if (!_withholdVideo && reserveSlotChanged != null &&
+                previewOnly?.call() == true) {
+              await Future.any<void>([
+                _delay(200), reserveSlotChanged!(200),
+              ]);
+            } else {
+              await _delay(200);
+            }
             nextFrame = clock.elapsedMilliseconds;
             continue;
           }
@@ -846,6 +871,8 @@ class CallVideo {
             if (source is ReserveCamera) {
               _txWidth = source.width;
               _txHeight = source.actualHeight;
+              _txTarget = source.constrained ? source.targetHeight : 0;
+              _txJpegQuality = source.jpegQuality;
             }
             _framesOut++;
           } else if (reserveHeight == null && (internet?.call() == null ||
@@ -893,6 +920,7 @@ class CallVideo {
     _waitingForPath = null;
     _requested = false;
     _framesOut = sentFps = 0;
+    _txWidth = _txHeight = _txTarget = _txJpegQuality = 0;
     generation++;
     _cancelPacing();
     _releaseHandover();

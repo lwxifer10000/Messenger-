@@ -211,6 +211,8 @@ class Calls {
     this.reserveVideoExhausted,
     this.videoRtt,
     this.previewOnly,
+    this.reserveSlotChanged,
+    this.reserveDiagnostics,
     this.recoverRtc,
     this.canRepairMedia,
     this.allowWifiHandover,
@@ -224,6 +226,8 @@ class Calls {
   final int Function()? reserveHeight, videoRtt;
   final bool Function()? reserveVideoExhausted;
   final bool Function()? previewOnly;
+  final Future<void> Function(int)? reserveSlotChanged;
+  final Map<String, int> Function()? reserveDiagnostics;
   final String Function()? network;
   final DirectConfig? Function(String peer, String? node)? directConfig;
   final RipploState state;
@@ -651,6 +655,8 @@ class Calls {
         reserveVideoExhausted: adaptive ? reserveVideoExhausted : null,
         videoRtt: adaptive ? videoRtt : null,
         previewOnly: adaptive ? previewOnly : null,
+        reserveSlotChanged: adaptive ? reserveSlotChanged : null,
+        reserveDiagnostics: adaptive ? reserveDiagnostics : null,
         hd: c.media != null || c.hd,
         media: c.media,
         checkPath: checkVideoPath == null

@@ -70,11 +70,20 @@ class CameraDemandTest {
             }
         }
     }
+    @Test fun adaptiveSourcePreservesDetailWithoutChangingLegacyCamera() {
+        assertEquals(70, CameraDemand.sourceQuality(true))
+        assertEquals(45, CameraDemand.sourceQuality(false))
+    }
+
     @Test fun jpegQualityLadderHonorsByteDensityAndLegacyCap() {
         assertEquals(listOf(48, 34, 22, 12), CameraDemand.jpegQualities(60000, 256, 144))
-        assertEquals(listOf(60, 48, 34, 22, 12), CameraDemand.jpegQualities(8000, 256, 144))
-        assertEquals(listOf(48, 34, 22, 12), CameraDemand.jpegQualities(2000, 256, 144))
-        assertEquals(listOf(34, 22, 12), CameraDemand.jpegQualities(2000, 640, 360))
+        assertEquals(listOf(64, 52, 40, 22, 12), CameraDemand.jpegQualities(8000, 256, 144))
+        assertEquals(listOf(52, 40, 22, 12), CameraDemand.jpegQualities(2000, 256, 144))
+        assertEquals(listOf(52, 40, 22, 12), CameraDemand.jpegQualities(2000, 640, 360))
+        assertTrue(CameraDemand.keepClearFrame(2000, 22, true))
+        assertFalse(CameraDemand.keepClearFrame(2000, 40, true))
+        assertFalse(CameraDemand.keepClearFrame(2000, 22, false))
+        assertFalse(CameraDemand.keepClearFrame(60000, 22, true))
     }
 
 }

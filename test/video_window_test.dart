@@ -250,4 +250,72 @@ void main() {
     expect(w.diagnostics['torVideoPending'], 0);
   });
 
+  test('238 a valid receipt wakes the blocked camera and duplicate does not', () async {
+    var now = 0;
+    final w = VideoWindow(clock: () => now);
+    for (var i = 1; i <= 3; i++) {
+      expect(w.admit(Uint8List(500)..last = i), isTrue);
+    }
+    expect(w.previewOnly, isTrue);
+    var woke = false;
+    final wait = w.waitForChange(1000).then((_) => woke = true);
+    w.receipt(Uint8List(17)..first = 5..last = 99);
+    await Future<void>.delayed(Duration.zero);
+    expect(woke, isFalse);
+    now = 412;
+    w.receipt(Uint8List(17)..first = 5..last = 1);
+    await wait.timeout(const Duration(milliseconds: 100));
+    expect(woke, isTrue);
+    expect(w.previewOnly, isFalse);
+  });
+
+  test('238 a single stalled cohort demotes once, rate excludes boundary ACK', () {
+    var now = 0;
+    final w = VideoWindow(clock: () => now);
+    for (var i = 1; i <= 24; i++) {
+      expect(w.admit(Uint8List(4000)..last = i), isTrue);
+      now += 80;
+      w.receipt(Uint8List(17)..first = 5..last = i);
+    }
+    expect(w.height, 480);
+    for (var i = 25; i <= 27; i++) {
+      expect(w.admit(Uint8List(4000)..last = i), isTrue);
+    }
+    now += 1701;
+    expect(w.previewOnly, isTrue);
+    expect(w.height, 360);
+    for (var i = 25; i <= 27; i++) {
+      w.receipt(Uint8List(17)..first = 5..last = i);
+    }
+    expect(w.height, 360);
+    expect(w.ackKbps, 0);
+    w.reset();
+    for (var i = 1; i <= 5; i++) {
+      expect(w.admit(Uint8List(4000)..last = i), isTrue);
+      now += 250;
+      w.receipt(Uint8List(17)..first = 5..last = i);
+    }
+    // Four 4000-byte arrivals in the full 1000ms bucket, not five.
+    expect(w.ackKbps, 128);
+  });
+
+  test('238 stable 600ms paths recover clarity but remain bounded by audio', () {
+    var now = 0;
+    final w = VideoWindow(clock: () => now);
+    w.congested(audio: true);
+    now = 1801;
+    for (var i = 1; i <= 20; i++) {
+      expect(w.admit(Uint8List(5000)..last = i), isTrue);
+      now += 600;
+      w.receipt(Uint8List(17)..first = 5..last = i);
+    }
+    expect(w.height, 360);
+    expect(w.diagnostics['torVideoWindowLimit'], 3);
+    w.audioSample(950);
+    expect(w.diagnostics['torVideoWindowLimit'], 2);
+    w.audioSample(1000);
+    expect(w.height, 144);
+    expect(w.previewOnly, isTrue);
+  });
+
 }

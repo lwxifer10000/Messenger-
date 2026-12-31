@@ -41,14 +41,21 @@ internal class CameraDemand {
                 ?: bounded.minByOrNull { it.first * it.second }.takeIf { adaptive }
         }
 
-        // Avoid repeated high quality encodes under a small byte target.
-        // Old callers retain the original ladder and hard packet cap.
+        // Preserve detail before adaptive JPEG downscaling/recompression.
+        fun sourceQuality(adaptive: Boolean): Int = if (adaptive) 70 else 45
+
+        // A soft network target should never produce a blocky Q12 frame.
+        // Old unrestricted callers retain the original ladder. A constrained
+        // frame will keep a bounded Q40+ fallback even when it misses the
+        // target; the sender accounts for the actual bytes and slows down.
         fun jpegQualities(maxBytes: Int, width: Int, height: Int): List<Int> = when {
             maxBytes == 60000 -> listOf(48, 34, 22, 12)
-            maxBytes * 8 >= width * height -> listOf(60, 48, 34, 22, 12)
-            maxBytes * 32 >= width * height -> listOf(48, 34, 22, 12)
-            else -> listOf(34, 22, 12)
+            maxBytes * 8 >= width * height -> listOf(64, 52, 40, 22, 12)
+            else -> listOf(52, 40, 22, 12)
         }
+
+        fun keepClearFrame(maxBytes: Int, nextQuality: Int, hasBoundedFrame: Boolean): Boolean =
+            maxBytes < 60000 && hasBoundedFrame && nextQuality < 40
 
         // Android JPEG decoders support power-of-two subsampling. Leave any
         // remaining resize to createScaledBitmap, without upscaling.

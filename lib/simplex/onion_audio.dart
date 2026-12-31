@@ -118,12 +118,12 @@ class OnionAudio {
   bool get _live => !_closed && allowed();
 
   Future<int?> _bootstrap() async {
-    for (var i = 0; i < 65 && _live; i++) {
+    for (var i = 0; i < (group ? 65 : 67) && _live; i++) {
       try {
         final port = await control.poll();
         if (port != null && port > 0 && port <= 65535) return port;
       } catch (_) {}
-      await Future<void>.delayed(const Duration(milliseconds: 650));
+      await Future<void>.delayed(Duration(milliseconds: group ? 650 : i == 0 ? 150 : i == 1 ? 300 : i == 2 ? 500 : 650));
     }
     return null;
   }
@@ -168,7 +168,7 @@ class OnionAudio {
           await _attach(socket, token, id);
         } catch (_) {}
         if (_wire == null && _live && i < 11) {
-          final delay = i == 0 ? 500 : i == 1 ? 1000 : 2000;
+          final delay = i == 0 ? (group ? 500 : 300) : i == 1 ? (group ? 1000 : 750) : 2000;
           await Future<void>.delayed(Duration(milliseconds: delay));
         }
       }
@@ -213,23 +213,77 @@ class OnionAudio {
     }
   }
 
+  // The visual socket is bidirectional. A receipt can arrive for an
+  // authenticated remote frame while our own JPEG is flushing. Dropping
+  // that receipt looks exactly like frame loss to the peer's video window.
+  // Queue ONLY the small receipts, never media. Bound the queue by the
+  // peer's three-frame window plus one; no queue survives channel closure.
+  final _receipts = <({Uint8List bytes, Completer<bool> done})>[];
+  static const _receiptLimit = 4;
+  int _receiptQueued = 0, _receiptDropped = 0, _receiptFlushed = 0;
+  Map<String, int> get receiptDiagnostics => {
+    'torVideoReceiptsQueued': _receiptQueued,
+    'torVideoReceiptsDropped': _receiptDropped,
+    'torVideoReceiptsFlushed': _receiptFlushed,
+  };
+
+  void _dropReceipts() {
+    for (final item in _receipts) {
+      item.done.complete(false);
+      _receiptDropped++;
+    }
+    _receipts.clear();
+  }
+
+  Future<void> _write(_Wire wire, Uint8List data) async {
+    final bytes = Uint8List(2 + data.length);
+    ByteData.sublistView(bytes).setUint16(0, data.length);
+    bytes.setRange(2, bytes.length, data);
+    wire.socket.add(bytes);
+    await wire.socket.flush().timeout(const Duration(seconds: 2));
+  }
+
   Future<bool> send(Uint8List data) async {
     final wire = _wire;
-    if (wire == null || !writable || !_valid(data)) {
-      return false;
+    if (wire == null || !_live || !_valid(data)) return false;
+    if (_writing) {
+      if (!video || !feedback || data.length != 17) return false;
+      if (_receipts.length >= _receiptLimit) {
+        _receiptDropped++;
+        return false;
+      }
+      _receiptQueued++;
+      final done = Completer<bool>();
+      _receipts.add((bytes: Uint8List.fromList(data), done: done));
+      return done.future;
     }
     _writing = true;
     try {
-      final bytes = Uint8List(2 + data.length);
-      ByteData.sublistView(bytes).setUint16(0, data.length);
-      bytes.setRange(2, bytes.length, data);
-      wire.socket.add(bytes);
-      await wire.socket.flush().timeout(const Duration(seconds: 2));
-      return _live;
+      await _write(wire, data);
+      final submitted = _live && identical(wire, _wire);
+      // A receipt has priority over the next frame, but does not wait in
+      // any cross-session queue or change the wire format.
+      while (_receipts.isNotEmpty && _live && identical(wire, _wire)) {
+        final item = _receipts.removeAt(0);
+        try {
+          await _write(wire, item.bytes);
+          final delivered = _live && identical(wire, _wire);
+          if (delivered) { _receiptFlushed++; } else { _receiptDropped++; }
+          item.done.complete(delivered);
+        } catch (_) {
+          _receiptDropped++;
+          item.done.complete(false);
+          rethrow;
+        }
+      }
+      return submitted && _live;
     } catch (_) {
       if (!_closed) { close(); lost(); }
       return false;
-    } finally { _writing = false; }
+    } finally {
+      _dropReceipts();
+      _writing = false;
+    }
   }
 
   void _retire() {
@@ -243,6 +297,7 @@ class OnionAudio {
   void close() {
     if (_closed) return;
     _closed = true;
+    _dropReceipts();
     _retire();
     for (final s in _sockets) { s.destroy(); }
     _sockets.clear();

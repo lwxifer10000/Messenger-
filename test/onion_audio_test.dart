@@ -115,4 +115,68 @@ void main() {
       client.close();
     }
   });
+  test('238 two-way visual traffic preserves bounded receipts during writes', () async {
+    final proxy = AudioProxy(allowReset: true);
+    await proxy.start();
+    addTearDown(proxy.close);
+    final connected = Completer<void>();
+    final atHost = <Uint8List>[], atClient = <Uint8List>[];
+    final host = OnionAudio(proxy, () => true, connected.complete,
+        atHost.add, () {}, video: true, feedback: true);
+    final client = OnionAudio(proxy, () => true, () {},
+        atClient.add, () {}, video: true, feedback: true);
+    addTearDown(host.close);
+    addTearDown(client.close);
+    await host.host(client.dial);
+    await connected.future.timeout(const Duration(seconds: 4));
+    Uint8List media(int i) => Uint8List(50000)..first = 4..[1] = 1..last = i;
+    Uint8List ack(int i) => Uint8List(17)..first = 5..last = i;
+    final a = host.send(media(1));
+    final b = client.send(media(2));
+    // Both endpoints are still in the asynchronous write. Only receipts
+    // are admitted; media never queues behind the busy socket.
+    final receipts = [
+      for (var i = 1; i <= 4; i++) host.send(ack(i)),
+      for (var i = 5; i <= 8; i++) client.send(ack(i)),
+    ];
+    final refusedMedia = host.send(media(9));
+    final refusedReceipt = client.send(ack(9));
+    expect(await refusedMedia, isFalse);
+    expect(await refusedReceipt, isFalse);
+    expect(await Future.wait([a, b, ...receipts]), everyElement(isTrue));
+    final deadline = Stopwatch()..start();
+    while ((atHost.length < 5 || atClient.length < 5) && deadline.elapsedMilliseconds < 3000) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(atHost.map((v) => v.last), [2, 5, 6, 7, 8]);
+    expect(atClient.map((v) => v.last), [1, 1, 2, 3, 4]);
+    expect(client.receiptDiagnostics['torVideoReceiptsQueued'], 4);
+    expect(client.receiptDiagnostics['torVideoReceiptsDropped'], 1);
+    expect(client.receiptDiagnostics['torVideoReceiptsFlushed'], 4);
+    proxy.expectHangup();
+  });
+
+  test('238 closing a visual channel drops queued receipts without reusing them', () async {
+    final proxy = AudioProxy(allowReset: true);
+    await proxy.start();
+    addTearDown(proxy.close);
+    final connected = Completer<void>();
+    final host = OnionAudio(proxy, () => true, connected.complete, (_) {}, () {},
+        video: true, feedback: true);
+    final client = OnionAudio(proxy, () => true, () {}, (_) {}, () {},
+        video: true, feedback: true);
+    addTearDown(host.close);
+    addTearDown(client.close);
+    await host.host(client.dial);
+    await connected.future.timeout(const Duration(seconds: 4));
+    final sending = client.send(Uint8List(50000)..first = 4..[1] = 1);
+    final pending = client.send(Uint8List(17)..first = 5);
+    proxy.expectHangup();
+    client.close();
+    expect(await pending.timeout(const Duration(seconds: 2)), isFalse);
+    expect(await sending.timeout(const Duration(seconds: 3)), isFalse);
+    expect(client.receiptDiagnostics['torVideoReceiptsDropped'], 1);
+    expect(await client.send(Uint8List(17)..first = 5), isFalse);
+  });
+
 }

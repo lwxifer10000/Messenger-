@@ -183,7 +183,7 @@ internal class GroupMedia {
                                     try {
                                         val request = cam.createCaptureRequest(if (adaptive) CameraDevice.TEMPLATE_STILL_CAPTURE else CameraDevice.TEMPLATE_PREVIEW).apply {
                                             addTarget(images.surface)
-                                            set(CaptureRequest.JPEG_QUALITY, 45.toByte())
+                                            set(CaptureRequest.JPEG_QUALITY, CameraDemand.sourceQuality(adaptive).toByte())
                                         }.build()
                                         val power = activity.applicationContext.getSystemService(
                                             Context.POWER_SERVICE
@@ -258,11 +258,13 @@ internal class GroupMedia {
                 try {
                     val out = java.io.ByteArrayOutputStream(16384)
                     var fallback: ByteArray? = null
+                    var fallbackQuality = 0
                     // The byte target is soft: complex scenes can exceed it
                     // even at minimum quality. Return one valid bounded
                     // frame instead of treating compression as a HAL error.
                     // The sender paces by its actual byte length.
                     for (q in CameraDemand.jpegQualities(maxBytes, w, h)) {
+                        if (CameraDemand.keepClearFrame(maxBytes, q, fallback != null)) break
                         out.reset()
                         out.write(data[0].toInt())
                         if (image.compress(android.graphics.Bitmap.CompressFormat.JPEG, q, out) &&
@@ -272,10 +274,11 @@ internal class GroupMedia {
                                     "deviceLimited" to (target < height), "jpegQuality" to q)
                             }
                             fallback = out.toByteArray()
+                            fallbackQuality = q
                         }
                     }
                     fallback?.let { mapOf("bytes" to it, "width" to w, "height" to h,
-                        "deviceLimited" to (target < height)) }
+                        "deviceLimited" to (target < height), "jpegQuality" to fallbackQuality) }
                 } finally { image.recycle() }
             }.getOrNull()
             main.post {

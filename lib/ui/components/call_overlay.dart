@@ -1188,6 +1188,13 @@ class _VideoStatusState extends State<_VideoStatus> {
                       ),
                     if (stats['rxKbps'] != null)
                       Text("RX ${stats['rxKbps']} kbps", style: rateStyle),
+                    if (stats['targetHeight'] is int)
+                      Text("TX → ${stats['targetHeight']}p"
+                          "${stats['jpegQuality'] is int ? ' · Q${stats['jpegQuality']}' : ''}",
+                          style: rateStyle),
+                    if (stats['torVideoAckKbps'] is int)
+                      Text("ACK ${stats['torVideoAckKbps']} kbps · ${stats['torVideoPending'] ?? 0}/${stats['torVideoWindowLimit'] ?? 3}",
+                          style: rateStyle),
                     if (stats['videoRtt'] != null || call['relayRttMs'] != null)
                       Text("RTT ${stats['videoRtt'] ?? call['relayRttMs']} ms", style: rateStyle),
                     if (stats['inputFps'] != null)

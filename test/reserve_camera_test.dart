@@ -144,7 +144,7 @@ void main() {
     expect(reserveDelayMs(mobile: true, hot: false), 3000);
     expect(reserveDelayMs(mobile: false, hot: false), 5000);
   });
-  test('237 native JPEG target and actual packet pacing share audio reserve', () async {
+  test('238 clarity-first JPEG target and actual packet pacing share audio reserve', () async {
     final requests = <Map<Object?, Object?>>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'reserveStart') return true;
@@ -167,7 +167,10 @@ void main() {
       expect((bytes + 70) * 8 / interval, lessThanOrEqualTo(reserveBudgetKbps(h) * 0.55));
       expect(reserveIntervalMs(h, 60000), greaterThan(interval));
     }
-    expect(reserveIntervalMs(144, reserveJpegTarget(144)), 167);
+    expect(reserveJpegTarget(144), 3023);
+    expect(reserveIntervalMs(144, reserveJpegTarget(144)), 250);
+    // Flat scenes can still reach the faster cadence without overspending.
+    expect(reserveIntervalMs(144, 1200), 167);
     expect(reserveIntervalMs(144, 4000), greaterThan(300));
     await camera.stop();
   });

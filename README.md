@@ -1,4 +1,13 @@
-# Messenger 0.66.237 · Android ARM64
+# Messenger 0.66.238 · Android ARM64
+
+Pachetul este `org.meshchat.messenger.stable` (6838). Candidatul de verificare este nesemnat.
+
+- **Claritate video.** În captura utilizatorului din 0.66.237 se observă video Onion bidirecțional la aproximativ 3 FPS, cu artefacte puternice de compresie; jurnalul din interval nu arată un crash nou. Camera2 pornește de la JPEG Q70 (doar pentru captura adaptivă, în loc de Q45), înaintea redimensionării. Preferăm cadre JPEG Q40+ cu o țintă de octeți mai generoasă la fiecare nivel, în același buget video (55% din bugetul nivelului). Dacă scena depășește ținta flexibilă, păstrăm cadrul clar și temporizăm după octeții reali. Q22/Q12 rămân doar fallback pentru limita strictă de 60.000 octeți. Țintele de ritm nu sunt promisiuni privind Tor.
+- **Confirmări bidirecționale.** Socketul video poate păstra maximum patru confirmări de 17 octeți în timpul unei scrieri locale, apoi le trimite înaintea următoarei imagini. Nu păstrează cadre media restante sau confirmări după închidere. O confirmare autenticată eliberează imediat așteptarea camerei; previzualizarea rămâne locală. Se corectează debitul primei ferestre de măsurare și se reduce calitatea o singură dată pentru un grup de cadre expirate. Prioritatea audio și limita de cadre restante rămân neschimbate.
+- **Conectare și diagnostic.** Primele verificări ale SOCKS Tor și reîncercările eșuate sunt programate mai devreme, fără schimbarea negocierii autentificate, a termenelor ICE sau a consimțământului. Detaliile video afișează nivelul țintă, calitatea JPEG, debitul confirmat și cadrele restante; raportul local include confirmările tamponate/refuzate și dimensiunile reale. Nu se introduc endpoint-uri sau telemetrie.
+- **Regresii.** Teste suplimentare de închidere, trafic video bidirecțional cu confirmări concurente, claritatea JPEG, debitul confirmat și deblocarea ferestrei. SimpleX SMP/XFTP, Tor obligatoriu pentru mesaje, ruta directă P2P, criptarea și permisiunile rămân neschimbate. Verificarea fizică a calității video, autonomiei și timpului de conectare rămâne necesară.
+
+## Istoric 0.66.237
 
 Pachetul este `org.meshchat.messenger.stable` (6837). Candidatul de verificare este nesemnat.
 

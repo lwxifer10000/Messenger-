@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import '../util/byte_encoding.dart' show hex;
 
@@ -11,16 +12,39 @@ class VideoWindow {
   }
 
   final int Function() _now;
-  String? _stalled;
+  final _stalled = <String>{};
+  final _waiters = <Completer<void>>{};
+
+  // Wake a blocked camera on an authenticated receipt rather than waiting
+  // the entire preview interval. Every waiter expires even if the peer dies.
+  Future<void> waitForChange(int maxMs) async {
+    final done = Completer<void>();
+    _waiters.add(done);
+    try {
+      await done.future.timeout(Duration(milliseconds: maxMs), onTimeout: () {});
+    } finally {
+      _waiters.remove(done);
+    }
+  }
+
+  void _changed() {
+    final pending = _waiters.toList();
+    _waiters.clear();
+    for (final done in pending) {
+      if (!done.isCompleted) done.complete();
+    }
+  }
+
   bool _probing = false;
   void reset({bool preserveAudio = false}) {
     _inFlight.clear();
-    _stalled = null;
+    _stalled.clear();
     _probing = false;
     _tier = preserveAudio && _tier == 0 ? 0 : 1;
     _good = _rtt = _promotions = _demotions = 0;
     _clearSamples();
     _probeDelay = 4500;
+    _changed();
     _last = -10000;
     if (preserveAudio) return;
     _pause = 0;
@@ -62,6 +86,7 @@ class VideoWindow {
     'torVideoAckKbps': ackKbps,
     'torVideoBaseRtt': rtt > 0 ? _baseRtt : 0,
     'torVideoPending': _inFlight.length,
+    'torVideoWindowLimit': _limit,
     'torVideoPromotions': _promotions,
     'torVideoDemotions': _demotions,
     'torVideoPauseMs': (_pause - _now()).clamp(0, 1800),
@@ -81,6 +106,7 @@ class VideoWindow {
     if (_bucketAt < 0 || now - _bucketAt >= 4000) {
       _bucketAt = now;
       _bucketBytes = 0;
+      return; // the first ACK defines the interval boundary, not its payload
     }
     _bucketBytes += bytes;
     final elapsed = now - _bucketAt;
@@ -103,16 +129,31 @@ class VideoWindow {
     if (_tier < previous) _demotions++;
     _queueGrowth = 0;
     _good = 0;
+    _bucketAt = -1;
+    _bucketBytes = _ackKbps = 0;
+    _rateAt = -10000;
     if (audio) _pause = _now() + 1800;
   }
 
-  int get _limit => _probing || rtt > 1000 ? 1 : rtt > 500 ? 2 : 3;
+  bool get _audioSlow => _slowAudio > 0 &&
+      _now() - (_lastSlowAudio ?? -10000) <= 4500;
+
+  int get _limit {
+    final ms = rtt;
+    if (_probing || ms > 1000) return 1;
+    // A stable propagation delay is not equivalent to a growing queue.
+    // Permit the existing three-frame maximum on a proven 500–650ms
+    // path, while a weak or newly measured path keeps two slots.
+    if (ms > 500 && (ms > 650 || _samples.length < 4 ||
+        ms - _baseRtt > 100 || _queueGrowth > 0 || _audioSlow)) return 2;
+    return 3;
+  }
 
   void _markStall(int now) {
     if (_inFlight.isEmpty || now - _inFlight.values.first.sent <= 1600) return;
     final oldest = _inFlight.keys.first;
-    if (_stalled == oldest) return;
-    _stalled = oldest;
+    if (_stalled.contains(oldest)) return;
+    _stalled.addAll(_inFlight.keys);
     // Previously measured stable onion paths can try one fresh frame
     // sooner. Unknown or slow paths retain the conservative timeout.
     _probeDelay = rtt > 0 && rtt <= 550 ? 3200 : 4500;
@@ -140,7 +181,7 @@ class VideoWindow {
       // One low-rate probe after feedback loss, never a backlog of frames.
       if (now - _inFlight.values.first.sent < _probeDelay) return false;
       _inFlight.clear();
-      _stalled = null;
+      _stalled.clear();
       _probing = true;
       _good = 0;
       _clearSamples();
@@ -154,15 +195,22 @@ class VideoWindow {
   }
 
   void discard(Uint8List frame) {
-    if (_inFlight.remove(_tag(frame)) != null) congested();
+    final tag = _tag(frame);
+    if (_inFlight.remove(tag) != null) {
+      if (!_stalled.remove(tag)) congested();
+      _changed();
+    }
   }
 
   void receipt(Uint8List data) {
     if (data.length != 17 || data.first != 5) return;
     final tag = _tag(data);
+    if (!_inFlight.containsKey(tag)) return;
+    _markStall(_now());
     final start = _inFlight.remove(tag);
     if (start == null) return;
     _probing = false;
+    _changed();
     final now = _now();
     if (now - _last >= 4000) {
       _good = 0;
@@ -170,8 +218,7 @@ class VideoWindow {
     }
     _last = now;
     _rtt = (now - start.sent).clamp(1, 60000);
-    if (_stalled == tag) {
-      _stalled = null;
+    if (_stalled.remove(tag)) {
       _good = 0;
       return;
     }
@@ -185,14 +232,13 @@ class VideoWindow {
       congested();
       return;
     }
-    final audioSlow = _slowAudio > 0 &&
-        now - (_lastSlowAudio ?? -10000) <= 4500;
+    final audioSlow = _audioSlow;
     // Tor has intrinsic propagation delay. Sustained stable ACKs on a
     // 400–500ms route are healthy, not a reason to remain at 144p.
     // Probe the lower tiers without requiring throughput they cannot offer.
-    final stable = growth <= 125 && _rtt <= 550;
+    final stable = growth <= 125 && _rtt <= 650;
     final fast = _rtt < 300;
-    final eligible = fast || (_tier < 2 || (_tier == 2 && ackKbps >= 100));
+    final eligible = fast || (_tier < 2 || (_tier == 2 && _rtt <= 550 && ackKbps >= 100));
     if (now < _pause || audioSlow || !stable || !eligible) {
       _good = 0;
       return;
