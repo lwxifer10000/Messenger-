@@ -50,7 +50,6 @@ internal object XftpSources {
     private fun lookup(ctx: Context, id: String): android.content.UriPermission? {
         if (!valid.matches(id)) return null
         val hash = prefs(ctx).getString(id, null) ?: return null
-        if (active && prefs(ctx).getBoolean("pause/$id", false)) return null
         return ctx.contentResolver.persistedUriPermissions.firstOrNull {
             it.isReadPermission && code(it.uri, it.persistedTime) == hash
         }
