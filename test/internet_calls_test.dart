@@ -1880,6 +1880,39 @@ void main() {
       }
     }, timeout: const Timeout(Duration(seconds: 45)));
 
+    test('235 retry lost acceptance receipt during ICE without ringing again', () async {
+      final gate = Completer<void>();
+      right.gathering = gate;
+      var receipts = 0;
+      b.mesh.sealHook = (tag, bytes) async {
+        final msg = convert.jsonDecode(convert.utf8.decode(bytes)) as Map;
+        if (msg['k'] == 'answering216' && ++receipts == 1) {
+          throw StateError('receipt failed before submission');
+        }
+        return b.mesh.sig.signalSeal(tag, bytes);
+      };
+      try {
+        await a.core.startCall(b.id);
+        await waitFor(() => b.state.call?.status == 'ringing');
+        final accepting = b.core.acceptCall();
+        await waitFor(() => a.state.call?['remoteAnswer216'] == true, 5000);
+        expect(receipts, 2);
+        expect(b.core.rtc.torReport?['answerReceiptAttempts'], 2);
+        await waitFor(() => b.core.rtc.torReport?['answerReceiptSubmitted'] == true);
+        expect(alerts(), 1);
+        gate.complete();
+        await accepting;
+        await waitFor(() => a.state.call?.status == 'active' &&
+            b.state.call?.status == 'active', 6000);
+        expect(b.core.rtc.torReport?['rtcStartAttempts'], 1);
+        expect(b.core.rtc.torReport?['rtcStartMs'], isA<int>());
+        expect(b.core.rtc.torReport?['rtcSignalMs'], isA<int>());
+        a.core.hangUp();
+      } finally {
+        if (!gate.isCompleted) gate.complete();
+      }
+    });
+
     test('216 simultaneous taps prompt once and establish one call', () async {
       final consent = Completer<bool>();
       var prompts = 0;
@@ -2180,6 +2213,42 @@ void main() {
         await accepting;
         expect(old.closed, isTrue);
         expect(right.opened, isTrue);
+        expect(alerts(), 1);
+        await speak(18);
+        a.core.hangUp();
+      },
+    );
+
+    test(
+      '235 terminal ICE callback during route change regathers only once',
+      () async {
+        await a.core.startCall(b.id);
+        await waitFor(() => b.state.call?.status == 'ringing');
+        final old = right..gathering = Completer<void>();
+        final accepting = b.core.acceptCall();
+        await waitFor(() => old.started);
+        network(b, 'wifi', 3);
+        await waitFor(
+          () =>
+              b.core.internet.path == InternetPath.wifi &&
+              b.core.rtc.available(a.id),
+        );
+        newLinks();
+        old.connection(false);
+        old.connection(false);
+        old.gathering!.complete();
+        await waitFor(
+          () =>
+              a.state.call?.status == 'active' &&
+              b.state.call?.status == 'active',
+          4000,
+        );
+        await accepting;
+        expect(old.closed, isTrue);
+        expect(right.opened, isTrue);
+        expect(b.core.rtc.torReport?['rtcRegathers'], 1);
+        expect(b.core.rtc.torReport?['rtcStartAttempts'], 2);
+        expect(b.core.rtc.torReport?['rtcFailureStage'], isNull);
         expect(alerts(), 1);
         await speak(18);
         a.core.hangUp();

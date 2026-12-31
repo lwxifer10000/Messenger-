@@ -13,7 +13,7 @@ class _RtcSession {
   _RtcSession(this.peer, this.id, this.caller);
   final String peer, id;
   final bool caller;
-  RtcLink? link;
+  RtcLink? link, failedLink;
   CallFeedback? feedback;
   bool connected = false, answered = false;
   bool resumable = false, moving = false, retrySetup = false;
@@ -52,6 +52,12 @@ class _RtcSession {
   Stopwatch? lastAttempt, reopened;
   int quickRepairs = 0;
   bool requestedRepair = false, waitingForRoute = false;
+
+  // Local, bounded counters; no SDP, endpoints or contact identifiers.
+  int answerReceiptAttempts = 0, rtcStartAttempts = 0, rtcRegathers = 0;
+  bool answerReceiptSubmitted = false, answerReceiptStarted = false;
+  int? rtcStartMs, rtcSignalMs;
+  String? rtcFailureStage;
 
   final ready = Completer<bool>();
 }
@@ -169,6 +175,13 @@ class SimplexCalls {
       'quickRepairsCurrent': s.quickRepairs,
       'waitingForRoute': s.waitingForRoute,
       'routeRevision': s.revision,
+      'answerReceiptAttempts': s.answerReceiptAttempts,
+      'answerReceiptSubmitted': s.answerReceiptSubmitted,
+      'rtcStartAttempts': s.rtcStartAttempts,
+      'rtcRegathers': s.rtcRegathers,
+      if (s.rtcStartMs case final int ms) 'rtcStartMs': ms,
+      if (s.rtcSignalMs case final int ms) 'rtcSignalMs': ms,
+      if (s.rtcFailureStage case final String stage) 'rtcFailureStage': stage,
       'torVideoExhausted': s.visualExhausted,
       'torVideoRetrying': s.manualPending,
       'torVideoDeferred': s.deferredVideo != null,
@@ -567,10 +580,19 @@ class SimplexCalls {
   }
 
   void _failed(_RtcSession s, RtcLink link, [String stage = 'engine']) {
-    if (!identical(_session, s) || !identical(link, s.link)) return;
+    if (!identical(_session, s) || !identical(link, s.link) ||
+        identical(link, s.failedLink)) return;
+    s.failedLink = link;
     if (s.connected) s.metrics.directDrops++;
     s.connected = false;
-    if ((stage != 'signal' || !available(s.peer)) && _rescue(s)) return;
+    s.rtcFailureStage = stage;
+    if ((stage != 'signal' || !available(s.peer)) && _rescue(s)) {
+      // Keep the link identity as a tombstone until the reserve handshake.
+      // Native failures are terminal; another callback or duplicate accept
+      // must not reopen that negotiation while the fallback is in flight.
+      fire(link.close());
+      return;
+    }
     if (!_canResume(s)) {
       if (_settingUp(s) &&
           s.revision == 0 &&
@@ -809,7 +831,12 @@ class SimplexCalls {
     }
     if (!wanted() || !available(s.peer)) return false;
     final link = s.link = _create!();
+    s.failedLink = null;
+    s.rtcStartAttempts++;
+    final setupClock = Stopwatch()..start();
     final feedback = s.feedback = CallFeedback();
+    bool awaitingDescription = true, terminal = false;
+    String? earlyFailure;
     void acknowledge(Uint8List bytes) {
       if (!identical(_session, s) || !identical(link, s.link) || !s.connected) {
         return;
@@ -821,12 +848,21 @@ class SimplexCalls {
 
     s.generation = _core.internet.generation;
     bool current() =>
-        identical(s, _session) && identical(s.link, link) && active(s.peer);
+        !terminal && !identical(s.failedLink, link) &&
+        identical(s, _session) && identical(s.link, link) &&
+        active(s.peer);
+    void failCurrent(String stage) {
+      if (!current()) return;
+      terminal = true;
+      _failed(s, link, stage);
+    }
     bool stale() =>
         s.generation != _core.internet.generation || !available(s.peer);
     Future<bool> refresh() async {
       // Only replace unsignalled SDP. After submission use the negotiated
       // resume protocol so peers never receive competing initial offers.
+      terminal = true;
+      s.rtcRegathers++;
       s.link = null;
       s.feedback = null;
       s.posted = false;
@@ -887,8 +923,21 @@ class SimplexCalls {
         },
         (open) {
           if (!current()) return;
-          s.connected = open;
-          if (open && s.moving) {
+          if (!open) {
+            final stage = link is AndroidRtcLink ? link.failureStage : null;
+            final failure = stage ?? (s.posted ? 'ice' : 'engine');
+            // Native failed completes the SDP future and calls this callback.
+            // Classify once, after checking whether the network changed.
+            if (awaitingDescription) {
+              earlyFailure ??= failure;
+            } else {
+              failCurrent(failure);
+            }
+            return;
+          }
+          if (earlyFailure != null) return;
+          s.connected = true;
+          if (s.moving) {
             if (!_canResume(s)) return;
             s.moving = false;
             _core.state.call = {
@@ -911,14 +960,19 @@ class SimplexCalls {
             // detached ICE. Let its acknowledgement finish the handover.
             if (!s.proposed) s.deadline?.cancel();
             if (!s.ready.isCompleted) s.ready.complete(true);
-          } else {
-            final stage = link is AndroidRtcLink ? link.failureStage : null;
-            _failed(s, link, stage ?? (s.posted ? 'ice' : 'engine'));
           }
         },
       );
+      awaitingDescription = false;
+      setupClock.stop();
+      if (current()) s.rtcStartMs = setupClock.elapsedMilliseconds;
       if (current() && stale() && regather > 0) return await refresh();
+      if (earlyFailure != null) {
+        failCurrent(earlyFailure!);
+        return false;
+      }
       if (current() && _validSdp(s.peer, sdp)) {
+        final signalClock = Stopwatch()..start();
         final description = {...msg, 'sdp': sdp};
         bool needed() => current() && !stale() && s.revision == revision &&
             !s.reserve && _core.state.call?.id == s.id;
@@ -931,6 +985,7 @@ class SimplexCalls {
             posted = await _post(s.peer, description, needed: needed);
           }
         }
+        if (current()) s.rtcSignalMs = signalClock.elapsedMilliseconds;
         if (posted) {
           if (current()) {
             s.posted = true;
@@ -944,15 +999,40 @@ class SimplexCalls {
           return true;
         }
         if (current() && stale() && regather > 0) return await refresh();
-        if (current()) _failed(s, link, 'signal');
+        failCurrent('signal');
         return false;
       }
     } catch (_) {
       // Keep local SDP, ICE server details and credentials out of diagnostics.
     }
+    awaitingDescription = false;
+    if (current()) s.rtcStartMs = setupClock.elapsedMilliseconds;
     if (current() && stale() && regather > 0) return await refresh();
-    if (current()) _failed(s, link);
+    failCurrent(earlyFailure ?? (link is AndroidRtcLink ? link.failureStage : null) ?? 'engine');
     return false;
+  }
+
+  Future<void> _answerReceipt(_RtcSession s) async {
+    if (s.answerReceiptStarted) return;
+    s.answerReceiptStarted = true;
+    // Do not resend a successfully enqueued receipt or extend the ringing
+    // window. Retry failures only, while this exact acceptance is pending.
+    bool needed() => identical(s, _session) && s.acceptedHere &&
+        active(s.peer) && !s.connected && !s.ready.isCompleted &&
+        !s.answerReceiptSubmitted && _core.state.call?.id == s.id &&
+        s.profile == _core.state.settings.profile &&
+        s.identity == _core.contactOf(s.peer)?.ik;
+    const delays = [0, 250, 500, 1000, 2000, 3000];
+    for (final delay in delays) {
+      if (delay > 0) await Future<void>.delayed(Duration(milliseconds: delay));
+      if (!needed()) return;
+      if (!available(s.peer)) continue;
+      s.answerReceiptAttempts++;
+      if (await _post(s.peer, {'id': s.id, 'k': 'answering216'}, needed: needed)) {
+        if (identical(s, _session)) s.answerReceiptSubmitted = true;
+        return;
+      }
+    }
   }
 
   Future<bool> _signal(String peer, Map<String, Object?> msg) async {
@@ -1004,9 +1084,7 @@ class SimplexCalls {
     if (msg['k'] == 'accept') {
       if (options(peer)?.direct == true && !s.acceptedHere) return false;
       // Receipt is independent of ICE and never starts the microphone.
-      bool needed() => identical(s, _session) && s.acceptedHere &&
-          !s.connected && !s.ready.isCompleted && _core.state.call?.id == s.id;
-      fire(_post(peer, {'id': s.id, 'k': 'answering216'}, needed: needed));
+      fire(_answerReceipt(s));
       if (s.capable && _eligible(s)) {
         if (s.hot) _frames(s);
         s.accept = {...msg, if (s.hot) 'hotOnion': 1};

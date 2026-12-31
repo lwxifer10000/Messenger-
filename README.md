@@ -1,4 +1,14 @@
-# Messenger 0.66.234 · Android ARM64
+# Messenger 0.66.235 · Android ARM64
+
+Pachetul este `org.meshchat.messenger.stable` (6835). Compilarea de verificare produce un APK nesemnat.
+
+- **Acceptare și semnalizare.** Confirmarea existentă `answering216` se reîncearcă numai dacă predarea către SimpleX nu a reușit, în maximum șase încercări și într-o fereastră de așteptare cumulată de 6,75 secunde. Se verifică sesiunea, identitatea, profilul și consimțământul; nu se trimite o invitație nouă, nu se prelungește termenul destinatarului și nu se pornește microfonul prin această confirmare. Predarea către SimpleX nu presupune recepția la celălalt telefon.
+- **RTC/ICE.** O eroare terminală apărută în timpul generării SDP este procesată o singură dată. Dacă rețeaua s-a schimbat înaintea predării SDP, se poate reface negocierea o dată cu noile candidate. După predare se păstrează mecanismul de recuperare/fallback Tor negociat existent; conexiunile eșuate sunt eliberate fără redeschiderea aceleiași sesiuni nevalide. Nu se extinde bugetul ICE și nu se introduc STUN, TURN public sau o rută fără Tor pentru mesaje.
+- **Diagnostic local.** Raportul apelului include numărul de tentative RTC, timpul pregătirii RTC+SDP, timpul predării SDP, refacerile pe noua rețea, ultima eroare și confirmarea predării acceptării. Timpii nu reprezintă RTT sau dovadă de conectare media. Raportul rămâne în memoria sesiunii, fără telemetrie, IP, SDP sau identificatori de contacte.
+- **Audit Tor.** `python3 tool/android_tor_log_audit.py log.txt --since "12-31 15:56:44.000"` numără mesajele de audit SELinux identificabile explicit pentru Tor din pachetul Stable și deduplică ID-urile evenimentelor; măsoară separat perechile start/stop ale monitorului WebRTC. Nu exportă logul sau identificatori. Nici refuzul ioctl, nici durata monitorului nu demonstrează că Tor sau media s-au deconectat. Nu se schimbă SELinux, permisiunile sau bibliotecile Tor/SimpleX.
+- **Testare.** Se păstrează toate barierele native, inventarul JNI/DEX, testele de transfer și de securitate precedente. Testele noi acoperă pierderea primei confirmări a acceptării și callback-uri ICE terminale repetate după schimbarea rețelei. Traficul audio/video Tor este măsurat în raportul local existent, iar descărcarea, temperatura și memoria se compară cu instrumentul Android existent. Impactul real asupra bateriei, CGNAT și vitezei necesită două telefoane fizice.
+
+## Istoric 0.66.234
 
 Pachetul este `org.meshchat.messenger.stable` (6834). Compilarea de verificare produce un APK nesemnat.
 

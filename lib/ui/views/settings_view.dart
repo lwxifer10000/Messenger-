@@ -1861,6 +1861,16 @@ class _SettingsViewState extends State<SettingsView> {
                 '${_tr("Cea mai lungă pauză media observată", "Longest observed media gap")} $silence ms · ${_tr("Întreruperi P2P", "P2P drops")} ${report["p2pDrops"]}',
               if (report['routeRevision'] case final int revision)
                 '${_tr("Revizia conexiunii", "Connection revision")} $revision',
+              if (report['rtcStartMs'] case final int ms)
+                '${_tr("Pregătire RTC și SDP", "RTC and SDP preparation")} $ms ms',
+              if (report['rtcSignalMs'] case final int ms)
+                '${_tr("Predare SDP către SimpleX", "SDP submission to SimpleX")} $ms ms',
+              if (report['rtcFailureStage'] case final String stage)
+                '${_tr("Ultima eroare RTC", "Last RTC failure")} $stage',
+              if (report['rtcRegathers'] case final int n when n > 0)
+                '${_tr("Renegocieri înainte de trimitere", "Regathers before submission")} $n',
+              if (report['answerReceiptAttempts'] case final int n when n > 0)
+                '${_tr("Confirmări acceptare către SimpleX", "Answer receipt submissions")} $n · ${report['answerReceiptSubmitted'] == true ? _tr("Predată", "Submitted") : _tr("Nepredată", "Not submitted")}',
               if (report['setupRequests'] case final int requests when requests > 0)
                 '${_tr("Cereri de refacere a semnalizării", "Signaling recovery requests")} $requests',
               if (report['quickRepairsCurrent'] case final int repairs when repairs > 0)
