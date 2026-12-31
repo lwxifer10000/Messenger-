@@ -225,16 +225,23 @@ jobs:
           export PATH="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1):$PATH"
           apk=build/app/outputs/flutter-apk/app-full-release.apk
           sha256sum "$apk" > "$RUNNER_TEMP/rtc-unsigned.sha256"
-          # Only the disposable emulator copy is signed with the SDK's public
-          # test key. The actual candidate remains unsigned and untouched.
-          test -s "$HOME/.android/debug.keystore"
-          zipalign -P 16 -f 4 "$apk" "$RUNNER_TEMP/rtc-aligned.apk"
-          apksigner sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false --out "$RUNNER_TEMP/rtc-release.apk" "$RUNNER_TEMP/rtc-aligned.apk"
-          apksigner verify "$RUNNER_TEMP/rtc-release.apk"
+          # Use a fresh, disposable key for BOTH APKs in the emulator. This
+          # removes reliance on AGP's machine-specific debug keystore path.
+          # The actual candidate remains unsigned and untouched.
+          keystore="$RUNNER_TEMP/rtc-test.p12"
+          keytool -genkeypair -storetype PKCS12 -keystore "$keystore" -storepass android -keypass android -alias rtc-test -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Messenger disposable instrumentation"
           mapfile -t tests < <(find build/app/outputs/apk/androidTest -name '*.apk')
-          test "${#tests[@]}" -eq 1
+          if [[ "${#tests[@]}" != 1 ]]; then printf 'Expected one test APK, got %s\n' "${#tests[@]}"; exit 1; fi
+          echo "Aligning and signing disposable Release and test APKs"
+          for kind in release test; do
+            input="$apk"
+            if [[ "$kind" == test ]]; then input="${tests[0]}"; fi
+            zipalign -P 16 -f 4 "$input" "$RUNNER_TEMP/rtc-$kind-aligned.apk"
+            apksigner sign --ks "$keystore" --ks-key-alias rtc-test --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false --out "$RUNNER_TEMP/rtc-$kind.apk" "$RUNNER_TEMP/rtc-$kind-aligned.apk"
+            apksigner verify "$RUNNER_TEMP/rtc-$kind.apk"
+          done
           adb install -t -r "$RUNNER_TEMP/rtc-release.apk"
-          adb install -t -r "${tests[0]}"
+          adb install -t -r "$RUNNER_TEMP/rtc-test.apk"
           adb shell dumpsys package org.meshchat.messenger.stable | grep -F 'primaryCpuAbi=arm64-v8a'
           adb shell pm list instrumentation | tr -d '\r' | tee "$RUNNER_TEMP/rtc-installed"
           runner=$(awk '/target=org.meshchat.messenger.stable\)/ {sub(/^instrumentation:/,"",$1); print $1}' "$RUNNER_TEMP/rtc-installed")
@@ -246,7 +253,7 @@ jobs:
         if: always() && startsWith(github.ref_name, 'build/messenger-smp-stable-')
         run: |
           adb emu kill || true
-          rm -f "$RUNNER_TEMP/rtc-release.apk" "$RUNNER_TEMP/rtc-aligned.apk"
+          rm -f "$RUNNER_TEMP/rtc-release.apk" "$RUNNER_TEMP/rtc-test.apk" "$RUNNER_TEMP/rtc-release-aligned.apk" "$RUNNER_TEMP/rtc-test-aligned.apk" "$RUNNER_TEMP/rtc-test.p12"
       # Run all four Flutter shards and stress tests in the existing Debian
       # workflow. Ubuntu text rasterization differs from the golden baseline.
       - name: Require all communication and Android device regressions for this exact candidate
