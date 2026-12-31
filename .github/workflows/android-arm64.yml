@@ -166,9 +166,11 @@ jobs:
           python3 tool/check_stable_baseline.py "$apk"
           python3 tool/check_rtc_jni.py "$apk"
           sha256sum "$apk"
-      - name: Assemble test-only instrumentation for the Stable ARM64 APK
+      - name: Assemble test-only framework instrumentation for the Stable ARM64 APK
         if: startsWith(github.ref_name, 'build/messenger-smp-stable-')
         working-directory: android
+        env:
+          MESSENGER_RTC_RELEASE_TEST: 'true'
         run: ./gradlew -Ptarget-platform=android-arm64 :app:assembleFullDebugAndroidTest
       - name: Provision disposable emulator for native Release smoke test
         if: startsWith(github.ref_name, 'build/messenger-smp-stable-')
@@ -245,8 +247,8 @@ jobs:
           adb shell dumpsys package org.meshchat.messenger.stable | grep -F 'primaryCpuAbi=arm64-v8a'
           adb shell pm list instrumentation | tr -d '\r' | tee "$RUNNER_TEMP/rtc-installed"
           runner=$(awk '/target=org.meshchat.messenger.stable\)/ {sub(/^instrumentation:/,"",$1); print $1}' "$RUNNER_TEMP/rtc-installed")
-          test -n "$runner"
-          adb shell am instrument -w -r -e class 'io.github.nahida4479.ripplo.calls.RtcNativeDeviceTest#webrtcNativeFactoryCreatesOffer' -e requireRelease true "$runner" | tr -d '\r' | tee "$RUNNER_TEMP/rtc-results"
+          [[ "$runner" == 'org.meshchat.messenger.stable.test/io.github.nahida4479.ripplo.calls.RtcReleaseInstrumentation' ]]
+          adb shell am instrument -w -r "$runner" | tr -d '\r' | tee "$RUNNER_TEMP/rtc-results"
           python3 tool/check_device_results.py "$RUNNER_TEMP/rtc-results" --rtc-only
           sha256sum -c "$RUNNER_TEMP/rtc-unsigned.sha256"
       - name: Stop temporary Release emulator

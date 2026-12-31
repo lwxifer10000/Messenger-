@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 import re
 
-RTC_CLASS = "io.github.nahida4479.ripplo.calls.RtcNativeDeviceTest"
+RTC_CLASS = "io.github.nahida4479.ripplo.calls.RtcReleaseInstrumentation"
 RTC_TEST = "webrtcNativeFactoryCreatesOffer"
 
 REQUIRED = {
