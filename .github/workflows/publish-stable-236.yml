@@ -1,0 +1,280 @@
+name: Publish signed Messenger Stable 0.66.236
+on:
+  push:
+    branches: ['distribution/stable-236-ac005b41-a']
+permissions: {}
+concurrency: stable-0-66-236
+jobs:
+  upgrade:
+    if: github.event.created && github.repository == 'lwxifer10000/Messenger-'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_REPO: lwxifer10000/Messenger-
+      SOURCE: 'ac005b415a883eb4210645c37fa87169f39931f0'
+      APK: Messenger-v0.66.236-arm64-v8a.apk
+      SUM: SHA256SUMS-0.66.236.txt
+      TAG: v0.66.236
+    steps:
+      - name: Check tested source, restore signed file and verify exact digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/git/ref/heads/build/messenger-smp-stable-236" --jq .object.sha | grep -Fx "$SOURCE"
+          for run in 53022292250 53022292207 53022292284 53022292214; do
+            gh api "repos/$GH_REPO/actions/runs/$run" | jq -e --arg sha "$SOURCE" '.head_sha==$sha and .conclusion=="success" and .head_branch=="build/messenger-smp-stable-236" and .event=="push"'
+          done
+          gh api "repos/$GH_REPO/actions/artifacts/18352649312/zip" > candidate.zip
+          echo 'f3450f38c7f279aabf66a26139dbe3c1645ec88183f7c615abe0c356ae7d5ef1  candidate.zip' | sha256sum -c -
+          unzip -p candidate.zip app-full-release.apk > unsigned.apk
+          echo 'dabe5af70b514f668d24ef4147e1d7fa1d3a2ef2997c6904b5554ebcf09c83c5  unsigned.apk' | sha256sum -c -
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/stable-236.delta?ref=$GITHUB_SHA" > delta
+          echo 'cfaef0319a0bcb1c7ab695916117adc3ef060f3385c5af67e2c680d7722b9b57  delta' | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, base64, json, zlib
+          a = Path("unsigned.apk").read_bytes()
+          ops = json.loads(zlib.decompress(base64.b64decode(Path("delta").read_bytes())))
+          with open(os.environ["APK"],"wb") as out:
+              for header,i,n in ops:
+                  out.write(base64.b64decode(header))
+                  out.write(a[i:i+n])
+          PY
+          echo "b20661170a5c957e5f69046f1913ec91b7815af02df02b7b23571690af07b247  $APK" > "$SUM"
+          sha256sum -c "$SUM"
+          python3 - <<'PY_PAYLOAD'
+          from zipfile import ZipFile
+          from hashlib import sha256
+          import os
+          with ZipFile("unsigned.apk") as unsigned, ZipFile(os.environ["APK"]) as signed:
+              assert unsigned.namelist() == signed.namelist()
+              assert len(unsigned.namelist()) == len(set(unsigned.namelist()))
+              for name in unsigned.namelist():
+                  assert sha256(unsigned.read(name)).digest() == sha256(signed.read(name)).digest(), name
+          print("Signed payload matches exact tested unsigned APK")
+          PY_PAYLOAD
+          bin=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$bin/apksigner" verify --verbose --print-certs "$APK" | tee cert
+          grep -iF 'f6d714cb0b52c2a824499845d665474109b6acb271736b3e58ee4e62e6d82cf5' cert
+          "$bin/aapt2" dump badging "$APK" > manifest
+          grep -F "package: name='org.meshchat.messenger.stable' versionCode='6836' versionName='0.66.236'" manifest
+          grep -Fx "native-code: 'arm64-v8a'" manifest
+          export PATH="$bin:$PATH"
+          gh release download v0.66.235 -p 'Messenger-v0.66.235-arm64-v8a.apk' -O previous.apk
+          echo '3318e229c533171385b9da2fd874b03896068ab4807782603a21d0ba9ab787eb  previous.apk' | sha256sum -c -
+          mkdir -p tool
+          for file in pubspec.yaml tool/verify_signed_update.py tool/check_no_telephony.py tool/release_inventory.py tool/check_update_assets.py tool/check_stable_baseline.py tool/stable_security_baseline.json tool/check_rtc_jni.py tool/webrtc_jni_baseline.json; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/$file?ref=$SOURCE" > "$file"
+          done
+          env -u GH_TOKEN python3 tool/verify_signed_update.py previous.apk "$APK"
+          env -u GH_TOKEN python3 tool/check_stable_baseline.py "$APK"
+          env -u GH_TOKEN python3 tool/check_rtc_jni.py "$APK"
+      - name: Check hardware acceleration and provision Android emulator
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-35;google_apis;x86_64"
+          "$tools/sdkmanager" --install platform-tools emulator "$image"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd="$ANDROID_AVD_HOME/test236.avd"
+          echo no | "$tools/avdmanager" create avd --name test236 -k "$image" -p "$avd" --device pixel_6 --force
+          test -s "$avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avd" > "$ANDROID_AVD_HOME/test236.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx test236
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+      - name: Boot disposable emulator with no user accounts
+        timeout-minutes: 7
+        run: |
+          set -euo pipefail
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -list-avds
+          trap 'tail -50 "$RUNNER_TEMP/avd.log"' ERR
+          "$ANDROID_HOME/emulator/emulator" -avd test236 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072 -cores 2 -camera-front none -camera-back none > "$RUNNER_TEMP/avd.log" 2>&1 </dev/null &
+          pid=$!
+          for attempt in {1..120}; do
+            if ! kill -0 "$pid"; then tail -40 "$RUNNER_TEMP/avd.log"; exit 1; fi
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | tr -d '\r' | grep -Fx 1
+          adb shell getprop ro.product.cpu.abilist
+          adb shell cmd connectivity airplane-mode enable || adb shell svc data disable
+          adb shell svc wifi disable
+          adb shell input keyevent 82
+      - name: Install Stable then update in place without clearing the app
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          trap 'adb logcat -d -b crash | tail -35; adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" |head' ERR
+          pkg=org.meshchat.messenger.stable
+          adb shell getprop ro.product.cpu.abilist | grep -F arm64-v8a
+          ln previous.apk 235.apk
+          ln "$APK" 236.apk
+          for n in 235 236; do
+            adb install -r "$n.apk"
+            adb shell dumpsys package "$pkg" > "$n.txt"
+            grep -E 'versionCode=|versionName=|firstInstallTime=' "$n.txt"
+            grep -F "versionCode=$((6600+n)) " "$n.txt"
+            grep -F "versionName=0.66.$n" "$n.txt"
+            grep -E 'firstInstallTime=|appId=|primaryCpuAbi=' "$n.txt" | sort -u > "identity$n"
+            grep -F 'firstInstallTime=' "identity$n"
+            adb shell am start -W -n "$pkg/io.github.nahida4479.ripplo.MainActivity" | tee start.txt
+            grep -F 'Status: ok' start.txt
+            sleep 15
+            adb shell pidof "$pkg"
+            adb shell dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp' || true
+            adb shell dumpsys activity activities > activities.txt
+            grep -E "(topResumedActivity|mResumedActivity).*$pkg/" activities.txt
+            adb shell am force-stop "$pkg"
+          done
+          diff -u identity235 identity236
+          echo 'Stable upgrade passed'
+      - name: Stop temporary emulator
+        if: always()
+        run: adb emu kill || true
+  publish:
+    needs: upgrade
+    if: github.event.created && github.repository == 'lwxifer10000/Messenger-'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: lwxifer10000/Messenger-
+      SOURCE: 'ac005b415a883eb4210645c37fa87169f39931f0'
+      APK: Messenger-v0.66.236-arm64-v8a.apk
+      SUM: SHA256SUMS-0.66.236.txt
+      TAG: v0.66.236
+    steps:
+      - name: Check tested source, restore signed file and verify exact digest
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/git/ref/heads/build/messenger-smp-stable-236" --jq .object.sha | grep -Fx "$SOURCE"
+          for run in 53022292250 53022292207 53022292284 53022292214; do
+            gh api "repos/$GH_REPO/actions/runs/$run" | jq -e --arg sha "$SOURCE" '.head_sha==$sha and .conclusion=="success" and .head_branch=="build/messenger-smp-stable-236" and .event=="push"'
+          done
+          gh api "repos/$GH_REPO/actions/artifacts/18352649312/zip" > candidate.zip
+          echo 'f3450f38c7f279aabf66a26139dbe3c1645ec88183f7c615abe0c356ae7d5ef1  candidate.zip' | sha256sum -c -
+          unzip -p candidate.zip app-full-release.apk > unsigned.apk
+          echo 'dabe5af70b514f668d24ef4147e1d7fa1d3a2ef2997c6904b5554ebcf09c83c5  unsigned.apk' | sha256sum -c -
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/stable-236.delta?ref=$GITHUB_SHA" > delta
+          echo 'cfaef0319a0bcb1c7ab695916117adc3ef060f3385c5af67e2c680d7722b9b57  delta' | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, base64, json, zlib
+          a = Path("unsigned.apk").read_bytes()
+          ops = json.loads(zlib.decompress(base64.b64decode(Path("delta").read_bytes())))
+          with open(os.environ["APK"],"wb") as out:
+              for header,i,n in ops:
+                  out.write(base64.b64decode(header))
+                  out.write(a[i:i+n])
+          PY
+          echo "b20661170a5c957e5f69046f1913ec91b7815af02df02b7b23571690af07b247  $APK" > "$SUM"
+          sha256sum -c "$SUM"
+          python3 - <<'PY_PAYLOAD'
+          from zipfile import ZipFile
+          from hashlib import sha256
+          import os
+          with ZipFile("unsigned.apk") as unsigned, ZipFile(os.environ["APK"]) as signed:
+              assert unsigned.namelist() == signed.namelist()
+              assert len(unsigned.namelist()) == len(set(unsigned.namelist()))
+              for name in unsigned.namelist():
+                  assert sha256(unsigned.read(name)).digest() == sha256(signed.read(name)).digest(), name
+          print("Signed payload matches exact tested unsigned APK")
+          PY_PAYLOAD
+          bin=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$bin/apksigner" verify --verbose --print-certs "$APK" | tee cert
+          grep -iF 'f6d714cb0b52c2a824499845d665474109b6acb271736b3e58ee4e62e6d82cf5' cert
+          "$bin/aapt2" dump badging "$APK" > manifest
+          grep -F "package: name='org.meshchat.messenger.stable' versionCode='6836' versionName='0.66.236'" manifest
+          grep -Fx "native-code: 'arm64-v8a'" manifest
+          export PATH="$bin:$PATH"
+          gh release download v0.66.235 -p 'Messenger-v0.66.235-arm64-v8a.apk' -O previous.apk
+          echo '3318e229c533171385b9da2fd874b03896068ab4807782603a21d0ba9ab787eb  previous.apk' | sha256sum -c -
+          mkdir -p tool
+          for file in pubspec.yaml tool/verify_signed_update.py tool/check_no_telephony.py tool/release_inventory.py tool/check_update_assets.py tool/check_stable_baseline.py tool/stable_security_baseline.json tool/check_rtc_jni.py tool/webrtc_jni_baseline.json; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/$file?ref=$SOURCE" > "$file"
+          done
+          env -u GH_TOKEN python3 tool/verify_signed_update.py previous.apk "$APK"
+          env -u GH_TOKEN python3 tool/check_stable_baseline.py "$APK"
+          env -u GH_TOKEN python3 tool/check_rtc_jni.py "$APK"
+      - name: Publish only the Stable update
+        run: |
+          set -euo pipefail
+          cat > notes <<'NOTES'
+          <!-- messenger-abi -->
+          **Messenger 0.66.236 · Android 12+ · ARM64**
+
+          - Camera video este declarată activă abia după primul cadru JPEG valid; o singură reîncercare la o rezoluție compatibilă mai mică dacă inițializarea eșuează.
+          - Inițierea mai rapidă a fallback-ului Tor pentru apelurile audio, fără eliminarea rutei directe P2P.
+          - Recuperarea limitată a semnalizării Onion audio/video și diagnostic local pentru cameră și ICE, fără telemetrie.
+          - Arhitectura SimpleX + Tor, bibliotecile de transport și permisiunile Release rămân neschimbate.
+
+          2.242 teste Flutter, 44 teste Python, 95 teste țintite și de stres, 9 teste instrumentate Android Debug (inclusiv captură JPEG cu cameră virtuală) și testul nativ Release ARM64 au trecut. 1.000 cicluri de reconectare simulate fără mesaje rămase în coadă. Camera și durata conectării audio pe două telefoane fizice, CGNAT și autonomia rămân de validat.
+
+          Mesajele online și semnalizarea trec prin SimpleX și Tor. O conexiune directă pentru apel poate dezvălui adresa IP interlocutorului.
+
+          APK SHA-256
+
+          b20661170a5c957e5f69046f1913ec91b7815af02df02b7b23571690af07b247  Messenger-v0.66.236-arm64-v8a.apk
+
+          Certificat SHA-256 `f6d714cb0b52c2a824499845d665474109b6acb271736b3e58ee4e62e6d82cf5`
+
+          Cod sursă ac005b415a883eb4210645c37fa87169f39931f0
+          NOTES
+          gh api "repos/$GH_REPO/releases/latest" --jq .tag_name | grep -Fx v0.66.235
+          gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" | jq -e 'length==0'
+          id=$(gh api -X POST "repos/$GH_REPO/releases" -f tag_name="$TAG" -f target_commitish="$SOURCE" -f name='Messenger Stable 0.66.236 · Android ARM64' -F draft=true -F prerelease=false -F body=@notes --jq .id)
+          test "$id" -gt 0
+          for asset in "$APK" "$SUM"; do
+            mime=application/vnd.android.package-archive
+            if [[ "$asset" == "$SUM" ]]; then mime=text/plain; fi
+            digest=$(sha256sum "$asset"|cut -d' ' -f1)
+            for attempt in 1 2 3; do
+              gh api "repos/$GH_REPO/releases/$id/assets" | jq --arg file "$asset" '[.[]|select(.name==$file)]' > existing
+              jq "map({id,name,state,size,digest,uploader:.uploader.login})" existing
+              if jq -e --arg digest "sha256:$digest" 'length==1 and .[0].state=="uploaded" and .[0].digest==$digest' existing; then break; fi
+              if jq -e 'length==1 and .[0].state=="starter" and .[0].uploader.login=="github-actions[bot]"' existing; then
+                gh api -X DELETE "repos/$GH_REPO/releases/assets/$(jq -r '.[0].id' existing)"
+              else
+                jq -e 'length==0' existing
+              fi
+              echo "Uploading $asset attempt $attempt"
+              if curl --http1.1 --connect-timeout 15 --max-time 80 --fail-with-body --show-error -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: $mime" -H "Expect:" --upload-file "$asset" -X POST "https://uploads.github.com/repos/$GH_REPO/releases/$id/assets?name=$asset" > upload; then break; fi
+              sleep 3
+            done
+            gh api "repos/$GH_REPO/releases/$id/assets" | jq -e --arg file "$asset" --arg digest "sha256:$digest" 'any(.[]; .name==$file and .state=="uploaded" and .digest==$digest)'
+          done
+          gh api "repos/$GH_REPO/releases/$id" | jq -e --arg tag "$TAG" --arg sha "$SOURCE" '.tag_name==$tag and .draft and (.prerelease|not) and .target_commitish==$sha and (.assets|length)==2'
+          gh api "repos/$GH_REPO/releases/$id" > pending.json
+          env -u GH_TOKEN python3 -B tool/check_update_assets.py pending.json "$APK" "$SUM" --draft
+          gh api "repos/$GH_REPO/releases/latest" --jq .tag_name | grep -Fx v0.66.235
+          gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -F prerelease=false -f make_latest=true --jq .html_url
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg tag "$TAG" --arg sha "$SOURCE" '.tag_name==$tag and (.draft|not) and (.prerelease|not) and .target_commitish==$sha | select(.)'
+          gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha | grep -Fx "$SOURCE"
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg apk "$APK" --arg sum "$SUM" --arg tag "$TAG" --arg hash "sha256:$(sha256sum "$APK"|cut -d' ' -f1)" '
+            .tag_name==$tag and (.body|contains("<!-- messenger-abi -->")) and
+            (.assets|length)==2 and any(.assets[]; .name==$apk and .state=="uploaded" and .digest==$hash) and
+            any(.assets[]; .name==$sum and .state=="uploaded")'
+          gh release download "$TAG" -p "$APK" -D verify-public
+          cmp "$APK" "verify-public/$APK"
+          gh release download "$TAG" -p "$SUM" -D verify-public
+          cmp "$SUM" "verify-public/$SUM"
+          (cd verify-public && sha256sum -c "$SUM")
+          gh api "repos/$GH_REPO/releases/latest" > public.json
+          env -u GH_TOKEN python3 -B tool/check_update_assets.py public.json "verify-public/$APK" "verify-public/$SUM"
+          jq '{html_url,tag_name,target_commitish,draft,prerelease,assets:[.assets[]|{name,size,digest,browser_download_url}]}' public.json
+          echo "Verified published APK and checksum"
+
