@@ -145,7 +145,9 @@ class VideoWindow {
     // Permit the existing three-frame maximum on a proven 500–650ms
     // path, while a weak or newly measured path keeps two slots.
     if (ms > 500 && (ms > 650 || _samples.length < 4 ||
-        ms - _baseRtt > 100 || _queueGrowth > 0 || _audioSlow)) return 2;
+        ms - _baseRtt > 100 || _queueGrowth > 0 || _audioSlow)) {
+      return 2;
+    }
     return 3;
   }
 
