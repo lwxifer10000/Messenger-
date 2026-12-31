@@ -2,7 +2,7 @@ part of 'messenger_core.dart';
 
 // A negotiated warm onion route needs less time than a cold startup.
 int reserveDelayMs({required bool mobile, required bool hot}) =>
-    hot ? (mobile ? 1500 : 3000) : (mobile ? 4000 : 7000);
+    hot ? (mobile ? 1250 : 2500) : (mobile ? 3000 : 5000);
 
 // While Tor audio is healthy, space out failed direct probes on the same
 // network. A route change bypasses this schedule, subject to the ICE guard.
@@ -182,6 +182,10 @@ class SimplexCalls {
       if (s.rtcStartMs case final int ms) 'rtcStartMs': ms,
       if (s.rtcSignalMs case final int ms) 'rtcSignalMs': ms,
       if (s.rtcFailureStage case final String stage) 'rtcFailureStage': stage,
+      if (_core.state.call?['cameraStage'] case final String stage)
+        'cameraStage': stage,
+      if (_core.state.call?['cameraFirstFrameMs'] case final int ms)
+        'cameraFirstFrameMs': ms,
       'torVideoExhausted': s.visualExhausted,
       'torVideoRetrying': s.manualPending,
       'torVideoDeferred': s.deferredVideo != null,

@@ -176,8 +176,15 @@ extension _ReserveCalls on SimplexCalls {
   Future<void> _announce(_RtcSession s, Map<String, Object?> data) async {
     final audio = s.onion;
     bool valid() => audio != null && identical(audio, s.onion) && s.reserve && _eligible(s) && !s.connected && _switchable(s);
-    if (valid()) {
-      await _post(s.peer, {...data, 'id': s.id, 'k': 'path192', 'attempt': s.attempt}, needed: valid);
+    // A failed local enqueue must not strand the already published onion.
+    // Retry the same endpoint only while this accepted attempt is current.
+    for (var i = 0; i < 4 && valid(); i++) {
+      if (available(s.peer) && await _post(s.peer,
+          {...data, 'id': s.id, 'k': 'path192', 'attempt': s.attempt},
+          needed: valid)) {
+        return;
+      }
+      if (i < 3) await Future<void>.delayed(const Duration(milliseconds: 350));
     }
   }
 

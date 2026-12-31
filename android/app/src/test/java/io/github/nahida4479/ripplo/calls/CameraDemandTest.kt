@@ -5,6 +5,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CameraDemandTest {
+    @Test fun reserveCameraRetriesOnlyBoundedAdvertisedSizes() {
+        val sizes = listOf(4000 to 3000, 1920 to 1080, 1280 to 720, 640 to 480, 320 to 240)
+        assertEquals(1280 to 720, CameraDemand.captureSize(sizes, true, false))
+        assertEquals(640 to 480, CameraDemand.captureSize(sizes, true, true))
+        assertEquals(640 to 480, CameraDemand.captureSize(sizes, false, false))
+        assertEquals(1920 to 1080, CameraDemand.captureSize(listOf(4000 to 3000, 1920 to 1080), true, false))
+        assertNull(CameraDemand.captureSize(listOf(4000 to 3000), true, true))
+        assertNull(CameraDemand.captureSize(listOf(1280 to 720), false, false))
+    }
+
     @Test fun heatAndSaverCannotIncreaseTheNetworkResolution() {
         assertEquals(720, CameraDemand.heightLimit(PowerManager.THERMAL_STATUS_NONE, false))
         assertEquals(480, CameraDemand.heightLimit(PowerManager.THERMAL_STATUS_NONE, true))

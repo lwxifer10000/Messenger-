@@ -26,6 +26,7 @@ internal class VideoCamera(
     private val main = Handler(Looper.getMainLooper())
     private val inFlight = AtomicInteger()
     private var detached = false
+    private var reserveEpoch = 0
 
     fun inbound(packet: ByteArray) {
         if (inFlight.incrementAndGet() > 10) {
@@ -51,15 +52,36 @@ internal class VideoCamera(
                         result.success(eligible && token != null && VoiceService.camera(token, label))
                     }
                     "reserveStart" -> {
-                        if (activity == null || !activity.hasWindowFocus() || !granted(activity)) {
-                            result.success(false)
-                        } else {
-                            reserve.value.start(activity, call.arguments == true, adaptive = true)
-                            result.success(true)
+                        val args = call.arguments
+                        val front = (args as? Map<*, *>)?.get("front") == true || args == true
+                        val smaller = (args as? Map<*, *>)?.get("smaller") == true
+                        val epoch = ++reserveEpoch
+                        // A permission sheet/lock-screen transition can briefly
+                        // steal focus. Wait only for this same foreground host.
+                        fun start(remaining: Int) {
+                            if (detached || reserveEpoch != epoch || activity == null ||
+                                host() !== activity || !granted(activity) ||
+                                (smaller && (!reserve.isInitialized() || !reserve.value.retryable()))) {
+                                result.success(false)
+                                return
+                            }
+                            if (!activity.hasWindowFocus()) {
+                                if (remaining > 0) main.postDelayed({ start(remaining - 1) }, 100)
+                                else result.success(false)
+                                return
+                            }
+                            try {
+                                reserve.value.start(activity, front, adaptive = true, smaller = smaller)
+                                result.success(true)
+                            } catch (_: Exception) { result.error("camera", "start", null) }
                         }
+                        start(12)
                     }
-                    "reserveNext" -> reserve.value.reserveImage(call.arguments as Int, result)
+                    "reserveNext" -> if (reserve.isInitialized()) {
+                        reserve.value.reserveImage(call.arguments as Int, result)
+                    } else result.error("cameraCancelled", null, null)
                     "reserveStop" -> {
+                        reserveEpoch++
                         if (reserve.isInitialized()) reserve.value.stop()
                         result.success(null)
                     }
@@ -121,7 +143,7 @@ internal class VideoCamera(
         return true
     }
 
-    fun pauseGroup() { if (reserve.isInitialized()) reserve.value.stop(); if (group.isInitialized() && !VoiceService.keepsCamera()) group.value.stop() }
+    fun pauseGroup() { reserveEpoch++; if (reserve.isInitialized()) reserve.value.stop(); if (group.isInitialized() && !VoiceService.keepsCamera()) group.value.stop() }
 
     fun resume() {
         if (grantPending) permissionResult(REQUEST, intArrayOf(PackageManager.PERMISSION_GRANTED))
@@ -129,6 +151,7 @@ internal class VideoCamera(
 
     fun detach() {
         detached = true
+        reserveEpoch++
         if (reserve.isInitialized()) reserve.value.close()
         if (group.isInitialized()) group.value.close()
         channel.setMethodCallHandler(null)

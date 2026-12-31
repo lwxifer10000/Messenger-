@@ -29,6 +29,18 @@ internal class CameraDemand {
             else -> 720
         }
 
+        // Prefer negotiated HD, but retry a smaller supported output on HAL
+        // failure. Never select a high-memory, full sensor JPEG stream.
+        fun captureSize(sizes: List<Pair<Int, Int>>, adaptive: Boolean, smaller: Boolean): Pair<Int, Int>? {
+            val bounded = sizes.filter { it.first > 0 && it.second > 0 &&
+                it.first <= 1920 && it.second <= 1080 }
+            val maxWidth = if (adaptive && !smaller) 1280 else 640
+            val maxHeight = if (adaptive && !smaller) 720 else 480
+            val preferred = bounded.filter { it.first <= maxWidth && it.second <= maxHeight }
+            return preferred.maxByOrNull { it.first * it.second }
+                ?: bounded.minByOrNull { it.first * it.second }.takeIf { adaptive }
+        }
+
         // Android JPEG decoders support power-of-two subsampling. Leave any
         // remaining resize to createScaledBitmap, without upscaling.
         fun sampleSize(sourceHeight: Int, targetHeight: Int): Int =

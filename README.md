@@ -1,4 +1,14 @@
-# Messenger 0.66.235 · Android ARM64
+# Messenger 0.66.236 · Android ARM64
+
+Pachetul este `org.meshchat.messenger.stable` (6836). Candidatul de verificare este nesemnat.
+
+- **Cameră pe ruta Tor.** Confirmă camera activă abia la primul JPEG valid; canalul audio rămâne independent. Pentru deschiderea/focalizarea tranzitorie a activității așteaptă cel mult 1,2 s și anulează cererea la pauză, închidere sau schimbare de gazdă. Camera2 folosește un request JPEG și o rezoluție oferită efectiv de HAL; la eșecul primei imagini poate reîncerca o singură dată cu o rezoluție inferioară, aceeași lentilă și aceeași cerere explicită. Nu redeschide camera după stop/pauză sau după pierderea unui flux activ. Nu reduce rezoluția normală HD și nu schimbă fluxul WebRTC direct.
+- **Audio.** Reduce fereastra inițială pentru fallback Tor negociat: cald mobil 1,25 s / Wi-Fi 2,5 s, rece mobil 3 s / Wi-Fi 5 s. Păstrează ICE/P2P și condițiile de eligibilitate/consimțământ; o rută directă deja activă nu este înlocuită de timer. Compromisul este o fereastră mai scurtă pentru unele negocieri P2P lente. Dacă predarea semnalizării pentru onion audio sau pentru canalul video automat eșuează local, se reîncearcă de până la trei ori cu aceeași ofertă, doar în sesiunea autentificată curentă și fără a crea alt onion. Nu se introduc endpoint-uri publice.
+- **Diagnostic.** Etapa locală a camerei și timpul până la primul cadru JPEG valid sunt separate de conectarea canalelor Tor. Jurnalul nativ conține numai etapa erorii, fără imagini, IP-uri, SDP sau identificatori de contacte.
+- **Verificare.** Teste pentru retry limitat, anulare, lipsa reactivării după stop și selecția dimensiunilor camerei. Instrumentarea Android Debug verifică JPEG real decodabil, ambele dimensiuni de captură și anularea pe camera virtuală a emulatorului. Testele simulate nu confirmă funcționarea HAL fizic sau timpul real al circuitelor Tor. Verificarea bidirecțională pe două telefoane reale rămâne necesară.
+
+## Istoric 0.66.235
+
 
 Pachetul este `org.meshchat.messenger.stable` (6835). Compilarea de verificare produce un APK nesemnat.
 

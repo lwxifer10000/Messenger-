@@ -157,32 +157,85 @@ class ReserveCamera implements FrameCamera {
   int _epoch = 0;
   int width = 0, actualHeight = 0;
   bool deviceLimited = false;
+  bool _first = true, _front = true, _retried = false;
+  String stage = 'idle';
 
   @override
   Future<bool> permission() => permissions.permission();
 
-  @override
-  Future<void> start(bool front, {required bool hd}) async {
-    _epoch++;
-    if (await _channel.invokeMethod<bool>('reserveStart', front)
-        .timeout(const Duration(seconds: 5)) != true) {
+  Future<void> _launch(int token, {required bool smaller}) async {
+    stage = smaller ? 'retry' : 'opening';
+    final ok = await _channel.invokeMethod<bool>('reserveStart', {
+      'front': _front, 'smaller': smaller,
+    }).timeout(const Duration(seconds: 3));
+    if (token != _epoch) return;
+    if (ok != true) {
+      stage = 'foreground';
       throw StateError('camera');
     }
+    stage = 'firstFrame';
+  }
+
+  @override
+  Future<void> start(bool front, {required bool hd}) async {
+    final token = ++_epoch;
+    _front = front;
+    _first = true;
+    _retried = false;
+    await _launch(token, smaller: false);
+  }
+
+  Future<Uint8List?> _read(int token, int target) async {
+    final clock = Stopwatch()..start();
+    while (token == _epoch && clock.elapsedMilliseconds < 4200) {
+      final frame = await _channel.invokeMapMethod<String, dynamic>(
+        'reserveNext', target,
+      ).timeout(const Duration(seconds: 2));
+      if (frame != null && token == _epoch) {
+        final bytes = frame['bytes'] as Uint8List;
+        if (isVideoImage(bytes)) {
+          width = frame['width'] as int;
+          actualHeight = frame['height'] as int;
+          deviceLimited = frame['deviceLimited'] == true;
+          return bytes;
+        }
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 35));
+    }
+    return null;
   }
 
   @override
   Future<Uint8List?> next(int level) async {
     final token = _epoch;
-    final target = height().clamp(144, level == 3 ? 720 : level == 2 ? 480 : 240);
-    for (var n = 0; n < 100 && token == _epoch; n++) {
-      final frame = await _channel.invokeMapMethod<String, dynamic>('reserveNext', target);
-      if (frame != null && token == _epoch) {
-        width = frame['width'] as int;
-        actualHeight = frame['height'] as int;
-        deviceLimited = frame['deviceLimited'] == true;
-        return frame['bytes'] as Uint8List;
+    final limit = height().clamp(144, level == 3 ? 720 : level == 2 ? 480 : 240);
+    final target = const [144, 240, 360, 480, 720].lastWhere((h) => h <= limit);
+    while (token == _epoch) {
+      try {
+        final bytes = await _read(token, target);
+        if (bytes != null) {
+          stage = 'ready';
+          _first = false;
+          return bytes;
+        }
+        stage = _first ? 'firstFrameTimeout' : 'frameTimeout';
+      } on PlatformException catch (error) {
+        if (error.code == 'cameraCancelled') {
+          stage = 'cancelled';
+          rethrow;
+        }
+        final message = error.message;
+        stage = const {'open', 'open1', 'open2', 'open3', 'open4', 'open5',
+          'configure', 'capture', 'image', 'request', 'disconnected', 'start',
+        }.contains(message) ? message! : 'nativeError';
+      } on TimeoutException {
+        stage = _first ? 'firstFrameTimeout' : 'frameTimeout';
       }
-      await Future<void>.delayed(const Duration(milliseconds: 35));
+      if (token != _epoch || !_first || _retried) return null;
+      _retried = true;
+      // The native host independently refuses restart after pause/stop.
+      // Keep the same lens and one explicit request, without touching audio.
+      await _launch(token, smaller: true);
     }
     return null;
   }
@@ -660,7 +713,8 @@ class CallVideo {
 
   Future<void> _open(int token) async {
     if (_closed || _audioOnly || token != generation) return;
-    update({'cameraPending': true, 'videoProblem': null});
+    update({'cameraPending': true, 'videoProblem': null,
+      'cameraStage': 'waitingRoute', 'cameraFirstFrameMs': null});
     try {
       final connecting = Stopwatch()..start();
       while (reserveHeight?.call() == 0) {
@@ -695,9 +749,11 @@ class CallVideo {
         update({'cameraOn': true, 'cameraPending': false});
         return;
       }
+      final firstFrame = Stopwatch()..start();
       await source.start(_front, hd: hd);
       if (token != generation) return;
-      update({'cameraOn': true, 'cameraPending': false});
+      var waitingFirst = source is ReserveCamera;
+      if (!waitingFirst) update({'cameraOn': true, 'cameraPending': false});
       final clock = Stopwatch()..start();
       var nextFrame = 0;
       while (token == generation) {
@@ -724,11 +780,16 @@ class CallVideo {
           return;
         }
         final request = source.next(quality);
-        final frame = await request.timeout(const Duration(seconds: 5));
+        final frame = await request.timeout(Duration(seconds: waitingFirst ? 16 : source is ReserveCamera ? 7 : 5));
         if (token != generation) return;
         if (epoch != _streamEpoch) continue;
         if (frame == null) throw StateError('camera');
         if (isVideoImage(frame) && captureLevel >= quality) {
+          if (waitingFirst) {
+            waitingFirst = false;
+            update({'cameraOn': true, 'cameraPending': false',
+              'cameraStage': 'ready', 'cameraFirstFrameMs': firstFrame.elapsedMilliseconds});
+          }
           local.value = frame;
           if (token != generation) return;
           if (epoch != _streamEpoch) continue;
@@ -787,7 +848,11 @@ class CallVideo {
         await _delay(nextFrame - now);
       }
     } catch (_) {
-      if (token == generation) stop(problem: 'callVideoError');
+      if (token == generation) {
+        final source = camera;
+        if (source is ReserveCamera) update({'cameraStage': source.stage});
+        stop(problem: 'callVideoError');
+      }
     }
   }
 

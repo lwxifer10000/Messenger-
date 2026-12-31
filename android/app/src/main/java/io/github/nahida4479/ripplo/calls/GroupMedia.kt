@@ -27,6 +27,9 @@ internal class GroupMedia {
     private var captureHeight = 0
     private var deviceLimit = 720
     @Volatile private var failed = false
+    @Volatile private var requested = false
+    fun retryable() = requested
+    @Volatile private var failureStage = "idle"
     private var device: CameraDevice? = null
     private var reader: ImageReader? = null
     private var session: CameraCaptureSession? = null
@@ -82,6 +85,7 @@ internal class GroupMedia {
     }
 
     fun stop() {
+        requested = false
         generation.incrementAndGet()
         handler.post { releaseCamera() }
     }
@@ -114,18 +118,22 @@ internal class GroupMedia {
 
     @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")
-    fun start(activity: Activity, front: Boolean, adaptive: Boolean = false) {
+    fun start(activity: Activity, front: Boolean, adaptive: Boolean = false, smaller: Boolean = false) {
         val token = generation.incrementAndGet()
         val manager = activity.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val rotation = (activity.display?.rotation ?: Surface.ROTATION_0) * 90
         demand.request(android.os.SystemClock.elapsedRealtime())
+        requested = true
         failed = false
+        failureStage = "opening"
         latest.set(null)
         handler.post {
             if (generation.get() != token) return@post
             releaseCamera()
-            fun fail() {
+            fun fail(stage: String) {
                 if (generation.compareAndSet(token, token + 1)) {
+                    failureStage = stage
+                    if (adaptive) android.util.Log.w("MessengerCamera", "reserve: " + stage)
                     failed = true
                     releaseCamera()
                 }
@@ -135,13 +143,14 @@ internal class GroupMedia {
                 val id = manager.cameraIdList.first { manager.getCameraCharacteristics(it)[CameraCharacteristics.LENS_FACING] == facing }
                 val props = manager.getCameraCharacteristics(id)
                 val size = props[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP]!!
-                    .getOutputSizes(ImageFormat.JPEG).filter { if (adaptive) it.width <= 1280 && it.height <= 720
-                        else it.width <= 640 && it.height <= 480 }
-                    .maxBy { it.width * it.height }
-                captureHeight = size.height
+                    .getOutputSizes(ImageFormat.JPEG)
+                val preferred = CameraDemand.captureSize(size.map { it.width to it.height }, adaptive, smaller)
+                    ?: error("No bounded JPEG output")
+                val selected = size.first { it.width == preferred.first && it.height == preferred.second }
+                captureHeight = selected.height
                 deviceLimit = 720
                 val turns = ((props[CameraCharacteristics.SENSOR_ORIENTATION]!! + (if (front) rotation else -rotation) + 360) % 360) / 90
-                val images = ImageReader.newInstance(size.width, size.height, ImageFormat.JPEG, 2)
+                val images = ImageReader.newInstance(selected.width, selected.height, ImageFormat.JPEG, 2)
                 reader = images
                 var capturedAt = 0L
                 images.setOnImageAvailableListener({ source ->
@@ -158,19 +167,21 @@ internal class GroupMedia {
                                 latest.set(data)
                             }
                         }
-                    } catch (_: Exception) { fail() }
+                    } catch (_: Exception) { fail("image") }
                 }, handler)
                 manager.openCamera(id, object : CameraDevice.StateCallback() {
                     override fun onOpened(cam: CameraDevice) {
                         if (generation.get() != token) { cam.close(); return }
                         device = cam
+                        failureStage = "configuring"
                         try {
                             cam.createCaptureSession(listOf(images.surface), object : CameraCaptureSession.StateCallback() {
                                 override fun onConfigured(s: CameraCaptureSession) {
                                     if (generation.get() != token) { s.close(); return }
                                     session = s
+                                    failureStage = "capturing"
                                     try {
-                                        val request = cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                                        val request = cam.createCaptureRequest(if (adaptive) CameraDevice.TEMPLATE_STILL_CAPTURE else CameraDevice.TEMPLATE_PREVIEW).apply {
                                             addTarget(images.surface)
                                             set(CaptureRequest.JPEG_QUALITY, 45.toByte())
                                         }.build()
@@ -203,25 +214,26 @@ internal class GroupMedia {
                                                     delay = if (adaptive) (if (conserve) 180L else 90L) else (if (conserve) 330L else 80L)
                                                 }
                                                 handler.postDelayed({ capture() }, delay)
-                                            } catch (_: Exception) { fail() }
+                                            } catch (_: Exception) { fail("capture") }
                                         }
                                         capture()
-                                    } catch (_: Exception) { fail() }
+                                    } catch (_: Exception) { fail("request") }
                                 }
-                                override fun onConfigureFailed(s: CameraCaptureSession) { s.close(); fail() }
+                                override fun onConfigureFailed(s: CameraCaptureSession) { s.close(); fail("configure") }
                             }, handler)
-                        } catch (_: Exception) { fail() }
+                        } catch (_: Exception) { fail("configure") }
                     }
-                    override fun onDisconnected(cam: CameraDevice) { cam.close(); fail() }
-                    override fun onError(cam: CameraDevice, error: Int) { cam.close(); fail() }
+                    override fun onDisconnected(cam: CameraDevice) { cam.close(); fail("disconnected") }
+                    override fun onError(cam: CameraDevice, error: Int) { cam.close(); fail("open" + error.coerceIn(1, 5)) }
                 }, handler)
-            } catch (_: Exception) { fail() }
+            } catch (_: Exception) { fail("open") }
         }
     }
 
     // Resize only local frames. Keep one latest image, no network queue.
     fun reserveImage(height: Int, result: MethodChannel.Result) {
         require(height in setOf(144, 240, 360, 480, 720))
+        if (!requested) { result.error("cameraCancelled", null, null); return }
         val token = generation.get()
         handler.post {
             val frame = runCatching {
@@ -257,7 +269,9 @@ internal class GroupMedia {
                 } finally { image.recycle() }
             }.getOrNull()
             main.post {
-                if (failed || token != generation.get()) result.error("camera", null, null)
+                if (!requested) result.error("cameraCancelled", null, null)
+                else if (failed) result.error("camera", failureStage, null)
+                else if (token != generation.get()) result.error("cameraCancelled", null, null)
                 else result.success(frame)
             }
         }

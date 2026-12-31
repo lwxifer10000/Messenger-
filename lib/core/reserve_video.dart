@@ -125,6 +125,17 @@ extension _ReserveVideo on SimplexCalls {
     });
   }
 
+  Future<void> _announceVisual(
+    _RtcSession s, Map<String, Object?> data, bool Function() current,
+  ) async {
+    for (var i = 0; i < 4 && current(); i++) {
+      if (available(s.peer) && await _post(s.peer, data, needed: current)) {
+        return;
+      }
+      if (i < 3) await Future<void>.delayed(const Duration(milliseconds: 350));
+    }
+  }
+
   void _requestVisual(_RtcSession s, {bool manual = false}) {
     final audio = s.onion;
     final revision = s.visualRevision;
@@ -147,7 +158,7 @@ extension _ReserveVideo on SimplexCalls {
         _exhaustVisual(s);
       }));
     } else {
-      fire(_post(s.peer, requestData, needed: waiting));
+      fire(_announceVisual(s, requestData, waiting));
     }
   }
 
@@ -215,7 +226,7 @@ extension _ReserveVideo on SimplexCalls {
         if (s.manualPending) {
           await _announceManualVideo(s, offer, current, lost);
         } else {
-          await _post(s.peer, offer, needed: current);
+          await _announceVisual(s, offer, () => current() && !s.visualReady);
         }
       }));
     }

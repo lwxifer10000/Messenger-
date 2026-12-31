@@ -109,7 +109,7 @@ jobs:
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -list-avds
           trap 'tail -50 "$RUNNER_TEMP/avd.log"' ERR
-          "$ANDROID_HOME/emulator/emulator" -avd messenger-device -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072 -cores 2 -camera-front none -camera-back none > "$RUNNER_TEMP/avd.log" 2>&1 </dev/null &
+          "$ANDROID_HOME/emulator/emulator" -avd messenger-device -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072 -cores 2 -camera-front emulated -camera-back emulated > "$RUNNER_TEMP/avd.log" 2>&1 </dev/null &
           pid=$!
           for attempt in {1..120}; do
             if ! kill -0 "$pid"; then tail -40 "$RUNNER_TEMP/avd.log"; exit 1; fi
@@ -121,7 +121,7 @@ jobs:
           adb shell cmd connectivity airplane-mode enable || adb shell svc data disable
           adb shell svc wifi disable
           adb shell input keyevent 82
-      - name: Run Android native RTC, storage, gallery, call notification and large XFTP tests
+      - name: Run Android native RTC, storage, gallery, call notification and large XFTP and virtual camera tests
         timeout-minutes: 12
         run: |
           set -euo pipefail
@@ -131,13 +131,14 @@ jobs:
           test "${#tests[@]}" -eq 1
           adb install -t -r "$target"
           adb install -t -r "${tests[0]}"
+          adb shell pm grant org.meshchat.messenger.dev android.permission.CAMERA
           adb shell pm list instrumentation | tr -d '\r' | tee installed
           runner=$(awk '/target=org.meshchat.messenger.dev\)/ {sub(/^instrumentation:/,"",$1); print $1}' installed)
           test -n "$runner"
           adb shell am instrument -w -r "$runner" | tr -d '\r' | tee results
           grep -E '^OK \([0-9]+ tests?\)' results
           ! grep -E 'INSTRUMENTATION_FAILED|FAILURES!!!|^INSTRUMENTATION_STATUS_CODE: -' results
-          for kind in webrtcNativeFactoryCreatesOffer notificationOnlyRedeemsOnce authenticatedFileRoundTripWithAndroidProvider oneGiBSeriesRoundTripWithPartialTail verifyEightGiBAndReopenAtFinalSlice sqliteAbortRollsBackEveryFileRowAndHonorsExpectedRevisions sqliteProbesPreserveOrderAndOwnerAndBackupsOmitDerivedData galleryOverflowIsExactAcrossPagesAndIndependentBetweenScans; do
+          for kind in reserveCameraProducesRealJpegAndCancels webrtcNativeFactoryCreatesOffer notificationOnlyRedeemsOnce authenticatedFileRoundTripWithAndroidProvider oneGiBSeriesRoundTripWithPartialTail verifyEightGiBAndReopenAtFinalSlice sqliteAbortRollsBackEveryFileRowAndHonorsExpectedRevisions sqliteProbesPreserveOrderAndOwnerAndBackupsOmitDerivedData galleryOverflowIsExactAcrossPagesAndIndependentBetweenScans; do
             grep -Fx "INSTRUMENTATION_STATUS: test=$kind" results
           done
           # Refuse a falsely green empty or partially skipped instrumentation run.
