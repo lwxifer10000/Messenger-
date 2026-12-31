@@ -790,7 +790,7 @@ class CallVideo {
         if (isVideoImage(frame) && captureLevel >= quality) {
           if (waitingFirst) {
             waitingFirst = false;
-            update({'cameraOn': true, 'cameraPending': false',
+            update({'cameraOn': true, 'cameraPending': false,
               'cameraStage': 'ready', 'cameraFirstFrameMs': firstFrame.elapsedMilliseconds});
           }
           local.value = frame;
