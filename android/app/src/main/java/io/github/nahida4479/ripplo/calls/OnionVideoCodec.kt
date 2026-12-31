@@ -188,7 +188,7 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
                 val choice = sizes.firstNotNullOfOrNull { size ->
                     hardware(codec, true).firstOrNull {
                         runCatching { it.getCapabilitiesForType(type).videoCapabilities
-                            .areSizeAndRateSupported(size.width, size.height, fps.toDouble()) }.getOrDefault(false)
+                            ?.areSizeAndRateSupported(size.width, size.height, fps.toDouble()) == true }.getOrDefault(false)
                     }?.let { size to it }
                 } ?: error("No hardware camera size")
                 val (size, info) = choice
@@ -201,7 +201,7 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
                     setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
                     if (codec == 1) setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
                     val caps = info.getCapabilitiesForType(type).encoderCapabilities
-                    if (caps.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR))
+                    if (caps?.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR) == true)
                         setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
                 }
                 val enc = MediaCodec.createByCodecName(info.name)
@@ -392,7 +392,7 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
                     val type = mime(codec)!!
                     val info = hardware(codec, false).firstOrNull {
                         runCatching { it.getCapabilitiesForType(type).videoCapabilities
-                            .isSizeSupported(w, h) }.getOrDefault(false)
+                            ?.isSizeSupported(w, h) == true }.getOrDefault(false)
                     } ?: error("No hardware decoder")
                     val decoder = MediaCodec.createByCodecName(info.name)
                     pendingDecoder = decoder
