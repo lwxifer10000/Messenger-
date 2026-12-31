@@ -3,7 +3,11 @@ import argparse
 from pathlib import Path
 import re
 
+RTC_CLASS = "io.github.nahida4479.ripplo.calls.RtcNativeDeviceTest"
+RTC_TEST = "webrtcNativeFactoryCreatesOffer"
+
 REQUIRED = {
+    RTC_TEST,
     "notificationOnlyRedeemsOnce",
     "authenticatedFileRoundTripWithAndroidProvider",
     "oneGiBSeriesRoundTripWithPartialTail",
@@ -14,7 +18,7 @@ REQUIRED = {
 }
 
 
-def verify(text):
+def verify(text, rtc_only=False):
     started, completed, fields = set(), set(), {}
     for line in text.splitlines():
         if line.startswith("INSTRUMENTATION_STATUS: "):
@@ -39,7 +43,8 @@ def verify(text):
     codes = re.findall(r"^INSTRUMENTATION_CODE: (-?\d+)\s*$", text, re.M)
     if (totals != [str(len(completed))] or codes != ["-1"] or
             not started or started != completed or
-            not REQUIRED <= {name for _, name in completed} or
+            (completed != {(RTC_CLASS, RTC_TEST)} if rtc_only
+             else not REQUIRED <= {name for _, name in completed}) or
             re.search(r"INSTRUMENTATION_FAILED|FAILURES!!!", text)):
         raise ValueError("Incomplete Android instrumentation result")
     return len(completed)
@@ -48,5 +53,6 @@ def verify(text):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results", type=Path)
+    parser.add_argument("--rtc-only", action="store_true")
     args = parser.parse_args()
-    print(f"Verified {verify(args.results.read_text())} completed Android tests")
+    print(f"Verified {verify(args.results.read_text(), args.rtc_only)} completed Android tests")

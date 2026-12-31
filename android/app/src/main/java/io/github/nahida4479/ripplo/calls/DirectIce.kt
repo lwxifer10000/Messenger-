@@ -64,6 +64,17 @@ internal object DirectIce {
 
     @Synchronized fun initialize(context: Context) {
         if (ready) return
+        // JNI_OnLoad aborts the Android process if the R8-shrunk APK lacks a
+        // named helper. Refuse setup before entering native code; the existing
+        // RtcBridge LinkageError path reports unavailable and can fall back.
+        try {
+            val loader = DirectIce::class.java.classLoader
+            for (name in listOf("livekit.org.jni_zero.JniZero", "livekit.org.jni_zero.CommonApis")) {
+                Class.forName(name, false, loader)
+            }
+        } catch (missing: ClassNotFoundException) {
+            throw LinkageError("WebRTC JNI helper unavailable", missing)
+        }
         val init = PeerConnectionFactory.InitializationOptions.builder(context.applicationContext)
             .setNativeLibraryName("lkjingle_peerconnection_so").createInitializationOptions()
         PeerConnectionFactory.initialize(init)

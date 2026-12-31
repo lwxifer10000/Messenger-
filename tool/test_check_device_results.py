@@ -1,5 +1,5 @@
 import unittest
-from check_device_results import REQUIRED, verify
+from check_device_results import REQUIRED, RTC_CLASS, RTC_TEST, verify
 
 
 def results(names=REQUIRED):
@@ -15,6 +15,14 @@ def results(names=REQUIRED):
 class DeviceResults(unittest.TestCase):
     def test_complete(self):
         self.assertEqual(verify(results()), len(REQUIRED))
+
+    def test_rtc_release_exact_test(self):
+        actual = results({RTC_TEST}).replace("class=Tests", f"class={RTC_CLASS}")
+        self.assertEqual(verify(actual, rtc_only=True), 1)
+        for bad in (results({RTC_TEST}), results(REQUIRED),
+                    actual.replace("INSTRUMENTATION_STATUS_CODE: 0", "INSTRUMENTATION_STATUS_CODE: -2")):
+            with self.assertRaises(ValueError):
+                verify(bad, rtc_only=True)
 
     def test_reject_empty_partial_skipped_and_wrong_total(self):
         good = results()

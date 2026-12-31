@@ -121,7 +121,7 @@ jobs:
           adb shell cmd connectivity airplane-mode enable || adb shell svc data disable
           adb shell svc wifi disable
           adb shell input keyevent 82
-      - name: Run Android storage, gallery, call notification and large XFTP tests
+      - name: Run Android native RTC, storage, gallery, call notification and large XFTP tests
         timeout-minutes: 12
         run: |
           set -euo pipefail
@@ -137,7 +137,7 @@ jobs:
           adb shell am instrument -w -r "$runner" | tr -d '\r' | tee results
           grep -E '^OK \([0-9]+ tests?\)' results
           ! grep -E 'INSTRUMENTATION_FAILED|FAILURES!!!|^INSTRUMENTATION_STATUS_CODE: -' results
-          for kind in notificationOnlyRedeemsOnce authenticatedFileRoundTripWithAndroidProvider oneGiBSeriesRoundTripWithPartialTail verifyEightGiBAndReopenAtFinalSlice sqliteAbortRollsBackEveryFileRowAndHonorsExpectedRevisions sqliteProbesPreserveOrderAndOwnerAndBackupsOmitDerivedData galleryOverflowIsExactAcrossPagesAndIndependentBetweenScans; do
+          for kind in webrtcNativeFactoryCreatesOffer notificationOnlyRedeemsOnce authenticatedFileRoundTripWithAndroidProvider oneGiBSeriesRoundTripWithPartialTail verifyEightGiBAndReopenAtFinalSlice sqliteAbortRollsBackEveryFileRowAndHonorsExpectedRevisions sqliteProbesPreserveOrderAndOwnerAndBackupsOmitDerivedData galleryOverflowIsExactAcrossPagesAndIndependentBetweenScans; do
             grep -Fx "INSTRUMENTATION_STATUS: test=$kind" results
           done
           # Refuse a falsely green empty or partially skipped instrumentation run.

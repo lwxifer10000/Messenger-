@@ -1,4 +1,13 @@
-# Messenger 0.66.233 · Android ARM64
+# Messenger 0.66.234 · Android ARM64
+
+Pachetul este `org.meshchat.messenger.stable` (6834). Compilarea de verificare produce un APK nesemnat.
+
+- **Remediere critică RTC.** WebRTC 150.7871.10 include 22 de clase `livekit.org.jni_zero` în JAR-ul său relocat, dar APK-urile 0.66.232 și 0.66.233 nu le defineau după R8. Apelul JNI către `JniZero` putea termina procesul Android cu SIGABRT. Regulile păstrează acum întregul pachet de ajutor JNI și numele sale. Înainte de inițializarea nativă, verificarea claselor esențiale refuză configurarea dacă lipsesc, folosind mecanismul existent de indisponibilitate RTC.
+- **Regresii de distribuție.** Inventarul celor 441 de clase WebRTC/JNI din AAR-ul fixat este verificat în definițiile DEX reale ale APK-ului Release. Fluxul ARM64 instalează o copie temporară a exact acelui APK minificat, semnată exclusiv cu cheia de test a emulatorului. Testul creează fabrica nativă, o conexiune, un canal SCTP și o ofertă DTLS; nu inițiază un apel către un contact și nu folosește camera/microfonul. Candidatul original rămâne nesemnat. Se preferă imaginea Android API 37 disponibilă în SDK, altfel API 35; se cere executarea ABI ARM64 în emulator. Testarea pe două telefoane fizice rămâne distinctă.
+- **Tor.** În logul de teren, Android a blocat repetat ioctl 0x894B (SIOCOUTQNSD, interogarea dimensiunii cozii TCP netrimise) pentru procesul Tor. Acest lucru nu demonstrează o oprire a Tor și nu este cauza SIGABRT confirmată (stack-ul aparține WebRTC). Nu se ascund logurile, nu se schimbă SELinux, permisiunile sau bibliotecile Tor/SimpleX. Impactul asupra performanței rețelei trebuie măsurat pe dispozitive fizice.
+- **Limite.** Testul automat de ofertă nativă nu măsoară calitatea media, CGNAT, comportamentul modemului sau autonomia; acestea rămân verificări în utilizare reală.
+
+## Istoric 0.66.233
 
 Pachetul este `org.meshchat.messenger.stable` (6833). Compilarea de verificare produce un APK nesemnat.
 
