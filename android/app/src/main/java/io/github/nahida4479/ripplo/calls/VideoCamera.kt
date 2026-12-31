@@ -78,7 +78,10 @@ internal class VideoCamera(
                         start(12)
                     }
                     "reserveNext" -> if (reserve.isInitialized()) {
-                        reserve.value.reserveImage(call.arguments as Int, result)
+                        val args = call.arguments
+                        val height = if (args is Map<*, *>) args["height"] as Int else args as Int
+                        val maxBytes = if (args is Map<*, *>) args["maxBytes"] as Int else 60000
+                        reserve.value.reserveImage(height, result, maxBytes)
                     } else result.error("cameraCancelled", null, null)
                     "reserveStop" -> {
                         reserveEpoch++

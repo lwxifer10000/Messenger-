@@ -189,6 +189,7 @@ class SimplexCalls {
         'cameraStage': stage,
       if (_core.state.call?['cameraFirstFrameMs'] case final int ms)
         'cameraFirstFrameMs': ms,
+      if (s.reserve) ...s.window.diagnostics,
       'torVideoExhausted': s.visualExhausted,
       'torVideoRetrying': s.manualPending,
       'torVideoDeferred': s.deferredVideo != null,

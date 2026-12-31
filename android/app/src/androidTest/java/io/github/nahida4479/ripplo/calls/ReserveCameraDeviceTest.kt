@@ -20,7 +20,7 @@ class ReserveCameraDeviceTest {
             context, "io.github.nahida4479.ripplo.calls.CameraTestHost")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         val media = GroupMedia()
-        fun next(): Pair<Any?, String?> {
+        fun next(maxBytes: Int = 60000): Pair<Any?, String?> {
             val done = CountDownLatch(1)
             val value = AtomicReference<Any?>()
             val error = AtomicReference<String?>()
@@ -31,7 +31,7 @@ class ReserveCameraDeviceTest {
                         error.set(code + ":" + message); done.countDown()
                     }
                     override fun notImplemented() { error.set("unimplemented"); done.countDown() }
-                })
+                }, maxBytes)
             }
             assertTrue("camera request timed out", done.await(3, TimeUnit.SECONDS))
             return value.get() to error.get()
@@ -45,7 +45,7 @@ class ReserveCameraDeviceTest {
                 val deadline = SystemClock.elapsedRealtime() + 15000
                 var image: Map<*, *>? = null
                 while (image == null && SystemClock.elapsedRealtime() < deadline) {
-                    val (frame, problem) = next()
+                    val (frame, problem) = next(if (smaller) 3400 else 60000)
                     assertNull(problem, problem)
                     image = frame as? Map<*, *>
                     if (image == null) SystemClock.sleep(60)
@@ -53,6 +53,11 @@ class ReserveCameraDeviceTest {
                 val captured = requireNotNull(image) { "Camera2 never delivered a JPEG" }
                 val bytes = captured["bytes"] as ByteArray
                 assertTrue(bytes.size in 5..60000)
+                if (smaller && bytes.size > 3400) {
+                    // Oversized complex frames are valid soft-cap fallback,
+                    // not a camera failure. The Dart timer uses actual bytes.
+                    assertNull(captured["jpegQuality"])
+                }
                 assertTrue(bytes[0].toInt() in 0..3)
                 assertEquals(255, bytes[1].toInt() and 255)
                 assertEquals(216, bytes[2].toInt() and 255)

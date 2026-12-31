@@ -144,4 +144,32 @@ void main() {
     expect(reserveDelayMs(mobile: true, hot: false), 3000);
     expect(reserveDelayMs(mobile: false, hot: false), 5000);
   });
+  test('237 native JPEG target and actual packet pacing share audio reserve', () async {
+    final requests = <Map<Object?, Object?>>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'reserveStart') return true;
+      if (call.method == 'reserveNext') {
+        requests.add(call.arguments as Map<Object?, Object?>);
+        return frame();
+      }
+      return null;
+    });
+    var height = 144;
+    final camera = ReserveCamera(_Permission(), () => height, constrained: true);
+    await camera.start(true, hd: true);
+    for (final h in [144, 240, 360, 480, 720]) {
+      height = h;
+      expect(await camera.next(3), jpeg);
+      expect(requests.last, {'height': h, 'maxBytes': reserveJpegTarget(h)});
+      final bytes = reserveJpegTarget(h);
+      expect(bytes, inInclusiveRange(1800, 57000));
+      final interval = reserveIntervalMs(h, bytes);
+      expect((bytes + 70) * 8 / interval, lessThanOrEqualTo(reserveBudgetKbps(h) * 0.55));
+      expect(reserveIntervalMs(h, 60000), greaterThan(interval));
+    }
+    expect(reserveIntervalMs(144, reserveJpegTarget(144)), 167);
+    expect(reserveIntervalMs(144, 4000), greaterThan(300));
+    await camera.stop();
+  });
+
 }

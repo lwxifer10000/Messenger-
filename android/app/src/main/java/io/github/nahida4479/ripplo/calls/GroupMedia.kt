@@ -231,8 +231,9 @@ internal class GroupMedia {
     }
 
     // Resize only local frames. Keep one latest image, no network queue.
-    fun reserveImage(height: Int, result: MethodChannel.Result) {
+    fun reserveImage(height: Int, result: MethodChannel.Result, maxBytes: Int = 60000) {
         require(height in setOf(144, 240, 360, 480, 720))
+        require(maxBytes in 1800..60000)
         if (!requested) { result.error("cameraCancelled", null, null); return }
         val token = generation.get()
         handler.post {
@@ -256,16 +257,25 @@ internal class GroupMedia {
                 if (image !== raw) raw.recycle()
                 try {
                     val out = java.io.ByteArrayOutputStream(16384)
-                    for (q in listOf(48, 34, 22, 12)) {
+                    var fallback: ByteArray? = null
+                    // The byte target is soft: complex scenes can exceed it
+                    // even at minimum quality. Return one valid bounded
+                    // frame instead of treating compression as a HAL error.
+                    // The sender paces by its actual byte length.
+                    for (q in CameraDemand.jpegQualities(maxBytes, w, h)) {
                         out.reset()
                         out.write(data[0].toInt())
                         if (image.compress(android.graphics.Bitmap.CompressFormat.JPEG, q, out) &&
                             out.size() <= 60000) {
-                            return@runCatching mapOf("bytes" to out.toByteArray(), "width" to w, "height" to h,
-                                "deviceLimited" to (target < height))
+                            if (out.size() <= maxBytes) {
+                                return@runCatching mapOf("bytes" to out.toByteArray(), "width" to w, "height" to h,
+                                    "deviceLimited" to (target < height), "jpegQuality" to q)
+                            }
+                            fallback = out.toByteArray()
                         }
                     }
-                    null
+                    fallback?.let { mapOf("bytes" to it, "width" to w, "height" to h,
+                        "deviceLimited" to (target < height)) }
                 } finally { image.recycle() }
             }.getOrNull()
             main.post {

@@ -41,6 +41,15 @@ internal class CameraDemand {
                 ?: bounded.minByOrNull { it.first * it.second }.takeIf { adaptive }
         }
 
+        // Avoid repeated high quality encodes under a small byte target.
+        // Old callers retain the original ladder and hard packet cap.
+        fun jpegQualities(maxBytes: Int, width: Int, height: Int): List<Int> = when {
+            maxBytes == 60000 -> listOf(48, 34, 22, 12)
+            maxBytes * 8 >= width * height -> listOf(60, 48, 34, 22, 12)
+            maxBytes * 32 >= width * height -> listOf(48, 34, 22, 12)
+            else -> listOf(34, 22, 12)
+        }
+
         // Android JPEG decoders support power-of-two subsampling. Leave any
         // remaining resize to createScaledBitmap, without upscaling.
         fun sampleSize(sourceHeight: Int, targetHeight: Int): Int =

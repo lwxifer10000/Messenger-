@@ -643,7 +643,7 @@ class Calls {
       int height() => reserveHeight?.call() ?? 240;
       c.video = CallVideo(
         adaptive && camera is AndroidCallCamera
-            ? ReserveCamera(camera!, height) : camera!,
+            ? ReserveCamera(camera!, height, constrained: true) : camera!,
         _set,
         (image, token) => _sendVideo(c, image, token),
         () => _quality(c).level,

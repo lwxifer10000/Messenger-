@@ -70,4 +70,11 @@ class CameraDemandTest {
             }
         }
     }
+    @Test fun jpegQualityLadderHonorsByteDensityAndLegacyCap() {
+        assertEquals(listOf(48, 34, 22, 12), CameraDemand.jpegQualities(60000, 256, 144))
+        assertEquals(listOf(60, 48, 34, 22, 12), CameraDemand.jpegQualities(8000, 256, 144))
+        assertEquals(listOf(48, 34, 22, 12), CameraDemand.jpegQualities(2000, 256, 144))
+        assertEquals(listOf(34, 22, 12), CameraDemand.jpegQualities(2000, 640, 360))
+    }
+
 }

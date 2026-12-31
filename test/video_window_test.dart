@@ -153,4 +153,101 @@ void main() {
     expect(w.admit(frame(45)), isTrue);
     expect(w.rtt, 0);
   });
+  test('237 healthy 412ms onion RTT recovers from 144p instead of locking', () {
+    var time = 0, id = 0;
+    final w = VideoWindow(clock: () => time);
+    void deliver(int bytes, int rtt) {
+      final tag = ++id;
+      expect(w.admit(Uint8List(bytes)..last = tag), isTrue);
+      time += rtt;
+      w.receipt(Uint8List(17)..first = 5..last = tag);
+    }
+    w.congested(audio: true);
+    time += 1801;
+    for (var i = 0; i < 8; i++) {
+      deliver(2000, 412 + i % 3 * 10);
+    }
+    expect(w.height, 240);
+    for (var i = 0; i < 12; i++) {
+      deliver(3500, 412);
+    }
+    expect(w.height, 360);
+    // A modest offered load must not drive unchecked HD promotion.
+    for (var i = 0; i < 24; i++) {
+      deliver(3000, 412);
+    }
+    expect(w.height, 360);
+    expect(w.ackKbps, inInclusiveRange(50, 80));
+    for (var i = 0; i < 24; i++) {
+      deliver(7000, 412);
+    }
+    expect(w.height, 480);
+    expect(w.diagnostics['torVideoPromotions'], 3);
+    expect(w.diagnostics['torVideoBaseRtt'], 412);
+  });
+
+  test('237 queue growth and audio feedback suppress quality even with ACKs', () {
+    var now = 0, id = 0;
+    final w = VideoWindow(clock: () => now);
+    void deliver(int delay) {
+      final tag = ++id;
+      expect(w.admit(Uint8List(4000)..last = tag), isTrue);
+      now += delay;
+      w.receipt(Uint8List(17)..first = 5..last = tag);
+    }
+    for (var i = 0; i < 12; i++) {
+      deliver(400);
+    }
+    expect(w.height, 360);
+    deliver(560);
+    deliver(570);
+    expect(w.height, 240);
+    // One slow audio receipt must inhibit promotion until it is fresh again.
+    for (var i = 0; i < 14; i++) {
+      w.audioSample(900);
+      w.audioSample(200);
+      deliver(400);
+      // Each sample here resets the previous slow-audio flag.
+    }
+    expect(w.height, 360);
+    w.audioSample(900);
+    for (var i = 0; i < 10; i++) {
+      deliver(400);
+    }
+    expect(w.height, 360);
+    w.audioSample(950);
+    w.audioSample(1000);
+    expect(w.height, 144);
+    expect(w.previewOnly, isTrue);
+    expect(w.admit(Uint8List(31)), isTrue);
+  });
+
+  test('237 known stable route sends one earlier fresh probe, rejects stale receipts', () {
+    var now = 0;
+    final w = VideoWindow(clock: () => now);
+    Uint8List frame(int i) => Uint8List(2000)..last = i;
+    Uint8List ack(int i) => Uint8List(17)..first = 5..last = i;
+    expect(w.admit(frame(1)), isTrue);
+    now = 412;
+    w.receipt(ack(1));
+    expect(w.admit(frame(2)), isTrue);
+    expect(w.admit(frame(2)), isFalse);
+    now += 1601;
+    expect(w.previewOnly, isTrue);
+    expect(w.height, 144);
+    now += 1599;
+    expect(w.previewOnly, isFalse);
+    expect(w.admit(frame(3)), isTrue);
+    w.receipt(ack(2));
+    expect(w.admit(frame(4)), isFalse);
+    now += 412;
+    w.receipt(ack(3));
+    expect(w.admit(frame(4)), isTrue);
+    w.reset();
+    expect(w.ackKbps, 0);
+    expect(w.rtt, 0);
+    w.receipt(ack(4));
+    expect(w.diagnostics['torVideoPending'], 0);
+  });
+
 }

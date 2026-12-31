@@ -1,4 +1,12 @@
-# Messenger 0.66.236 · Android ARM64
+# Messenger 0.66.237 · Android ARM64
+
+Pachetul este `org.meshchat.messenger.stable` (6837). Candidatul de verificare este nesemnat.
+
+- **Calitate Tor adaptivă.** Confirmările autentificate de cadre măsoară întârzierea, variația față de minimul recent și debitul efectiv livrat (nu capacitatea nominală Wi-Fi). La RTT stabil de 300–550 ms, rezoluția poate reveni de la 144p la 240p și 360p; 480p cere debit livrat suplimentar, iar 720p păstrează criteriul rapid. Cadrele restante rămân limitate, feedbackul audio lent inhibă promovarea, iar congestia audio reduce imediat video. Pe un traseu cunoscut stabil se poate încerca un singur cadru proaspăt după 3,2 s fără confirmare; pe un traseu necunoscut rămân 4,5 s. Nu există retransmitere a cadrelor vechi.
+- **JPEG și ritm.** Camera2 trimite cadre de aceeași formă criptată ca înainte, cu ținte de compresie în funcție de nivel și de ritmul de 6–12 FPS. Ritmul folosește dimensiunea reală a JPEG-ului și alocă cel puțin 45% din buget altui trafic, inclusiv audio. Ținta de compresie este flexibilă pentru scene complexe; limita de pachet de 60.000 octeți și protecțiile termice rămân intacte. Atingerea țintelor depinde de traseul Tor și de cameră. Nu se modifică transportul WebRTC direct, SMP/XFTP, semnalizarea, cheile, permisiunile sau consimțământul.
+- **Diagnostic local și teste.** Raportul sesiunii include nivelul țintă, debitul confirmat, RTT minim recent, cadrele restante, promovările/reducerile și pauza audio; nu sunt colectate date personale sau media. Testele simulează RTT de 412 ms, recuperare, confirmări duplicate/expirate, creșterea cozii, prioritizare audio și compresia camerei virtuale. Măsurarea pe două telefoane reale rămâne necesară.
+
+## Istoric 0.66.236
 
 Pachetul este `org.meshchat.messenger.stable` (6836). Candidatul de verificare este nesemnat.
 

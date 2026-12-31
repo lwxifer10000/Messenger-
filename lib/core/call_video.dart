@@ -113,6 +113,28 @@ int frameIntervalMs(int level, int bytes, int kbps, {bool local = false}) {
   return budget > minimum ? budget.ceil() : minimum;
 }
 
+// Onion JPEG pacing uses the negotiated quality tier, never nominal Wi-Fi
+// bandwidth. Target bytes and the timer share the same 45% audio reserve.
+int reserveBudgetKbps(int height) => switch (height) {
+  <= 144 => 180, <= 240 => 360, <= 360 => 750,
+  <= 480 => 1400, _ => 2700,
+};
+
+int _reserveFps(int height) => switch (height) {
+  <= 144 => 6, <= 240 => 7, <= 360 => 9, <= 480 => 10, _ => 12,
+};
+
+int reserveJpegTarget(int height) {
+  final bytes = (reserveBudgetKbps(height) * 550 / (8 * _reserveFps(height))).floor() - 70;
+  return bytes.clamp(1800, 57000);
+}
+
+int reserveIntervalMs(int height, int bytes) {
+  final minimum = (1000 / _reserveFps(height)).ceil();
+  final budget = ((bytes + 70) * 8 / (reserveBudgetKbps(height) * 0.55)).ceil();
+  return budget > minimum ? budget : minimum;
+}
+
 // Even small frames must slow down when the last measured round trip grows.
 int relayIntervalMs(int interval, int rttMs, {int kbps = 0}) {
   // A promoted route has already demonstrated stable delivery under load.
@@ -150,7 +172,9 @@ abstract interface class FrameCamera implements CallCamera {
 }
 
 class ReserveCamera implements FrameCamera {
-  ReserveCamera(this.permissions, this.height);
+  ReserveCamera(this.permissions, this.height, {this.constrained = false});
+  final bool constrained;
+  int targetHeight = 240;
   final CallCamera permissions;
   final int Function() height;
   static const _channel = MethodChannel('messenger/callVideo');
@@ -189,7 +213,9 @@ class ReserveCamera implements FrameCamera {
     final clock = Stopwatch()..start();
     while (token == _epoch && clock.elapsedMilliseconds < 4200) {
       final frame = await _channel.invokeMapMethod<String, dynamic>(
-        'reserveNext', target,
+        'reserveNext', constrained
+            ? {'height': target, 'maxBytes': reserveJpegTarget(target)}
+            : target,
       ).timeout(const Duration(seconds: 2));
       if (frame != null && token == _epoch) {
         final bytes = frame['bytes'] as Uint8List;
@@ -210,6 +236,7 @@ class ReserveCamera implements FrameCamera {
     final token = _epoch;
     final limit = height().clamp(144, level == 3 ? 720 : level == 2 ? 480 : 240);
     final target = const [144, 240, 360, 480, 720].lastWhere((h) => h <= limit);
+    targetHeight = target;
     while (token == _epoch) {
       try {
         final bytes = await _read(token, target);
@@ -571,6 +598,8 @@ class CallVideo {
         final source = camera;
         update({'videoStats': {
           'codec': 'JPEG',
+          if (source is ReserveCamera && source.constrained && sentFps > 0)
+            'targetBytes': reserveJpegTarget(source.targetHeight),
           if (sentFps > 0) 'fps': sentFps,
           if (source is ReserveCamera && source.deviceLimited && sentFps > 0)
             'deviceLimited': true,
@@ -819,9 +848,9 @@ class CallVideo {
               _txHeight = source.actualHeight;
             }
             _framesOut++;
-          } else if (internet?.call() == null ||
+          } else if (reserveHeight == null && (internet?.call() == null ||
               quality < 3 ||
-              pathLevel() < 3) {
+              pathLevel() < 3)) {
             // An internet transport retains HD after one isolated miss.
             // Repeated misses revoke that promotion immediately.
             // The writer is still busy. Don't let a burst of JPEGs delay voice.
@@ -830,18 +859,17 @@ class CallVideo {
           }
         }
         final h = reserveHeight?.call();
-        final budget = h == null ? speed() : switch (h) {
-          <= 144 => 180, <= 240 => 360, <= 360 => 750,
-          <= 480 => 1400, _ => 2700,
-        };
+        final budget = h == null ? speed() : reserveBudgetKbps(h);
         final onRelay = internet?.call() != null;
-        final interval = frameIntervalMs(
+        final interval = h != null && h > 0
+            ? reserveIntervalMs(source is ReserveCamera ? source.targetHeight : h, frame.length)
+            : frameIntervalMs(
           quality,
           frame.length,
           budget,
           local: !onRelay && hd,
         );
-        final paced = onRelay && interval < 100
+        final paced = h == null && onRelay && interval < 100
             ? relayIntervalMs(interval, rttMs?.call() ?? 0, kbps: budget)
             : interval;
         // Pace against a monotonic deadline. Never send a burst to make up
