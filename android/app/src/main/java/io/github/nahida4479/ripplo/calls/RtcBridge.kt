@@ -168,6 +168,18 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         private var complete = false
         private var publishPending = false
         private var opened = false
+        private val startedAt = SystemClock.elapsedRealtime()
+        private var candidateCount = 0
+        private var candidateErrors = 0
+        private var diagnosticEvents = 0
+        // Bounded stage-only local diagnostics; never log candidates, SDP,
+        // addresses, tokens, server URLs, or vendor error text.
+        private fun diagnostic(stage: String) {
+            if (lane != RtcLane.CALL || diagnosticEvents >= 16) return
+            diagnosticEvents++
+            android.util.Log.d("MessengerRtc", "stage=$stage elapsedMs=${SystemClock.elapsedRealtime() - startedAt}" +
+                " candidates=$candidateCount errors=$candidateErrors")
+        }
         private fun emit(event: String, value: Any? = null) {
             if (sessions[token] === this) bridge.invokeMethod(event, mapOf("token" to token, "value" to value))
         }
@@ -180,6 +192,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
         private fun fail(stage: String = "engine") {
             if (sessions[token] !== this) return
+            diagnostic("failed-" + stage)
             emit("failed", stage)
             close()
         }
@@ -314,6 +327,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
                 firstLocal = direct
             }
             described = true
+            diagnostic("description")
             emit("description", direct)
         }
         fun submit(data: ByteArray, reply: MethodChannel.Result) {
@@ -374,10 +388,16 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
             if (pipe != null) pipe.read(data) else post { emit("packet", data) }
         }
         override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
-            if (state == PeerConnection.IceGatheringState.COMPLETE) post { gathered() }
+            post {
+                diagnostic("gather-" + state.name)
+                if (state == PeerConnection.IceGatheringState.COMPLETE) gathered()
+            }
         }
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
-            if (state == PeerConnection.IceConnectionState.FAILED) post { fail("ice") }
+            post {
+                diagnostic("ice-" + state.name)
+                if (state == PeerConnection.IceConnectionState.FAILED) fail("ice")
+            }
         }
         override fun onDataChannel(channel: DataChannel) = post { channel.dispose(); fail() }
         override fun onBufferedAmountChange(previousAmount: Long) {
@@ -386,6 +406,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         override fun onSignalingChange(state: PeerConnection.SignalingState) {}
         override fun onIceConnectionReceivingChange(receiving: Boolean) {}
         override fun onIceCandidate(candidate: IceCandidate) = post {
+            candidateCount = (candidateCount + 1).coerceAtMost(1024)
             if (!described || firstLocal != null) {
                 localIce.add(candidate.sdpMLineIndex, candidate.sdpMid, candidate.sdp)
                 if (complete || incremental) schedulePublication()
@@ -395,6 +416,8 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
             if (!described || firstLocal != null) candidates.forEach { localIce.remove(it.sdpMLineIndex, it.sdpMid, it.sdp) }
         }
         override fun onIceCandidateError(event: IceCandidateErrorEvent) = post {
+            candidateErrors = (candidateErrors + 1).coerceAtMost(1024)
+            if (candidateErrors <= 3) diagnostic("candidate-error")
         }
         override fun onAddStream(stream: MediaStream) {}
         override fun onRemoveStream(stream: MediaStream) {}

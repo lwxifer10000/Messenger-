@@ -728,7 +728,7 @@ void main() {
     a.core.hangUp();
   }, timeout: const Timeout(Duration(seconds: 65)));
 
-  for (final mode in ['allow', 'decline', 'tls', 'hot', 'hotOneSided', 'onion', 'onionAckLoss', 'forced', 'forcedOffline', '227 video recovery', '230 delayed video EOF']) {
+  for (final mode in ['allow', 'decline', 'tls', 'hot', 'hotOneSided', 'onion', 'onionAckLoss', 'forced', '236 lost onion offer', 'forcedOffline', '227 video recovery', '230 delayed video EOF']) {
   test(
     'direct 190 Maximum Tor signaling and isolated chat: $mode',
     () async {
@@ -798,6 +798,21 @@ void main() {
           throwsStateError,
         );
       }
+      final lostOffer = mode == '236 lost onion offer';
+      final forcedTor = mode == 'forced' || lostOffer;
+      var audioOffers = 0, videoOffers = 0;
+      if (lostOffer) {
+        b.mesh.sealHook = (tag, bytes) async {
+          final msg = convert.jsonDecode(convert.utf8.decode(bytes)) as Map;
+          if (msg['k'] == 'path192' && ++audioOffers == 1) {
+            throw StateError('first audio offer failed before submission');
+          }
+          if (msg['k'] == 'video193' && msg['onion'] != null && ++videoOffers == 1) {
+            throw StateError('first video offer failed before submission');
+          }
+          return b.mesh.sig.signalSeal(tag, bytes);
+        };
+      }
       final delayedEof = mode == '230 delayed video EOF';
       final recoverVideo = mode == '227 video recovery' || delayedEof;
       final proxy = AudioProxy(allowReset: mode == 'onionAckLoss');
@@ -815,8 +830,8 @@ void main() {
         expect(proxy.polls, 0);
         return;
       }
-      if (mode == 'forced' || recoverVideo) a.core.rtc.armTorTest(true);
-      if (mode == 'onion' || mode.startsWith('hot') || mode == 'forced' ||
+      if (forcedTor || recoverVideo) a.core.rtc.armTorTest(true);
+      if (mode == 'onion' || mode.startsWith('hot') || forcedTor ||
           mode == 'onionAckLoss' || recoverVideo) {
         right.reject = mode == 'onion' || mode == 'onionAckLoss';
         if (mode == 'onionAckLoss') {
@@ -856,6 +871,17 @@ void main() {
         voiceA.say(7);
         voiceB.say(8);
         await waitFor(() => voiceB.played.contains(7) && voiceA.played.contains(8));
+        if (lostOffer) {
+          expect(audioOffers, 2);
+          expect(videoOffers, 2);
+          expect(b.core.rtc.torReport!['audioOfferAttempts'], 2);
+          expect(b.core.rtc.torReport!['visualSignalAttempts'], 2);
+          expect(cameraA.starts, 1);
+          expect(cameraB.starts, 1);
+          a.core.hangUp();
+          await waitFor(() => proxy.removed == 2);
+          return;
+        }
         if (recoverVideo) {
           final session = a.state.call!.id!;
           final speaking = Timer.periodic(const Duration(milliseconds: 250), (_) {

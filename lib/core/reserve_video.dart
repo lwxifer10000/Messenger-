@@ -129,8 +129,9 @@ extension _ReserveVideo on SimplexCalls {
     _RtcSession s, Map<String, Object?> data, bool Function() current,
   ) async {
     for (var i = 0; i < 4 && current(); i++) {
-      if (available(s.peer) && await _post(s.peer, data, needed: current)) {
-        return;
+      if (available(s.peer)) {
+        s.visualSignalAttempts = min(1024, s.visualSignalAttempts + 1);
+        if (await _post(s.peer, data, needed: current)) return;
       }
       if (i < 3) await Future<void>.delayed(const Duration(milliseconds: 350));
     }

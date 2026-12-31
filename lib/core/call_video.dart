@@ -213,6 +213,7 @@ class ReserveCamera implements FrameCamera {
     while (token == _epoch) {
       try {
         final bytes = await _read(token, target);
+        if (token != _epoch) return null;
         if (bytes != null) {
           stage = 'ready';
           _first = false;
@@ -220,6 +221,7 @@ class ReserveCamera implements FrameCamera {
         }
         stage = _first ? 'firstFrameTimeout' : 'frameTimeout';
       } on PlatformException catch (error) {
+        if (token != _epoch) return null;
         if (error.code == 'cameraCancelled') {
           stage = 'cancelled';
           rethrow;
@@ -229,6 +231,7 @@ class ReserveCamera implements FrameCamera {
           'configure', 'capture', 'image', 'request', 'disconnected', 'start',
         }.contains(message) ? message! : 'nativeError';
       } on TimeoutException {
+        if (token != _epoch) return null;
         stage = _first ? 'firstFrameTimeout' : 'frameTimeout';
       }
       if (token != _epoch || !_first || _retried) return null;

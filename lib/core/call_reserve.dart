@@ -179,10 +179,13 @@ extension _ReserveCalls on SimplexCalls {
     // A failed local enqueue must not strand the already published onion.
     // Retry the same endpoint only while this accepted attempt is current.
     for (var i = 0; i < 4 && valid(); i++) {
-      if (available(s.peer) && await _post(s.peer,
-          {...data, 'id': s.id, 'k': 'path192', 'attempt': s.attempt},
-          needed: valid)) {
-        return;
+      if (available(s.peer)) {
+        s.audioOfferAttempts = min(1024, s.audioOfferAttempts + 1);
+        if (await _post(s.peer,
+            {...data, 'id': s.id, 'k': 'path192', 'attempt': s.attempt},
+            needed: valid)) {
+          return;
+        }
       }
       if (i < 3) await Future<void>.delayed(const Duration(milliseconds: 350));
     }

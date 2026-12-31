@@ -57,6 +57,7 @@ class _RtcSession {
   int answerReceiptAttempts = 0, rtcStartAttempts = 0, rtcRegathers = 0;
   bool answerReceiptSubmitted = false, answerReceiptStarted = false;
   int? rtcStartMs, rtcSignalMs;
+  int audioOfferAttempts = 0, visualSignalAttempts = 0;
   String? rtcFailureStage;
 
   final ready = Completer<bool>();
@@ -179,6 +180,8 @@ class SimplexCalls {
       'answerReceiptSubmitted': s.answerReceiptSubmitted,
       'rtcStartAttempts': s.rtcStartAttempts,
       'rtcRegathers': s.rtcRegathers,
+      'audioOfferAttempts': s.audioOfferAttempts,
+      'visualSignalAttempts': s.visualSignalAttempts,
       if (s.rtcStartMs case final int ms) 'rtcStartMs': ms,
       if (s.rtcSignalMs case final int ms) 'rtcSignalMs': ms,
       if (s.rtcFailureStage case final String stage) 'rtcFailureStage': stage,
