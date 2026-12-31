@@ -4,6 +4,27 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/simplex/video_window.dart';
 
 void main() {
+  test('239 hardware window caps bytes and preserves voice priority', () {
+    var time = 0;
+    final w = VideoWindow(clock: () => time)..codecMode = true;
+    Uint8List frame(int i, int size) => Uint8List(size)..last = i;
+    for (var i = 0; i < 10; i++) {
+      expect(w.admit(frame(i, 1000)), isTrue);
+      time += 412;
+      w.receipt(Uint8List(17)..first = 5..last = i);
+    }
+    expect(w.diagnostics['torVideoWindowLimit'], greaterThan(3));
+    expect(w.admit(frame(20, 30000)), isTrue);
+    expect(w.admit(frame(21, 30000)), isTrue);
+    expect(w.previewOnly, isTrue);
+    expect(w.admit(frame(22, 1000)), isFalse);
+    expect(w.admit(Uint8List(31)), isTrue);
+    w.congested(audio: true);
+    expect(w.previewOnly, isTrue);
+    w.reset();
+    expect(w.codecMode, isFalse);
+  });
+
   test('227 replacing video drops stale frames but keeps audio priority', () {
     var time = 0;
     final window = VideoWindow(clock: () => time);

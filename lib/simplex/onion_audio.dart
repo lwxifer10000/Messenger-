@@ -84,7 +84,7 @@ class _Wire {
 
 class OnionAudio {
   OnionAudio(this.control, this.allowed, this.opened, this.packet, this.lost,
-      {this.video = false, this.feedback = false, this.group = false});
+      {this.video = false, this.feedback = false, this.group = false, this.receiptLimit = 4});
   final bool video, feedback, group;
   bool get writable => _live && _wire != null && !_writing;
   bool _size(int n) => group ? n >= 47 && n <= 61000 : (feedback && n == 17) ||
@@ -219,7 +219,7 @@ class OnionAudio {
   // Queue ONLY the small receipts, never media. Bound the queue by the
   // peer's three-frame window plus one; no queue survives channel closure.
   final _receipts = <({Uint8List bytes, Completer<bool> done})>[];
-  static const _receiptLimit = 4;
+  final int receiptLimit;
   int _receiptQueued = 0, _receiptDropped = 0, _receiptFlushed = 0;
   Map<String, int> get receiptDiagnostics => {
     'torVideoReceiptsQueued': _receiptQueued,
@@ -248,7 +248,7 @@ class OnionAudio {
     if (wire == null || !_live || !_valid(data)) return false;
     if (_writing) {
       if (!video || !feedback || data.length != 17) return false;
-      if (_receipts.length >= _receiptLimit) {
+      if (_receipts.length >= receiptLimit.clamp(4, 12)) {
         _receiptDropped++;
         return false;
       }

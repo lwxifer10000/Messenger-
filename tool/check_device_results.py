@@ -9,6 +9,7 @@ RTC_TEST = "webrtcNativeFactoryCreatesOffer"
 REQUIRED = {
     RTC_TEST,
     "reserveCameraProducesRealJpegAndCancels",
+    "onionCodecHardwareDiscoveryAndBoundedEnvelope",
     "notificationOnlyRedeemsOnce",
     "authenticatedFileRoundTripWithAndroidProvider",
     "oneGiBSeriesRoundTripWithPartialTail",

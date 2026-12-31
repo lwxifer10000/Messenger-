@@ -14,6 +14,7 @@ import 'call_audio_engine.dart';
 import 'call_diagnostics.dart';
 import 'app_state.dart';
 import 'call_video.dart';
+import 'onion_video_codec.dart';
 import 'direct_call.dart';
 
 const _defaultTiming = <String, int>{
@@ -208,6 +209,8 @@ class Calls {
     this.elapsedMs,
     this.beforeMedia,
     this.reserveHeight,
+    this.reserveCodecMask,
+    this.reserveCodecWaiting,
     this.reserveVideoExhausted,
     this.videoRtt,
     this.previewOnly,
@@ -223,7 +226,8 @@ class Calls {
     Map<String, int> timing = const {},
   }) : _t = {..._defaultTiming, ...timing};
 
-  final int Function()? reserveHeight, videoRtt;
+  final int Function()? reserveHeight, videoRtt, reserveCodecMask;
+  final bool Function()? reserveCodecWaiting;
   final bool Function()? reserveVideoExhausted;
   final bool Function()? previewOnly;
   final Future<void> Function(int)? reserveSlotChanged;
@@ -652,6 +656,8 @@ class Calls {
         (image, token) => _sendVideo(c, image, token),
         () => _quality(c).level,
         reserveHeight: adaptive ? height : null,
+        reserveCodecMask: adaptive ? reserveCodecMask : null,
+        reserveCodecWaiting: adaptive ? reserveCodecWaiting : null,
         reserveVideoExhausted: adaptive ? reserveVideoExhausted : null,
         videoRtt: adaptive ? videoRtt : null,
         previewOnly: adaptive ? previewOnly : null,
@@ -854,7 +860,13 @@ class Calls {
     if (!c.live || !c.videoCapable) return false;
     final video = c.video;
     final epoch = video?.streamEpoch;
-    final frame = isVideoImage(image);
+    final compressed = OnionCodecFrame.parse(image);
+    if (image.isNotEmpty && image.first == onionCodecTag &&
+        (compressed == null || video?.sendingCodec != compressed.codec ||
+            ((reserveCodecMask?.call() ?? 0) & compressed.codec) == 0)) {
+      return false;
+    }
+    final frame = isVideoImage(image) || compressed != null;
     // Keep AES-GCM nonce spaces separate: audio 0/1, video 2/3.
     final sealed = await sealFrame(
       c.key!,

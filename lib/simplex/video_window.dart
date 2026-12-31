@@ -36,8 +36,11 @@ class VideoWindow {
   }
 
   bool _probing = false;
+  bool codecMode = false;
+  int get _pendingBytes => _inFlight.values.fold(0, (sum, x) => sum + x.bytes);
   void reset({bool preserveAudio = false}) {
     _inFlight.clear();
+    codecMode = false;
     _stalled.clear();
     _probing = false;
     _tier = preserveAudio && _tier == 0 ? 0 : 1;
@@ -86,6 +89,7 @@ class VideoWindow {
     'torVideoAckKbps': ackKbps,
     'torVideoBaseRtt': rtt > 0 ? _baseRtt : 0,
     'torVideoPending': _inFlight.length,
+    'torVideoPendingBytes': _pendingBytes,
     'torVideoWindowLimit': _limit,
     'torVideoPromotions': _promotions,
     'torVideoDemotions': _demotions,
@@ -148,6 +152,12 @@ class VideoWindow {
         ms - _baseRtt > 100 || _queueGrowth > 0 || _audioSlow)) {
       return 2;
     }
+    // Predictive units are much smaller than JPEG images. Grow the window
+    // only on proven stable, audio-safe paths; keep a hard byte ceiling.
+    if (codecMode && ms > 0 && ms <= 650 && _samples.length >= 4 &&
+        ms - _baseRtt <= 100 && _queueGrowth == 0 && !_audioSlow) {
+      return (ms * 16 / 1000).ceil().clamp(4, 10);
+    }
     return 3;
   }
 
@@ -170,7 +180,8 @@ class VideoWindow {
     if (_inFlight.isEmpty) return false;
     _markStall(now);
     final age = now - _inFlight.values.first.sent;
-    return age < _probeDelay && (age > 1600 || _inFlight.length >= _limit);
+    return age < _probeDelay && (age > 1600 || _inFlight.length >= _limit ||
+        (codecMode && _pendingBytes >= 52000));
   }
 
   bool admit(Uint8List frame) {
@@ -189,7 +200,10 @@ class VideoWindow {
       _clearSamples();
     }
     // Avoid a queue of several already stale frames on a slow path.
-    if (_inFlight.length >= _limit) return false;
+    if (_inFlight.length >= _limit || (codecMode && _inFlight.isNotEmpty &&
+        _pendingBytes + frame.length > 60030)) {
+      return false;
+    }
     final tag = _tag(frame);
     if (_inFlight.containsKey(tag)) return false;
     _inFlight[tag] = (sent: now, bytes: frame.length);

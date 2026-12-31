@@ -298,7 +298,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         directHost = DirectHost(context, binding.binaryMessenger, binding.textureRegistry, ca) {
             (foreground || visiblePip) && activity != null
         }
-        videoCamera = VideoCamera(binding.binaryMessenger, engine::sendApp, engine::checkVideoPath) {
+        videoCamera = VideoCamera(binding.binaryMessenger, engine::sendApp, engine::checkVideoPath, binding.textureRegistry) {
             if (foreground || visiblePip) activity else null
         }
     }

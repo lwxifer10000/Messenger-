@@ -32,6 +32,10 @@ extension _ReserveCalls on SimplexCalls {
     s.visual?.close();
     s.visual = null;
     s.visualReady = false;
+    s.codec239 = false;
+    s.localCodecMask = 0;
+    s.localCodecKnown = false;
+    s.peerCodecMask = null;
     s.visualRevision = 0;
     s.visualExhausted = false;
     s.manualVideo = false;
@@ -90,6 +94,7 @@ extension _ReserveCalls on SimplexCalls {
       if (s.torTest) 'torOnly200': 1,
       if (s.enhanced) 'enhanced193': 1,
       if (s.enhanced) 'manualVideo228': 1,
+      if (s.enhanced && _core.calls.camera is AndroidCallCamera) 'codec239': 1,
       'voice': true, 'attempt': attempt,
     }, needed: () => _eligible(s) && _switchable(s) && !s.reserve && s.proposed && attempt == s.attempt));
   }
@@ -210,6 +215,7 @@ extension _ReserveCalls on SimplexCalls {
     fire(_post(s.peer, {
       'id': s.id, 'k': 'ack192', 'voice': true, 'attempt': attempt,
       if (s.manualVideo) 'manualVideo228': 1,
+      if (s.codec239) 'codec239': 1,
     },
         needed: () => s.reserve && s.attempt == attempt && _eligible(s)));
   }
@@ -241,6 +247,8 @@ extension _ReserveCalls on SimplexCalls {
         _detachIce(s);
         s.enhanced = msg['enhanced193'] == 1;
         s.manualVideo = s.enhanced && msg['manualVideo228'] == 1;
+        s.codec239 = s.enhanced && msg['codec239'] == 1 &&
+            _core.calls.camera is AndroidCallCamera;
         if (msg['hotOnion'] == 1) _frames(s);
         if (_core.state.call?.status == 'ringing') {
           fire(_core.calls.onSignal(s.peer, {...msg, 'k': 'accept'}, viaRelay: true));
@@ -254,6 +262,8 @@ extension _ReserveCalls on SimplexCalls {
         }
         _detachIce(s);
         s.manualVideo = s.enhanced && msg['manualVideo228'] == 1;
+        s.codec239 = s.enhanced && msg['codec239'] == 1 &&
+            _core.calls.camera is AndroidCallCamera;
         _voice(s);
       case 'path192':
         if (!s.reserve || (msg['attempt'] ?? 1) != s.attempt) return;

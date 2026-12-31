@@ -13,6 +13,22 @@ import org.junit.Test
 
 /** Only the disposable emulator's virtual camera: no contact or network. */
 class ReserveCameraDeviceTest {
+    @Test fun onionCodecHardwareDiscoveryAndBoundedEnvelope() {
+        val mask = OnionVideoCodec.capabilities()
+        assertTrue(mask in 0..7)
+        android.util.Log.i("MessengerCodecTest", "Hardware codec mask=$mask (zero means JPEG fallback)")
+        val data = byteArrayOf(42)
+        val packet = requireNotNull(OnionVideoCodec.packet(1, true, 1, 320, 240, 1, 0,
+            listOf(byteArrayOf(7, 8)), data))
+        assertEquals(23, packet.size)
+        assertEquals(246, packet[0].toInt() and 255)
+        assertEquals(42, packet.last().toInt())
+        assertNull(OnionVideoCodec.packet(3, true, 1, 320, 240, 1, 0, emptyList(), data))
+        assertNull(OnionVideoCodec.packet(1, false, 1, 320, 240, 1, 0, listOf(data), data))
+        assertNull(OnionVideoCodec.packet(1, true, 1, 1920, 1080, 1, 0, emptyList(), data))
+        assertNull(OnionVideoCodec.packet(1, true, 1, 320, 240, 1, 0, emptyList(), ByteArray(60000)))
+    }
+
     @Test fun reserveCameraProducesRealJpegAndCancels() {
         val instrument = InstrumentationRegistry.getInstrumentation()
         val context = instrument.targetContext

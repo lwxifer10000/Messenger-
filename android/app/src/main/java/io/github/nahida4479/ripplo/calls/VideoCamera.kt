@@ -8,6 +8,7 @@ import android.os.Looper
 import androidx.core.app.ActivityCompat
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.view.TextureRegistry
 import java.util.concurrent.atomic.AtomicInteger
 
 // Only encrypted envelopes go to the network. Camera frames remain local until sealed.
@@ -15,9 +16,11 @@ internal class VideoCamera(
     messenger: BinaryMessenger,
     private val transmit: (String, ByteArray) -> Boolean,
     private val checkPath: (String, Boolean) -> Unit,
+    textures: TextureRegistry,
     private val host: () -> Activity?,
 ) {
     private val reserve = lazy { GroupMedia() }
+    private val codec = lazy { OnionVideoCodec(textures) }
     private val group = lazy { GroupMedia() }
     private val channel = MethodChannel(messenger, "messenger/callVideo")
     private var permission: MethodChannel.Result? = null
@@ -51,6 +54,39 @@ internal class VideoCamera(
                             && granted(activity) && group.isInitialized() && label.isNotBlank())
                         result.success(eligible && token != null && VoiceService.camera(token, label))
                     }
+                    "codecCapabilities" -> {
+                        Thread {
+                            val mask = OnionVideoCodec.capabilities()
+                            main.post { result.success(if (detached) 0 else mask) }
+                        }.start()
+                    }
+                    "codecStart" -> {
+                        if (detached || activity == null || !granted(activity) || !activity.hasWindowFocus()) {
+                            result.success(null)
+                        } else {
+                            reserveEpoch++
+                            if (reserve.isInitialized()) reserve.value.stop()
+                            codec.value.start(activity, call.argument<Boolean>("front") == true,
+                                call.argument<Int>("codec") ?: 0, call.argument<Int>("height") ?: 0,
+                                call.argument<Int>("kbps") ?: 0, call.argument<Int>("fps") ?: 0, result)
+                        }
+                    }
+                    "codecNext" -> if (codec.isInitialized() && activity != null && granted(activity)) {
+                        codec.value.next(call.argument<Int>("kbps") ?: 0,
+                            call.argument<Boolean>("key") == true, result)
+                    } else result.success(null)
+                    "codecSync" -> { if (codec.isInitialized()) codec.value.requestSync(); result.success(null) }
+                    "codecStop" -> if (codec.isInitialized()) codec.value.stopEncoder(result) else result.success(null)
+                    "codecDecode" -> {
+                        // Only the Dart call manager supplies decrypted authenticated frames.
+                        if (detached || activity == null) result.error("codec", null, null)
+                        else codec.value.decode(call.argument<Int>("codec") ?: 0,
+                            call.argument<Int>("width") ?: 0, call.argument<Int>("height") ?: 0,
+                            call.argument<Int>("stream") ?: 0, call.argument<Boolean>("key") == true,
+                            call.argument<List<ByteArray>>("config") ?: emptyList(),
+                            call.argument<ByteArray>("bytes") ?: byteArrayOf(), result)
+                    }
+                    "codecDecodeStop" -> if (codec.isInitialized()) codec.value.stopDecoder(result) else result.success(null)
                     "reserveStart" -> {
                         val args = call.arguments
                         val front = (args as? Map<*, *>)?.get("front") == true || args == true
@@ -146,7 +182,7 @@ internal class VideoCamera(
         return true
     }
 
-    fun pauseGroup() { reserveEpoch++; if (reserve.isInitialized()) reserve.value.stop(); if (group.isInitialized() && !VoiceService.keepsCamera()) group.value.stop() }
+    fun pauseGroup() { reserveEpoch++; if (codec.isInitialized()) { codec.value.stopEncoder(); codec.value.stopDecoder() }; if (reserve.isInitialized()) reserve.value.stop(); if (group.isInitialized() && !VoiceService.keepsCamera()) group.value.stop() }
 
     fun resume() {
         if (grantPending) permissionResult(REQUEST, intArrayOf(PackageManager.PERMISSION_GRANTED))
@@ -157,6 +193,7 @@ internal class VideoCamera(
         reserveEpoch++
         if (reserve.isInitialized()) reserve.value.close()
         if (group.isInitialized()) group.value.close()
+        if (codec.isInitialized()) codec.value.close()
         channel.setMethodCallHandler(null)
         permissionResult(REQUEST, intArrayOf())
     }

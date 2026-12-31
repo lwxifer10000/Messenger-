@@ -62,6 +62,11 @@ extension _ReserveVideo on SimplexCalls {
     s.visual?.close();
     s.visual = null;
     s.visualReady = false;
+    s.peerCodecMask = null;
+    s.localCodecKnown = false;
+    s.localCodecMask = 0;
+    s.visualReceive = Future<void>.value();
+    s.visualPackets = s.visualBytes = 0;
     s.window.reset(preserveAudio: true);
     _routeLabel(s, 'Tor · Onion Audio');
     final video = _core.calls.video;
@@ -209,13 +214,16 @@ extension _ReserveVideo on SimplexCalls {
       s.visualResend?.cancel();
       s.visualResend = null;
       _routeLabel(s, 'Tor · Onion Video');
+      if (s.codec239) fire(_announceCodecs(s, current));
     }
     void lost() {
       if (current()) _lostVisual(s);
     }
+    s.visualReceive = Future<void>.value();
+    s.visualPackets = s.visualBytes = 0;
     channel = s.visual = OnionAudio(audioControl ?? NativeAudioControl(),
         current, ready, (data) => _onionPacket(s, data, true),
-        lost, video: true, feedback: true);
+        lost, video: true, feedback: true, receiptLimit: s.codec239 ? 12 : 4);
     s.videoDeadline = Timer(const Duration(seconds: 45), lost);
     if (!s.caller) {
       fire(channel.host((id, key) async {
@@ -233,6 +241,24 @@ extension _ReserveVideo on SimplexCalls {
     }
   }
 
+  // Advertise only bounded codec bits, never the hardware model, using
+  // the existing accepted, authenticated video193 signaling envelope.
+  Future<void> _announceCodecs(_RtcSession s, bool Function() current) async {
+    final attempt = s.attempt, revision = s.visualRevision;
+    final mask = await AndroidCallCamera.codecCapabilities();
+    if (!current() || s.attempt != attempt || s.visualRevision != revision) return;
+    s.localCodecMask = mask;
+    s.localCodecKnown = true;
+    for (var i = 0; i < 3 && current(); i++) {
+      if (s.visualRevision != revision || s.attempt != attempt) return;
+      await _post(s.peer, {
+        'id': s.id, 'k': 'video193', 'attempt': attempt,
+        'videoRev': revision, 'codecCaps239': mask,
+      }, needed: current);
+      if (i < 2) await Future<void>.delayed(const Duration(milliseconds: 650));
+    }
+  }
+
   Future<bool> _onionSend(_RtcSession s, Uint8List data) async {
     final audio = s.onion!;
     if (data.first != videoTag) {
@@ -247,6 +273,8 @@ extension _ReserveVideo on SimplexCalls {
       return ok;
     }
     final channel = s.visual;
+    s.window.codecMode = s.negotiatedCodecs != 0 &&
+        (_core.calls.video?.sendingCodec ?? 0) != 0;
     if (!s.visualReady || channel == null || !audio.writable ||
         !channel.writable || !s.window.admit(data)) {
       return false;
@@ -288,8 +316,27 @@ extension _ReserveVideo on SimplexCalls {
         if (reply != null) fire(s.onion!.send(reply));
       }
     }
-    fire(_core.calls.onMedia(bytes, null, relayPeer: s.peer, active: current,
-        onAudio: ack, onVideo: ack));
+    Future<void> deliver() => _core.calls.onMedia(bytes, null,
+        relayPeer: s.peer, active: current, onAudio: ack, onVideo: ack);
+    if (!video || !s.codec239) {
+      fire(deliver());
+    } else {
+      // TCP is ordered but asynchronous decryption need not be. Predictive
+      // frames need order; cap both queued packets and memory. A gap causes
+      // the decoder to wait for a fresh keyframe, never replay stale video.
+      if (s.visualPackets >= 12 || s.visualBytes + bytes.length > 180000) return;
+      s.visualPackets++;
+      s.visualBytes += bytes.length;
+      s.visualReceive = s.visualReceive.then((_) async {
+        if (current()) await deliver();
+      }).catchError((Object _) {}).whenComplete(() {
+        if (identical(s.visual, source)) {
+          s.visualPackets--;
+          s.visualBytes -= bytes.length;
+        }
+      });
+      fire(s.visualReceive);
+    }
   }
 
   void _enhancedSignal(_RtcSession s, Map<String, dynamic> msg) {
@@ -297,6 +344,15 @@ extension _ReserveVideo on SimplexCalls {
     final kind = msg['k'];
     if (kind == 'video193') {
       if (s.onion == null) return;
+      if (msg.containsKey('codecCaps239')) {
+        final mask = msg['codecCaps239'];
+        if (s.codec239 && s.visual != null && msg['attempt'] == s.attempt &&
+            msg['videoRev'] == s.visualRevision && mask is int &&
+            mask >= 0 && mask <= 7 && s.peerCodecMask == null) {
+          s.peerCodecMask = mask;
+        }
+        return;
+      }
       final attempt = msg['attempt'];
       if (attempt != null && (attempt is! int || attempt != s.attempt)) return;
       if (!s.caller) {

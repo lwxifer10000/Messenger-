@@ -1,4 +1,12 @@
-# Messenger 0.66.238 · Android ARM64
+# Messenger 0.66.239 · Android ARM64
+
+Pachetul este `org.meshchat.messenger.stable` (6839). Candidatul de verificare este nesemnat.
+
+- **Codec video Onion.** Negocierea autentificată între două versiuni compatibile anunță doar biții suportului MediaCodec encoder+decoder hardware, nu modelul dispozitivului. Ordine preferată H.264, AV1, H.265; JPEG rămâne interoperabil cu 0.66.238 și este fallback la hardware/driver indisponibil. Nu se modifică WebRTC direct, SMP/XFTP, criptarea și transportul Tor.
+- **Ritm și latență.** Cadrele predictive sunt acceptate numai în ordine după un cadru-cheie. Se solicită cheie la pierdere, nu se retransmit cadre vechi; coada de decodare are maximum două unități în așteptare. Fereastra de confirmări se extinde doar pe trasee măsurate stabile, cu plafon de octeți și prioritate audio. Bitrate și ritm sunt adaptate după confirmări și RTT, dimensiunea după nivelul existent și limitele termice. Camera2 livrează direct către suprafețele MediaCodec și previzualizare, fără JPEG intermediar.
+- **Diagnostic.** Afișează codecul efectiv, dimensiunile, debitul țintă și confirmat. Verificarea fizică a encoderului/decoderului hardware, a calității, ritmului și consumului pe două modele de telefon rămâne necesară; emulatorul poate să nu aibă codec hardware.
+
+## Istoric 0.66.238
 
 Pachetul este `org.meshchat.messenger.stable` (6838). Candidatul de verificare este nesemnat.
 

@@ -1,0 +1,98 @@
+import 'dart:typed_data';
+
+/// Protocol v1, only negotiated inside an already authenticated Onion call.
+/// The old JPEG envelope and its 60,000-byte limit remain unchanged.
+const onionCodecTag = 246;
+const onionCodecSync = 252, onionCodecFallback = 251;
+const onionCodecAvc = 1, onionCodecAv1 = 2, onionCodecHevc = 4;
+const onionCodecMask = 7;
+
+int validatedCodecMask(Object? value) =>
+    value is int && value >= 0 && value <= onionCodecMask ? value : 0;
+
+List<int> onionCodecOrder(int local, int peer) {
+  final common = validatedCodecMask(local) & validatedCodecMask(peer);
+  return [for (final c in const [onionCodecAvc, onionCodecAv1, onionCodecHevc])
+    if ((common & c) != 0) c];
+}
+
+String onionCodecName(int codec) => switch (codec) {
+  onionCodecAvc => 'H.264', onionCodecAv1 => 'AV1',
+  onionCodecHevc => 'H.265', _ => 'JPEG',
+};
+
+class OnionCodecFrame {
+  OnionCodecFrame._(this.codec, this.key, this.turns, this.width, this.height,
+      this.stream, this.index, this.config, this.payload);
+  final int codec, turns, width, height, stream, index;
+  final bool key;
+  final List<Uint8List> config;
+  final Uint8List payload;
+
+  static OnionCodecFrame? parse(Uint8List bytes) {
+    if (bytes.length < 19 || bytes.length > 60000 ||
+        bytes[0] != onionCodecTag || bytes[1] != 1 ||
+        !const [onionCodecAvc, onionCodecAv1, onionCodecHevc].contains(bytes[2]) ||
+        bytes[3] > 1 || bytes[4] > 3) return null;
+    final d = ByteData.sublistView(bytes);
+    final width = d.getUint16(5), height = d.getUint16(7);
+    final stream = d.getUint32(9), index = d.getUint32(13);
+    final count = bytes[17];
+    if (width < 144 || width > 1280 || height < 144 || height > 720 ||
+        width.isOdd || height.isOdd || stream == 0 || stream > 0x7fffffff || count > 3 ||
+        (bytes[3] == 0 && count != 0)) return null;
+    var at = 18, total = 0;
+    final config = <Uint8List>[];
+    for (var i = 0; i < count; i++) {
+      if (at + 2 > bytes.length) return null;
+      final n = d.getUint16(at);
+      at += 2;
+      total += n;
+      if (n == 0 || total > 8192 || at + n >= bytes.length) return null;
+      config.add(Uint8List.sublistView(bytes, at, at + n));
+      at += n;
+    }
+    if (at >= bytes.length) return null;
+    return OnionCodecFrame._(bytes[2], bytes[3] == 1, bytes[4], width,
+        height, stream, index, config, Uint8List.sublistView(bytes, at));
+  }
+}
+
+/// Never feed a predictive frame after a gap, changed geometry or drop.
+/// A keyframe is an independent recovery boundary; no media retransmission.
+class OnionDecodeSequence {
+  int? _stream, _index, _codec, _width, _height;
+  bool _needKey = true;
+  void reset() {
+    _needKey = true;
+    _stream = _index = _codec = _width = _height = null;
+  }
+  void dropped() => _needKey = true;
+  bool accept(OnionCodecFrame f) {
+    final same = _stream == f.stream && _codec == f.codec &&
+        _width == f.width && _height == f.height;
+    if (same && _index != null && f.index <= _index!) return false;
+    if (!same || _index == null || f.index != _index! + 1) _needKey = true;
+    if (_needKey && !f.key) return false;
+    _stream = f.stream; _index = f.index; _codec = f.codec;
+    _width = f.width; _height = f.height; _needKey = false;
+    return true;
+  }
+}
+
+/// Conservative video-only target, in kbps. Tor receipts describe delivered
+/// bytes, not nominal link speed. Probe slowly above measured goodput.
+({int kbps, int fps}) onionCodecTarget(int height, int ackKbps, int rtt) {
+  final cap = switch (height) {
+    <= 144 => 85, <= 240 => 140, <= 360 => 260, <= 480 => 450, _ => 800,
+  };
+  final floor = switch (height) {
+    <= 144 => 32, <= 240 => 55, <= 360 => 90, <= 480 => 150, _ => 250,
+  };
+  final measured = ackKbps > 0 ? (ackKbps * 1.15).round() : floor;
+  final kbps = measured.clamp(floor, cap);
+  final fps = switch (height) {
+    <= 144 => 8, <= 240 => 12, <= 360 => 16, <= 480 => 20, _ => 24,
+  };
+  return (kbps: kbps, fps: rtt > 650 ? 6 : rtt > 500 ? fps.clamp(6, 12) : fps);
+}

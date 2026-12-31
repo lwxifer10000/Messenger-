@@ -32,6 +32,14 @@ class _RtcSession {
   final rescueClock = Stopwatch();
   OnionAudio? onion, visual;
   bool enhanced = false, visualReady = false;
+  bool codec239 = false;
+  int localCodecMask = 0;
+  bool localCodecKnown = false;
+  int? peerCodecMask;
+  int get negotiatedCodecs => codec239 && visualReady
+      ? localCodecMask & (peerCodecMask ?? 0) : 0;
+  Future<void> visualReceive = Future<void>.value();
+  int visualPackets = 0, visualBytes = 0;
   int visualRevision = 0;
   bool visualExhausted = false, manualVideo = false, manualPending = false;
   int manualRequest = 0;

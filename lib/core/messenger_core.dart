@@ -503,8 +503,17 @@ abstract class _Base {
         final s = rtc._session;
         return s != null && s.reserve && s.visualReady ? s.window.rtt : 0;
       },
+      reserveCodecMask: () => rtc._session?.negotiatedCodecs ?? 0,
+      reserveCodecWaiting: () {
+        final s = rtc._session;
+        return s != null && s.codec239 && s.visualReady && (s.peerCodecMask == null || !s.localCodecKnown);
+      },
       previewOnly: () {
         final s = rtc._session;
+        if (s != null) {
+          s.window.codecMode = s.negotiatedCodecs != 0 &&
+              (calls.video?.sendingCodec ?? 0) != 0;
+        }
         return s != null && s.reserve && s.onion != null &&
             (!s.visualReady || s.window.previewOnly);
       },

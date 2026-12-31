@@ -1192,6 +1192,10 @@ class _VideoStatusState extends State<_VideoStatus> {
                       Text("TX → ${stats['targetHeight']}p"
                           "${stats['jpegQuality'] is int ? ' · Q${stats['jpegQuality']}' : ''}",
                           style: rateStyle),
+                    if (stats['targetKbps'] is int)
+                      Text("TX target ${stats['targetKbps']} kbps", style: rateStyle),
+                    if (stats['rxCodec'] is String)
+                      Text("RX ${stats['rxCodec']}", style: rateStyle),
                     if (stats['torVideoAckKbps'] is int)
                       Text("ACK ${stats['torVideoAckKbps']} kbps · ${stats['torVideoPending'] ?? 0}/${stats['torVideoWindowLimit'] ?? 3}",
                           style: rateStyle),
@@ -1339,7 +1343,7 @@ class _FrameState extends State<_Frame> {
           )
         : Center(
             child: AspectRatio(
-              aspectRatio: orientation.isOdd ? 9 / 16 : 16 / 9,
+              aspectRatio: orientation.isOdd ? 1 / textureAspect(surface) : textureAspect(surface),
               child: RotatedBox(
                 quarterTurns: (orientation - surfaceTurns(surface)) % 4,
                 child: Texture(
