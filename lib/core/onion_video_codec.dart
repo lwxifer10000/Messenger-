@@ -33,14 +33,18 @@ class OnionCodecFrame {
     if (bytes.length < 19 || bytes.length > 60000 ||
         bytes[0] != onionCodecTag || bytes[1] != 1 ||
         !const [onionCodecAvc, onionCodecAv1, onionCodecHevc].contains(bytes[2]) ||
-        bytes[3] > 1 || bytes[4] > 3) return null;
+        bytes[3] > 1 || bytes[4] > 3) {
+      return null;
+    }
     final d = ByteData.sublistView(bytes);
     final width = d.getUint16(5), height = d.getUint16(7);
     final stream = d.getUint32(9), index = d.getUint32(13);
     final count = bytes[17];
     if (width < 144 || width > 1280 || height < 144 || height > 720 ||
         width.isOdd || height.isOdd || stream == 0 || stream > 0x7fffffff || count > 3 ||
-        (bytes[3] == 0 && count != 0)) return null;
+        (bytes[3] == 0 && count != 0)) {
+      return null;
+    }
     var at = 18, total = 0;
     final config = <Uint8List>[];
     for (var i = 0; i < count; i++) {

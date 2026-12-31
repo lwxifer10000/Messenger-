@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'dart:typed_data';
+
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/onion_video_codec.dart';
@@ -14,7 +17,93 @@ Uint8List packet({int codec = 1, bool key = true, int index = 0, int stream = 1,
   return b;
 }
 
+class _Granted implements CallCamera {
+  @override
+  Future<bool> permission() async => true;
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('messenger/callVideo');
+  final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  test('239 hardware start failure tries mutual codecs then intact JPEG', () async {
+    final starts = <int>[];
+    final jpeg = Uint8List.fromList([0, 255, 216, 255, 217]);
+    final sent = Completer<Uint8List>();
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'codecStart':
+          starts.add((call.arguments as Map)['codec'] as int);
+          return null;
+        case 'codecStop':
+        case 'reserveStop':
+          return null;
+        case 'reserveStart':
+          return true;
+        case 'reserveNext':
+          return {'bytes': jpeg, 'width': 320, 'height': 240, 'jpegQuality': 64};
+      }
+      throw PlatformException(code: 'unexpected');
+    });
+    final video = CallVideo(ReserveCamera(_Granted(), () => 240, constrained: true),
+      (_) {}, (bytes, _) async {
+        if (isVideoImage(bytes) && !sent.isCompleted) sent.complete(bytes);
+        return true;
+      }, () => 2, hd: true, speed: () => 360, reserveHeight: () => 240,
+      reserveCodecMask: () => 7);
+    try {
+      video.tick(2);
+      video.toggle();
+      expect(await sent.future.timeout(const Duration(seconds: 3)), jpeg);
+      expect(starts, [1, 2, 4]);
+      expect(video.sendingCodec, 0);
+    } finally {
+      video.close();
+    }
+  });
+
+  test('239 negotiated hardware sends an encoded frame and cancels capture on stop', () async {
+    final bytes = packet();
+    final sent = Completer<Uint8List>();
+    var stopped = 0, captures = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'codecStart':
+          expect((call.arguments as Map)['codec'], 1);
+          return {'texture': 1, 'width': 320, 'height': 240, 'turns': 1};
+        case 'codecNext':
+          captures++;
+          return {'bytes': bytes};
+        case 'codecStop':
+          stopped++;
+          return null;
+        case 'reserveStop':
+          return null;
+      }
+      throw PlatformException(code: 'unexpected');
+    });
+    final video = CallVideo(ReserveCamera(_Granted(), () => 240, constrained: true),
+      (_) {}, (data, _) async {
+        if (OnionCodecFrame.parse(data) != null && !sent.isCompleted) sent.complete(data);
+        return true;
+      }, () => 2, hd: true, speed: () => 360, reserveHeight: () => 240,
+      reserveCodecMask: () => 1);
+    try {
+      video.tick(2);
+      video.toggle();
+      expect(await sent.future.timeout(const Duration(seconds: 3)), bytes);
+      expect(video.sendingCodec, 1);
+      expect(isTexture(video.local.value), isTrue);
+    } finally {
+      video.close();
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(stopped, 1);
+    expect(captures, 1);
+  });
+
   test('239 codec negotiation is mutual and keeps JPEG as fallback', () {
     expect(onionCodecOrder(7, 7), [1, 2, 4]);
     expect(onionCodecOrder(7, 6), [2, 4]);

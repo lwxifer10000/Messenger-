@@ -809,7 +809,7 @@ class CallVideo {
   bool _needCodecSync = true, _forceJpeg = false;
   final _decodeSequence = OnionDecodeSequence();
   final _decodeQueue = <OnionCodecFrame>[];
-  int _decodeEpoch = 0, _decodeFailures = 0;
+  int _decodeEpoch = 0, _decodeFailures = 0, _decodeSilent = 0;
   bool _decodeBusy = false, _decoderActive = false;
   final _codecFeedback = Stopwatch()..start();
   int _lastCodecFeedback = -2000;
@@ -830,7 +830,7 @@ class CallVideo {
     _decodeQueue.clear();
     _decodeSequence.reset();
     _rxCodec = 0;
-    _decodeFailures = 0;
+    _decodeFailures = _decodeSilent = 0;
     unawaited(_stopDecoder());
   }
 
@@ -881,15 +881,21 @@ class CallVideo {
           if (id is! int || id < 0) throw StateError('decoder');
           _rxCodec = frame.codec;
           if (result?['rendered'] == true) {
-            _decodeFailures = 0;
+            _decodeFailures = _decodeSilent = 0;
             usedVideo = true;
             _framesIn++;
             _present(remote, textureFrame(id, level, frame.turns,
                 width: frame.width, height: frame.height));
+          } else if (++_decodeSilent >= 6) {
+            // Some drivers accept inputs but never produce a displayed frame.
+            // Recover at a keyframe instead of acknowledging a black stream.
+            throw StateError('no decoded output');
           }
         } catch (_) {
           if (epoch != _decodeEpoch || _closed) continue;
           _decodeFailures++;
+          _decodeSilent = 0;
+          remote.value = null;
           _decodeQueue.clear();
           _decodeSequence.dropped();
           await _stopDecoder();
@@ -1049,6 +1055,7 @@ class CallVideo {
         return;
       }
       final firstFrame = Stopwatch()..start();
+      var triedHardware = false;
       if (source is ReserveCamera && reserveCodecMask != null) {
         final wait = Stopwatch()..start();
         while (reserveCodecWaiting?.call() == true && wait.elapsedMilliseconds < 1800 &&
@@ -1057,8 +1064,11 @@ class CallVideo {
         }
         if (token != generation) return;
         _forceJpeg = false;
-        if (await _runHardware(token, firstFrame)) return;
-        if (token != generation) return;
+        if (reserveCodecMask!.call() != 0) {
+          triedHardware = true;
+          if (await _runHardware(token, firstFrame)) return;
+          if (token != generation) return;
+        }
       }
       await source.start(_front, hd: hd);
       if (token != generation) return;
@@ -1072,6 +1082,21 @@ class CallVideo {
           await paused.future;
           nextFrame = clock.elapsedMilliseconds;
           continue;
+        }
+        // Slow SimpleX signaling must not leave a mutually supported
+        // hardware codec unused for the rest of the call. Promote at most
+        // once, only while the same explicitly requested camera is active.
+        if (!triedHardware && source is ReserveCamera &&
+            !_previewOnly && (reserveCodecMask?.call() ?? 0) != 0) {
+          triedHardware = true;
+          await source.stop();
+          if (token != generation) return;
+          if (await _runHardware(token, firstFrame)) return;
+          if (token != generation) return;
+          await source.start(_front, hd: hd);
+          if (token != generation) return;
+          waitingFirst = true;
+          nextFrame = clock.elapsedMilliseconds;
         }
         final epoch = _streamEpoch;
         // Preserve the local preview during audio priority or a full Tor
