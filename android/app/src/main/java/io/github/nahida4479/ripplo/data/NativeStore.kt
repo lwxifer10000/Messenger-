@@ -226,10 +226,12 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
 
     internal fun alertTag(chat: String) = privateIndex.alertTag(chat)
 
-    fun get(store: String, key: String): String? {
+    fun get(store: String, key: String, galleryHeader: Boolean = false): String? {
         val db = readableDatabase
         return db.rawQuery("SELECT $COLS FROM rows WHERE store = ? AND key = ?", arrayOf(store, privateIndex.key(store, key))).use { c ->
-            if (c.moveToFirst()) text(value(db, store, c.getString(0), c)) else null
+            if (!c.moveToFirst()) null
+            else if (galleryHeader && c.getLong(1) > 131072) null
+            else text(value(db, store, c.getString(0), c))
         }
     }
 

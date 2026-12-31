@@ -54,6 +54,8 @@ internal class HdDefinition {
     private var stable = 0
     private var slow = 0
     private var hold = 0
+    private var downscaled = 0
+    private var retryAfter = 0L
     private var previous = 0L
     private var codec = 0
 
@@ -63,13 +65,14 @@ internal class HdDefinition {
         full = false
         stable = 0
         slow = 0
+        downscaled = 0
         previous = 0L
         codec = 0
         return Output(false, if (conserve || hold > 0) HdProfile.BASE_FPS else cap)
     }
 
     fun sample(now: Long, supportedCodec: Int, reason: String?, bps: Long?,
-               conserve: Boolean, encodedFps: Int?): Output {
+               conserve: Boolean, encodedFps: Int?, shortSide: Int?): Output {
         cadence.sample(reason, bps, conserve)?.let { cap = it }
         val fresh = now - previous in 1L..5000L
         previous = now
@@ -77,7 +80,12 @@ internal class HdDefinition {
             reason == "none" && bps != null && bps >= 6_000_000L
         if (!fresh || codec != supportedCodec) stable = 0
         slow = if (full && (encodedFps ?: 0) < 40) slow + 1 else 0
-        if (full && (!fresh || codec != supportedCodec || !compatible || slow >= 2)) {
+        // The first outbound report may still describe the old Camera2
+        // session. If the sender keeps scaling, save sensor work and wait
+        // before retrying, even when the link easily sustains 720p60.
+        downscaled = if (full && (shortSide ?: 0) < HEIGHT) downscaled + 1 else 0
+        if (downscaled >= 2) retryAfter = now + 60_000L
+        if (full && (!fresh || codec != supportedCodec || !compatible || slow >= 2 || downscaled >= 2)) {
             full = false
             stable = 0
             hold = 4
@@ -88,7 +96,8 @@ internal class HdDefinition {
             return Output(false, HdProfile.BASE_FPS)
         }
         if (!full) {
-            stable = if (compatible && (bps ?: 0L) >= 7_000_000L && (encodedFps ?: 0) >= 50)
+            stable = if (compatible && now >= retryAfter && (shortSide ?: 0) >= HdProfile.HEIGHT &&
+                (bps ?: 0L) >= 7_000_000L && (encodedFps ?: 0) >= 50)
                 stable + 1 else 0
             full = stable >= 3
         }

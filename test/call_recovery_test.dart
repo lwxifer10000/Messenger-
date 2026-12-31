@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/core/call_audio_engine.dart';
 import 'package:ripplo/core/call_manager.dart';
+import 'package:ripplo/core/call_diagnostics.dart';
 import 'package:ripplo/core/call_video.dart';
 import 'package:ripplo/core/direct_call.dart';
 import 'package:ripplo/ui/components/call_overlay.dart';
@@ -80,6 +81,21 @@ class _Camera implements FrameCamera {
 
   @override
   Future<void> stop() async => stops++;
+}
+
+class _ReserveStats extends ReserveCamera {
+  _ReserveStats() : super(_Camera(), () => 720);
+
+  @override
+  Future<void> start(bool front, {required bool hd}) async {}
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<Uint8List?> next(int level) async {
+    width = 1280;
+    actualHeight = 720;
+    return _image;
+  }
 }
 
 const _hd = (medium: 'lan', kbps: 18000, rttMs: 15);
@@ -157,6 +173,37 @@ class _Phone {
 }
 
 void main() {
+  testWidgets('232 Tor video stores actual accepted frames only, never local previews', (tester) async {
+    final prior = js.now;
+    var now = 10000;
+    js.now = () => now;
+    addTearDown(() => js.now = prior);
+    final diagnostics = CallDiagnostics()..route('Tor · Onion Video');
+    var blocked = true;
+    final video = CallVideo(
+      _ReserveStats(), diagnostics.update, (frame, token) async => true,
+      () => 3, hd: true, speed: () => 2700,
+      reserveHeight: () => 720, previewOnly: () => blocked,
+    );
+    video.tick(3);
+    video.toggle();
+    await tester.pump();
+    expect(video.local.value, isNotNull);
+    now += 1000;
+    video.tick(3);
+    expect(diagnostics.snapshot(), {'tor': 1});
+    blocked = false;
+    await tester.pump(const Duration(milliseconds: 200));
+    now += 1000;
+    video.tick(3);
+    expect(diagnostics.snapshot(), {'tor': 1, 'height': 720, 'fps': 1});
+    now += 1000;
+    video.tick(3);
+    expect(diagnostics.snapshot(), {'tor': 1, 'height': 720, 'fps': 1});
+    video.close();
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('226 preview started under Tor pressure stays local after recovery', (tester) async {
     final preview = Completer<Uint8List?>();
     final source = _Camera()..waiting = preview;

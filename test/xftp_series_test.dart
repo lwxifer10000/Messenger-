@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -211,6 +212,120 @@ void main() {
     expect(await core.db.get('kv', '${XftpSource.root}/${changed.id}'), isNull);
     expect(await core.db.get('kv', XftpCheckpoint.key(first)), isNotNull);
   });
+
+  for (final cause in ['call', 'background', 'lock', 'pause', 'stop', 'revoked', 'changed']) {
+    test('232 saved XFTP series handles $cause without replaying the first part', () async {
+      nodes.clear();
+      final x = _SeriesMailbox(), y = _SeriesMailbox();
+      x.other = y;
+      y.other = x;
+      final (a, b) = await pair(x, y);
+      final core = a.core;
+      final transfer = core.xftp;
+      final first = XftpPart.first('large.dat', 2 * XftpPart.bytes + 1);
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      final row = {..._item(first), 'chatId': b.id, 'ts': stamp};
+      final anchor = Msg(a.state.map(row));
+      final hashes = Uint8List(first.count * 32);
+      final key = '${XftpSource.root}/${first.id}';
+      final progress = XftpCheckpoint.create(b.id, first, hashes).record(1);
+      await core.db.putMsg(row);
+      await core.db.put('kv', XftpCheckpoint.key(first), progress);
+      await core.db.put('kv', key, {
+        'self': a.id, 'peer': b.id, 'identity': core.contactOf(b.id)!.ik, 'created': stamp,
+      });
+      var unlocked = true;
+      final alreadyPaused = {'pause', 'stop', 'revoked'}.contains(cause);
+      final preflight = Completer<Uint8List>();
+      final requests = <bool>[], pauseWrites = <bool>[], offsets = <int>[];
+      var plans = 0, revoked = 0;
+      final bridge = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      bridge.setMockMethodCallHandler(documentChannel, (call) async {
+        final args = call.arguments as Map;
+        switch (call.method) {
+          case 'xftpReopen':
+            final explicit = args['explicit'] == true;
+            requests.add(explicit);
+            if (alreadyPaused && !explicit) return {'paused': true};
+            if (cause == 'revoked') return null;
+            return 'test-pick-${requests.length}';
+          case 'xftpPause':
+            pauseWrites.add(args['pause'] as bool);
+            return true;
+          case 'xftpCapacity':
+            return true;
+          case 'xftpPlan':
+            plans++;
+            if (!alreadyPaused && plans == 1) return preflight.future;
+            return cause == 'changed' ? (Uint8List(hashes.length)..[4] = 9) : hashes;
+          case 'xftpSeal':
+            offsets.add(args['offset'] as int);
+            return null; // No SDK submission in this test.
+          case 'xftpForget':
+            revoked++;
+            return true;
+          case 'discardPick':
+            return null;
+          default:
+            throw UnsupportedError(call.method);
+        }
+      });
+      addTearDown(() => bridge.setMockMethodCallHandler(documentChannel, null));
+      transfer.foregroundUnlocked = () => unlocked;
+      await core.mobile.sync();
+      if (alreadyPaused) {
+        await waitFor(() => transfer.pausedSource(b.id, first));
+        await core.mobile.sync();
+        expect(await core.db.get('kv', key), isNotNull);
+        expect(requests, [false]);
+        expect(revoked, 0);
+        expect(plans, 0);
+        if (cause == 'stop') {
+          await transfer.stopPaused(anchor);
+          expect(transfer.resumePaused(anchor), isFalse);
+        } else {
+          expect(transfer.resumePaused(anchor), isTrue);
+        }
+      } else {
+        await waitFor(() => plans == 1);
+        if (cause == 'background') {
+          a.mesh.emit('relayVisibility', {'background': true});
+        } else if (cause == 'call') {
+          a.state.call = {'peer': b.id, 'id': 'test', 'dir': 'in', 'status': 'ringing'};
+        } else {
+          unlocked = false;
+          transfer.checkVisibility();
+        }
+        await waitFor(() => transfer.sending(first)?.stopped == true);
+        preflight.complete(hashes);
+        await waitFor(() => transfer.sending(first) == null);
+        await core.mobile.sync();
+        expect(requests, [false]);
+        expect(offsets, isEmpty);
+        expect(revoked, 0);
+        if (cause == 'background') {
+          a.mesh.emit('relayVisibility', {'background': false});
+        } else if (cause == 'call') {
+          a.state.call = null;
+        } else {
+          unlocked = true;
+          transfer.checkVisibility();
+        }
+        await core.mobile.sync();
+      }
+      final blocked = {'stop', 'changed', 'revoked'}.contains(cause);
+      await waitFor(() => blocked ? revoked == 1 : offsets.isNotEmpty);
+      await waitFor(() => transfer.sending(first) == null);
+      expect(requests, [false, if (cause != 'stop') alreadyPaused]);
+      expect(offsets, [if (!blocked) XftpPart.bytes]);
+      expect(pauseWrites, [if (cause == 'pause') false]);
+      expect(plans, alreadyPaused ? (cause == 'pause' ? 1 : 0) : 2);
+      expect(transfer.pausedSource(b.id, first), isFalse);
+      expect(await core.db.get('kv', XftpCheckpoint.key(first)), progress);
+      expect(await core.db.get('messages', first.at(1).id), isNull);
+      expect(await core.db.get('kv', key), blocked ? isNull : isNotNull);
+    });
+  }
 
   test('231 slicer preserves the legacy wire shape and rejects mixed units', () {
     final old = XftpPart.first('a.bin', XftpPart.maxSize);

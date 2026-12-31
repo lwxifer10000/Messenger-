@@ -9,11 +9,30 @@ extension FileCatalog on Db {
     final key = _catalogKey(peer);
     return _record('catalog', key, () async {
       try {
-        final ids = await get('kv', key);
-        if (ids is List && !ids.contains(id)) await put('kv', key, [...ids, id]);
+        final refs = await _ReferenceList.read(this, peer);
+        if (refs == null || refs.journal.contains(id)) return;
+        final pending = [...refs.journal, id];
+        if (pending.length <= _refBatch) {
+          await put('kv', key, refs.header(pending));
+          return;
+        }
+        // Merge small batches of new/updated IDs. Reading one header instead
+        // of a chat-sized list keeps the delivery path independent of history.
+        final writer = _ReferenceWriter(this, peer);
+        try {
+          final additions = pending.toSet();
+          await for (final ids in refs.pages(() => true)) {
+            additions.removeAll(ids);
+            await writer.append(ids);
+          }
+          await writer.append(additions);
+          await writer.publish(refs, () => true);
+        } finally {
+          await writer.discard();
+        }
       } catch (_) {
-        // The derived catalog must not become a prerequisite for delivery.
-        // Invalidate it before committing a message it could otherwise miss.
+        // If a write to this optional index fails, never leave a header
+        // published that could conceal a newly committed attachment.
         await del('kv', key);
       }
     });
@@ -23,24 +42,22 @@ extension FileCatalog on Db {
     await Future.wait(_writes.values.toList());
     final revision = _catalogRevision;
     final key = _catalogKey(peer);
-    Object? indexed;
-    try {
-      indexed = await get('kv', key);
-    } catch (_) {
-      // Only a complete scan of authenticated history can replace this cache.
-      indexed = null;
-    }
-    if (!current()) return;
-    final refs = <String>[];
+    _ReferenceList? loaded;
+    await _record('catalog', key, () async {
+      try {
+        loaded = await _ReferenceList.read(this, peer);
+        loaded?.retain();
+      } catch (_) {
+        // Only a complete scan of authenticated history can replace this cache.
+      }
+    });
+    final previous = loaded;
     final pending = <_FileRecord>[];
     var offset = 0;
     bool writable() => current() && revision == _catalogRevision && _writes.isEmpty;
 
-    // If a reference disappeared, compact the affected suffix from its
-    // already verified projections. Keep at most one incomplete block.
     Future<void> append(List<_FileRecord> rows) async {
       for (final row in rows) {
-        refs.add(row.id);
         pending.add(row);
         if (pending.length == _galleryBatch) {
           await _writeGalleryPage(peer, offset, pending, writable);
@@ -50,56 +67,96 @@ extension FileCatalog on Db {
       }
     }
 
-    if (indexed is List && indexed.every((v) => v is String) &&
-        indexed.toSet().length == indexed.length) {
-      for (var start = 0; start < indexed.length; start += _galleryBatch) {
-        if (!current()) return;
-        final ids = indexed.skip(start).take(_galleryBatch).cast<String>().toList();
-        final cached = await _readGalleryPage(peer, start, ids, current);
-        if (!current()) return;
-        final rows = cached ?? await _resolveGalleryPage(peer, ids, current);
-        if (!current()) return;
-        if (cached != null && offset == start && pending.isEmpty) {
-          refs.addAll(ids);
-          offset += ids.length;
-        } else {
-          await append(rows);
-        }
-        yield rows.map((r) => r.file).whereType<_GalleryFile>().toList();
-      }
-    } else {
-      final versions = <String, String>{};
-      await for (final page in _pages(peer, fileVersions: versions)) {
-        if (!current()) return;
-        final rows = <_FileRecord>[
-          for (final row in page)
-            if (row['att'] is Map)
-              (id: row['id'] as String, version: versions[row['id']]!,
-                file: _GalleryFile.project(row)),
-        ];
-        if (rows.isEmpty) continue;
-        await append(rows);
-        yield rows.map((r) => r.file).whereType<_GalleryFile>().toList();
-      }
-      indexed = null;
-    }
-    if (pending.isNotEmpty) await _writeGalleryPage(peer, offset, pending, writable);
-    final previous = indexed is List ? indexed.length : -1;
-    if (previous == refs.length) return;
-    // Never publish a partial index after cancellation or a racing insert.
-    await _record('catalog', key, () async {
-      if (!writable()) return;
+    _ReferenceWriter? writer;
+    try {
+      if (!current()) return;
+      var indexed = previous;
       try {
-        await put('kv', key, refs);
-        // Release encrypted tail pages when the collection shrinks.
-        final last = (refs.length + _galleryBatch - 1) ~/ _galleryBatch;
-        for (var i = last * _galleryBatch; i < previous && writable(); i += _galleryBatch) {
-          await del(_galleryStore, _galleryKey(peer, i));
-        }
+        await indexed?.check(current);
       } catch (_) {
-        // Full history remains authoritative if cache storage is unavailable.
+        indexed = null;
       }
-    });
+      if (!current()) return;
+      var oldCount = 0;
+      if (indexed != null) {
+        await for (final ids in indexed.pages(current)) {
+          for (var n = 0; n < ids.length; n += _galleryBatch) {
+            if (!current()) return;
+            final batch = ids.skip(n).take(_galleryBatch).toList();
+            final cached = await _readGalleryPage(peer, oldCount, batch, current);
+            if (!current()) return;
+            final rows = cached ?? await _resolveGalleryPage(peer, batch, current);
+            if (!current()) return;
+            // Do not rewrite references on a cache hit or an ordinary edit.
+            // If an item was deleted, copy just the prefix seen so far, then
+            // stream the compacted suffix into a new generation of pages.
+            if (writer == null && rows.length != batch.length) {
+              writer = _ReferenceWriter(this, peer);
+              var prefix = oldCount;
+              if (prefix > 0) {
+                await for (final page in indexed.pages(current)) {
+                  await writer.append(page.take(prefix));
+                  prefix -= page.length;
+                  if (prefix <= 0) break;
+                }
+              }
+            }
+            await writer?.append(rows.map((r) => r.id));
+            if (cached != null && offset == oldCount && pending.isEmpty) {
+              offset += rows.length;
+            } else {
+              await append(rows);
+            }
+            oldCount += batch.length;
+            yield rows.map((r) => r.file).whereType<_GalleryFile>().toList();
+          }
+        }
+      } else {
+        writer = _ReferenceWriter(this, peer);
+        final versions = <String, String>{};
+        await for (final page in _pages(peer, fileVersions: versions)) {
+          if (!current()) return;
+          final rows = <_FileRecord>[
+            for (final row in page)
+              if (row['att'] is Map)
+                (id: row['id'] as String, version: versions[row['id']]!,
+                  file: _GalleryFile.project(row)),
+          ];
+          if (rows.isEmpty) continue;
+          await writer.append(rows.map((r) => r.id));
+          await append(rows);
+          yield rows.map((r) => r.file).whereType<_GalleryFile>().toList();
+        }
+      }
+      if (pending.isNotEmpty) await _writeGalleryPage(peer, offset, pending, writable);
+      final replacement = writer;
+      if (replacement == null || !writable()) return;
+      await _record('catalog', key, () async {
+        if (!writable()) return;
+        // A simultaneous scan may already have published a new generation.
+        // Leave that header intact and discard only our own staged pages.
+        try {
+          final active = await _ReferenceList.read(this, peer);
+          if (active?.generation != previous?.generation) return;
+        } catch (_) {
+          if (previous != null) return;
+        }
+        if (!writable()) return;
+        try {
+          await replacement.publish(previous, writable);
+          final count = offset + pending.length;
+          final last = (count + _galleryBatch - 1) ~/ _galleryBatch;
+          for (var i = last * _galleryBatch; i < oldCount && writable(); i += _galleryBatch) {
+            await del(_galleryStore, _galleryKey(peer, i));
+          }
+        } catch (_) {
+          // A full disk must not prevent reading the original history.
+        }
+      });
+    } finally {
+      await writer?.discard();
+      await previous?.release();
+    }
   }
 
   // Pre-219 transfers have no recovery marker. Build it before networking

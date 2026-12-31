@@ -1,4 +1,14 @@
-# Messenger 0.66.231 · Android ARM64
+# Messenger 0.66.232 · Android ARM64
+
+Pachetul este `org.meshchat.messenger.stable` (6832). Compilarea de verificare produce un APK nesemnat.
+
+- **Fișiere XFTP.** O reluare automată întreruptă de un apel, blocare sau trecerea în fundal poate continua în aceeași sesiune după revenirea în prim-plan și deblocare. Dacă pui transferul pe pauză și repornești aplicația, folosește butonul de reluare din conversație. Cât timp Android păstrează permisiunea valabilă, nu trebuie să cauți fișierul din nou. Oprirea explicită retrage accesul. Reluarea verifică identitatea contactului, conținutul fișierului și părțile confirmate. Un rezultat incert al trimiterii rămâne blocat până la clarificare.
+- **Restaurare.** Un mesaj text obișnuit din altă conversație nu mai anulează confirmarea. Poți identifica fișierele găsite după numele local, conversație, dată și mărime. Modificările fișierelor selectate, descărcările concurente și referințele partajate continuă să blocheze operațiile incompatibile. Rămân limitele de 32 de fișiere și 20 MiB cumulat.
+- **Apeluri.** Istoricul video prin Tor poate afișa rezoluția maximă transmisă și frecvența cadrelor măsurată. Apelurile de grup au un rezumat local al calității când există măsurători. Pentru apelurile directe, camera adaptivă pornește la 720p și trece la 1080p60 pe dispozitive compatibile, când conexiunea, codecurile și temperatura o permit. Captura revine la 720p când transmisia nu poate susține rezoluția mai mare. Mesajele online și semnalizarea folosesc în continuare SimpleX prin Tor.
+- **Galerie.** Aplicația citește identificatorii din pagini criptate, limitează loturile procesate simultan și folosește pe Android o bază temporară privată pentru detectarea duplicatelor în galerii mari. Acolo ajung doar valori calculate cu o cheie aleatorie, valabilă pentru o singură scanare. Paginile se pot reconstrui din istoric.
+- **Verificare.** Testele de transfer pe emulator folosesc fluxuri sintetice. Recepția pe două telefoane, comutarea Wi-Fi ↔ date mobile, butoanele de pe ecranul blocat, sunetul Bluetooth, temperatura și autonomia necesită verificări pe dispozitive fizice.
+
+## Istoric 0.66.231
 
 Pachetul este `org.meshchat.messenger.stable` (6831). Compilarea de verificare produce un APK nesemnat.
 

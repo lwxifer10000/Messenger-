@@ -102,6 +102,7 @@ class _Room {
   final List<String> members;
   final Set<String> peers;
   final bool video, online;
+  final diagnostics = GroupCallDiagnostics();
   final routes = <String, _GroupRoutes>{};
   final links = <String, _GroupLink>{};
   final configs = <String, RtcOptions?>{};
@@ -122,6 +123,7 @@ class _Room {
           routes[p]?.local.fresh(clock.elapsedMilliseconds) == true);
   bool get complete => peers.every(ready);
   void drop(String p) {
+    diagnostics.drop(members.indexOf(p));
     directApproved.remove(p);
     onionPeers.remove(p);
     routes.remove(p);
@@ -584,6 +586,7 @@ class GroupCalls extends ChangeNotifier {
           _clearProposal(r);
           for (final p in expired) {
             if (r.host) _all(r, 'remove', {'peer': p});
+            r.diagnostics.link(r.members.indexOf(p), false);
             r.drop(p);
           }
           if (r.peers.isEmpty) {
@@ -605,6 +608,10 @@ class GroupCalls extends ChangeNotifier {
         }
         if (r.online || _adaptive(r, peer)) _checkLink(r, peer);
         if (r.live && _adaptive(r, peer)) _probe(r, peer);
+        // A local proof can expire without a transport callback.
+        if (r.started != null) {
+          r.diagnostics.link(r.members.indexOf(peer), r.ready(peer));
+        }
       }
       if (r.addedAt != null &&
           r.host &&
@@ -732,6 +739,11 @@ class GroupCalls extends ChangeNotifier {
         r.last[p] = r.started!;
       }
       if (r.host && r.video) fire(camera());
+    }
+    if (r.started != null && identical(_room, r)) {
+      for (final peer in r.peers) {
+        r.diagnostics.link(r.members.indexOf(peer), r.ready(peer));
+      }
     }
     notifyListeners();
   }
@@ -1238,6 +1250,9 @@ class GroupCalls extends ChangeNotifier {
     if (!net && !path.fresh(ms)) routes.overlapUntil = ms + 3000;
     path.challenge = null;
     path.roundTrip = ms - path.issued;
+    if (r.started != null && !away && (!net || !routes.local.fresh(ms))) {
+      r.diagnostics.roundTrip(path.roundTrip);
+    }
     path.confirmed = ms;
     r.last[peer] = ms;
     if (ready != r.ready(peer)) _changed(r);
@@ -1537,10 +1552,12 @@ class GroupCalls extends ChangeNotifier {
       final ms = r.clock.elapsedMilliseconds;
       final stamped = stamp.getUint32(1) == 0x4d534701;
       if (kind >= 4 && (!stamped || plain.length != 33)) return;
+      int? sentAt;
       var transitDelay = 0;
       if (stamped) {
         final sent = stamp.getUint64(5);
         if (sent < 0 || sent > 0xffffffff) return;
+        sentAt = sent;
         final offset = ms - sent;
         if (kind == 4) {
           if (ms - (r.answered[peer] ?? -2000) < 1000) return;
@@ -1595,9 +1612,10 @@ class GroupCalls extends ChangeNotifier {
       }
       // Hold only dual-path speech briefly so a repaired packet can
       // precede the next local batch. Commit replay state at playout.
+      String? route;
       if (kind < 2) {
         final medium = online ? null : _core.neighborOf(peer, null)?.medium;
-        final route = online
+        route = online
             ? (r.links[peer]?.onion != null ? 'Tor' :
                 r.configs[peer]?.direct == true ? 'P2P' : 'TURN')
             : isCallWifi(medium) ? 'Wi-Fi' : isCallBluetooth(medium) ? 'Bluetooth' : null;
@@ -1628,6 +1646,8 @@ class GroupCalls extends ChangeNotifier {
           r.seq[key] = seq;
           r.last[peer] = r.clock.elapsedMilliseconds;
           if (away) return;
+          r.diagnostics.received(r.members.indexOf(peer), video: false,
+              route: route, at: ms, sent: sentAt);
           if (vote != null && vote == r.request) _save(r, peer, kind, payload);
           if (_core.mesh.isNative) {
             await r.player.play(r.members.indexOf(peer), payload);
@@ -1665,11 +1685,15 @@ class GroupCalls extends ChangeNotifier {
       }
       if (kind == 1) {
         if (!r.video || !isVideoImage(data)) return;
+        r.diagnostics.received(r.members.indexOf(peer), video: true,
+            route: route, at: ms, sent: sentAt);
         r.videoAt[peer] = r.clock.elapsedMilliseconds;
         r.frames[peer] = data;
         notifyListeners();
       } else {
         final frames = unpackFrames(data);
+        r.diagnostics.received(r.members.indexOf(peer), video: false,
+            route: route, at: ms, sent: sentAt);
         if (_core.mesh.isNative) {
           await r.player.play(r.members.indexOf(peer), data);
         } else {
@@ -1923,6 +1947,7 @@ class GroupCalls extends ChangeNotifier {
           return;
         }
         if (now + 5 < nextCapture) return;
+        if (_core.mobile._lowPower) r.diagnostics.reducedForPower();
         nextCapture = now + groupCaptureInterval(
           conserve: _core.mobile._lowPower, complete: r.complete,
           peers: r.peers.length,
@@ -1951,6 +1976,7 @@ class GroupCalls extends ChangeNotifier {
           }
         } catch (e) {
           if (!identical(r.cameraTimer, timer) || !identical(_room, r)) return;
+          r.diagnostics.cameraFailed();
           timer.cancel();
           r.cameraTimer = null;
           r.frames.remove(r.self);
@@ -1970,7 +1996,10 @@ class GroupCalls extends ChangeNotifier {
       });
       notifyListeners();
     } catch (e) {
-      if (identical(_room, r)) _report('gcCameraError');
+      if (identical(_room, r)) {
+        r.diagnostics.cameraFailed();
+        _report('gcCameraError');
+      }
     } finally {
       r.opening = false;
     }
@@ -2035,6 +2064,7 @@ class GroupCalls extends ChangeNotifier {
         r.host ? 'out' : 'in',
         r.video,
         group: true,
+        quality: start == null ? null : r.diagnostics.finish(outcome),
         route: r.mediaPaths.isEmpty ? null : r.mediaPaths.join(' · '),
         participants: [...r.members],
         clips: [...r.clips],

@@ -92,6 +92,8 @@ extension DurableXftpIntent on Db {
       return null;
     }
     final body = utf8(jsonEncode(row));
+    final att = row['att'];
+    final reference = att is Map ? att['attId'] : null;
     XftpReservation? result;
     await _ordered(id, () => _record('kv', key, () async {
       final old = await _raw.get('kv', key);
@@ -120,7 +122,7 @@ extension DurableXftpIntent on Db {
           notify(id, stored);
         }
       }
-    }));
+    }), reference: reference is String ? reference : null);
     return result;
   }
 

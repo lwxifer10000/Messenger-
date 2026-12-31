@@ -48,6 +48,7 @@ import 'media_album.dart';
 import 'call_audio_engine.dart';
 import 'call_feedback.dart';
 import 'call_manager.dart';
+import 'call_diagnostics.dart' show GroupCallDiagnostics;
 import 'call_video.dart';
 import 'diagnostic_log.dart';
 import 'observable_collections.dart';

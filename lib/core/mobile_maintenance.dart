@@ -39,7 +39,7 @@ extension _MobileMaintenance on MobileFallback {
       return;
     }
     _background = background;
-    if (background) _core.xftp.checkVisibility();
+    _core.xftp.checkVisibility();
     _idleSweeps = 0;
     if (!background) {
       _nextContactSnapshot = 0;

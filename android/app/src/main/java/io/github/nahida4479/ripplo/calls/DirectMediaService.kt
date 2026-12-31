@@ -126,9 +126,11 @@ class DirectMediaService : Service() {
             runCatching {
                 source.adaptOutputFormat(next.width, next.height, next.fps)
                 output = next
+                camera?.setDefinition(next.full)
             }.onFailure {
                 // A failed resize must never abort the audio connection.
                 definition = HdDefinition()
+                camera?.setDefinition(false)
                 runCatching {
                     source.adaptOutputFormat(HdProfile.WIDTH, HdProfile.HEIGHT, HdProfile.BASE_FPS)
                     output = HdDefinition.Output(false, HdProfile.BASE_FPS)
@@ -490,14 +492,16 @@ class DirectMediaService : Service() {
                         val rate = meter.sample((report.timestampUs / 1000).toLong(), outbound)
                         val params = all[outbound["codecId"]]?.members
                         val codec = params?.get("mimeType") as? String
-                        val supported = if (camera?.fullCapture == true && camera?.captureFps == HdProfile.FPS &&
+                        val supported = if (camera?.supportsFull == true && camera?.captureFps == HdProfile.FPS &&
                             !disrupted && powerKnown && HdDefinition.hardware(
                                 outbound["powerEfficientEncoder"], outbound["encoderImplementation"])) {
                             HdDefinition.codec(codec, params?.get("sdpFmtpLine") as? String) and
                                 encoders and factoryCodecs and remoteCodecs
                         } else 0
+                        val shortSide = minOf((outbound["frameWidth"] as? Number)?.toInt() ?: 0,
+                            (outbound["frameHeight"] as? Number)?.toInt() ?: 0)
                         adaptVideo(definition.sample(sampledAt, supported, reason, available,
-                            deviceLimited || voiceLimited, rate?.first))
+                            deviceLimited || voiceLimited, rate?.first, shortSide))
                         val inbound = picture?.members
                         val source = all[outbound["mediaSourceId"]]?.members
                         val fpsIn = (source?.get("framesPerSecond") as? Number)?.toDouble()
@@ -512,6 +516,10 @@ class DirectMediaService : Service() {
                             "codec" to codec?.substringAfter('/'), "reason" to reason,
                         )
                         post { if (cameraWanted) emit("videoStats", metrics) }
+                    } else if (cameraWanted) {
+                        // Do not keep the high resolution sensor active if
+                        // the outbound RTP stream has disappeared.
+                        resetVideo()
                     }
                     post {
                         if (!disrupted) {

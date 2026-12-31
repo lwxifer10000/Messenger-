@@ -23,14 +23,35 @@ extension _SourceRecovery on XftpTransfers {
       _core.state.call == null && !_core.groupCalls.busy &&
       foregroundUnlocked?.call() == true;
 
-  Future<void> _pauseSource(String id, String token, bool pause) async {
-    await documentChannel.invokeMethod<bool>('xftpPause',
-        {'id': id, 'token': token, 'pause': pause});
+  Future<bool> _pauseSource(String id, String token, bool pause) async {
+    return await documentChannel.invokeMethod<bool>('xftpPause',
+        {'id': id, 'token': token, 'pause': pause}) == true;
+  }
+
+  void _markPaused(String id, String peer, bool paused) {
+    _resumeRequests.remove(id);
+    if (paused) {
+      _remainingSources?.remove(id);
+      _pausedSources[id] = peer;
+    } else {
+      _pausedSources.remove(id);
+    }
+    _core.state.touch();
+  }
+
+  void _deferSource(String id) {
+    if (_pausedSources.containsKey(id)) return;
+    // If the initial scan has not run yet, the encrypted grant index already
+    // contains this ID. Otherwise add it back once and let normal sync drive it.
+    _remainingSources?.add(id);
+    _nextSourceCheck = 0;
   }
 
   Future<void> _forgetSource(String id) async {
     final db = _core.dbOrNull;
     _remainingSources?.remove(id);
+    _resumeRequests.remove(id);
+    if (_pausedSources.remove(id) != null) _core.state.touch();
     try {
       await documentChannel.invokeMethod<bool>('xftpForget', {'id': id});
     } catch (_) {
@@ -43,24 +64,25 @@ extension _SourceRecovery on XftpTransfers {
     }
   }
 
-  Future<void> _retainSource(String peer, String id, String token, bool Function() current) async {
+  Future<bool> _retainSource(String peer, String id, String token, bool Function() current) async {
     final identity = _core.contactOf(peer)?.ik;
     final db = _core.db;
-    if (identity == null || !current()) return;
+    if (identity == null || !current()) return false;
     try {
       final retained = await documentChannel.invokeMethod<bool>('xftpRetain',
           {'id': id, 'token': token});
-      if (retained != true) return;
+      if (retained != true) return false;
       if (current()) {
         await db.put('kv', '${XftpSource.root}/$id', {
           'self': _core.me.id, 'peer': peer, 'identity': identity, 'created': now(),
         });
-        if (current()) return;
+        if (current()) return true;
       }
     } catch (_) {
       // Some providers offer transient reads only. Keep manual resume.
     }
     await _forgetSource(id);
+    return false;
   }
 
   // At most one scan per unlocked session. Reuse normal Tor sync events
@@ -73,7 +95,11 @@ extension _SourceRecovery on XftpTransfers {
     }
     _checkingSources = true;
     _nextSourceCheck = _clock.elapsedMilliseconds + 15000;
-    fire(_restartSources().whenComplete(() => _checkingSources = false));
+    fire(_restartSources().whenComplete(() {
+      _checkingSources = false;
+      // A quick unlock or explicit tap can race the previous pick's discard.
+      if (_nextSourceCheck == 0 && _canRestart) _tryRestart();
+    }));
   }
 
   Future<void> _restartSources() async {
@@ -90,9 +116,10 @@ extension _SourceRecovery on XftpTransfers {
       if (!valid() || _series.isNotEmpty || _core.documents.busy) return;
       final data = await db.get('kv', '${XftpSource.root}/$id');
       final peer = data is Map ? data['peer'] : null;
-      if (!valid() || !todo.contains(id)) return;
+      if (!valid()) return;
+      if (!todo.contains(id)) continue;
       if (peer is! String || !XftpSource.matches(data, _core.me.id, peer,
-          _core.contactOf(peer)?.ik, now()) || !_core._filePeer(peer)) {
+          _core.contactOf(peer)?.ik, now())) {
         await _forgetSource(id);
         continue;
       }
@@ -118,22 +145,51 @@ extension _SourceRecovery on XftpTransfers {
         continue;
       }
       if (_series.isNotEmpty || _core.documents.busy) return;
-      String? token;
+      final explicit = _resumeRequests.contains(id);
+      Object? access;
       try {
-        token = await documentChannel.invokeMethod<String>('xftpReopen',
-            {'id': id, 'size': first.total});
+        access = await documentChannel.invokeMethod<Object?>('xftpReopen',
+            {'id': id, 'size': first.total, if (explicit) 'explicit': true});
       } catch (_) {
         // A foreground picker has priority. Retry on a later sync.
         continue;
       }
-      if (token == null) {
-        if (eligible() && todo.contains(id)) await _forgetSource(id);
+      if (access is! String || access.isEmpty) {
+        if (!eligible() || !todo.contains(id)) return;
+        if (access is Map && access['paused'] == true) {
+          _markPaused(id, peer, true);
+        } else if (access == null) {
+          await _forgetSource(id);
+        }
         continue;
       }
-      if (!eligible() || !todo.remove(id)) {
+      final token = access;
+      if (!eligible() || !todo.contains(id)) {
         await _core.documents.discard(token);
         return;
       }
+      if (explicit) {
+        var cleared = false;
+        try {
+          cleared = await _pauseSource(id, token, false);
+        } catch (_) {
+          // A lost response cannot be treated as permission to submit.
+        }
+        if (!cleared || !eligible() || !todo.contains(id)) {
+          if (!session.closed && todo.contains(id)) {
+            _markPaused(id, peer, true);
+            try {
+              await _pauseSource(id, token, true);
+            } catch (_) {
+              await _forgetSource(id);
+            }
+          }
+          await _core.documents.discard(token);
+          return;
+        }
+        _markPaused(id, peer, false);
+      }
+      todo.remove(id);
       final work = XftpQueue(first.count, eligible, _core.state.touch);
       _automatic = work;
       _core.state.addListener(checkVisibility);

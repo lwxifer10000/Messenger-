@@ -173,6 +173,12 @@ void main() {
       if (slow) expect(mesh.delayed, greaterThan(0));
       expect(voices[1].played, List.generate(10, (i) => i + 1));
     }
+    y.leave();
+    final saved = users[1].core.state.msgs(team.id)!
+        .map((msg) => msg['callRecord']).whereType<Map>().last;
+    expect(saved['group'], true);
+    expect(saved['quality'], containsPair('audioPeers', 1));
+    expect((saved['quality'] as Map).values, everyElement(isA<int>()));
   });
 
   test('one decline preserves the other group invitation', () async {

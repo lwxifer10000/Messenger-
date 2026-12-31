@@ -8,9 +8,11 @@ import 'dart:typed_data';
 
 import '../mesh/native_mesh_bridge.dart';
 import '../util/byte_encoding.dart';
+import '../util/document_name.dart';
 import '../crypto/database_vault.dart';
 
 part 'file_catalog.dart';
+part 'catalog_pages.dart';
 part 'gallery_index.dart';
 part 'file_transactions.dart';
 part 'history_cursor.dart';
@@ -183,6 +185,7 @@ class Db {
 
   final RawStore _raw;
   final Vault _vault;
+  late final _RecoveryWrites _recovery = _RecoveryWrites.forStore(_raw);
 
   Uint8List _aad(String store, String key) => utf8('$store/$key');
 
@@ -191,6 +194,10 @@ class Db {
     String key,
     Uint8List bytes, {
     String? idx,
+  }) => _putBin(store, key, bytes, idx: idx);
+
+  Future<void> _putBin(String store, String key, Uint8List bytes, {
+    String? idx, bool orderedMessage = false,
   }) => _record(store, key, () async {
     await _raw.put(
       store,
@@ -198,15 +205,21 @@ class Db {
       await _vault.seal(bytes, _aad(store, key)),
       idx: idx,
     );
-  });
+  }, orderedMessage: orderedMessage);
 
   // Preserve the order of mutations before encryption starts. Distinct
   // records can still progress independently, including outbox markers.
   // Invalidate a pending cleanup if a blob, reference or transfer changes.
   int _cleanupEpoch = 0;
   final _records = <(String, String), Future<void>>{};
-  Future<void> _record(String store, String key, Future<void> Function() task) {
-    if (_affectsCleanup(store, key)) _cleanupEpoch++;
+  Future<void> _record(String store, String key, Future<void> Function() task,
+      {bool orderedMessage = false}) {
+    final affects = _affectsCleanup(store, key);
+    if (affects) _cleanupEpoch++;
+    // putMsg has already registered the exact attachment reference. Treat any
+    // raw message write conservatively because its contents may be opaque.
+    final change = affects && !orderedMessage
+        ? _recovery.start(store, key, opaque: store == 'messages') : null;
     final id = (store, key);
     final previous = _records[id];
     final next = previous == null
@@ -214,6 +227,7 @@ class Db {
         : previous.then((_) => task(), onError: (Object _) => task());
     _records[id] = next;
     return next.whenComplete(() {
+      if (change != null) _recovery.finish(change);
       if (identical(_records[id], next)) _records.remove(id);
     });
   }
@@ -251,14 +265,18 @@ class Db {
   // Keep the write order for each message even when vault operations finish
   // out of order. An index never contains the message or its recipient.
   int _catalogRevision = 0;
+  final _refReaders = <String, int>{};
+  final _retiredRefs = <String, int>{};
   int get catalogRevision => _catalogRevision;
   final _writes = <String, Future<void>>{};
   static const _prefix = 'outbox';
-  Future<void> _ordered(String id, Future<void> Function() task) {
+  Future<void> _ordered(String id, Future<void> Function() task, {String? reference}) {
+    final change = _recovery.start('messages', id, reference: reference);
     final previous = _writes[id] ?? Future<void>.value();
     final next = previous.then((_) => task(), onError: (Object _) => task());
     _writes[id] = next;
     return next.whenComplete(() {
+      _recovery.finish(change);
       if (identical(_writes[id], next)) _writes.remove(id);
     });
   }
@@ -418,7 +436,9 @@ class Db {
     final id = m['id'] as String;
     final bytes = utf8(jsonEncode(m));
     final pending = isPendingMessage(m);
-    final catalogPeer = m['att'] is Map ? m['chatId'] as String? : null;
+    final att = m['att'];
+    final reference = att is Map ? att['attId'] : null;
+    final catalogPeer = att is Map ? m['chatId'] as String? : null;
     final file = m['deliveryRoute'] == 'xftp';
     final tracking = file && tracksFile(m);
     return _ordered(id, () async {
@@ -428,7 +448,7 @@ class Db {
       }
       if (catalogPeer != null) await _addReference(catalogPeer, id);
       if (tracking) await put('transfers', 'xf219/$id', true);
-      await putBin('messages', id, bytes, idx: m['chatId'] as String?);
+      await _putBin('messages', id, bytes, idx: m['chatId'] as String?, orderedMessage: true);
       if (m['from'] == 'system' && m['callRecord'] is Map) {
         await _indexCall(id);
       }
@@ -440,7 +460,7 @@ class Db {
       }
       if (file && !tracking) await del('transfers', 'xf219/$id');
       if (!pending && m['from'] == 'me') await del('kv', '$_prefix/$id');
-    });
+    }, reference: reference is String ? reference : null);
   }
 
   Future<void> waitForMessage(String id) async {

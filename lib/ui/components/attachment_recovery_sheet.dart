@@ -193,6 +193,7 @@ class _AttachmentRecoverySheetState extends State<AttachmentRecoverySheet>
             ] else ...[
               for (final plan in _plans)
                 RSheetText([
+                  if (plan.name.isNotEmpty) plan.name,
                   widget.core.chatOf(plan.file.peer)!.name,
                   if (plan.ts > 0 && plan.ts < 8640000000000000)
                     DateTime.fromMillisecondsSinceEpoch(plan.ts).toString().split('.').first,

@@ -471,9 +471,12 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                             XftpSources.retain(ctx, id, src.uri))
                         else -> {
                             val size = call.argument<Number>("size")?.toLong() ?: 0L
-                            val uri = XftpSources.resolve(ctx, id)
+                            val (status, uri) = XftpSources.reopen(ctx, id,
+                                call.argument<Boolean>("explicit") == true)
                             main.post {
-                                if (uri == null || size !in (XftpFile.MAX + 1)..XftpFile.MAX_TOTAL) {
+                                if (status == XftpSources.Status.PAUSED) {
+                                    result.success(mapOf("paused" to true))
+                                } else if (uri == null || size !in (XftpFile.MAX + 1)..XftpFile.MAX_TOTAL) {
                                     result.success(null)
                                 } else if (channel == null || host == null || pending != null ||
                                     picked != null || queued.isNotEmpty() || active != null) {

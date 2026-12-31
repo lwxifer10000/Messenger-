@@ -30,9 +30,10 @@ class HdDefinitionTest {
     private val video = HdDefinition()
     private var time = 0L
     private fun sample(codec: Int = 1, reason: String? = "none", bps: Long? = 7300000L,
-                       conserve: Boolean = false, fps: Int? = 59): HdDefinition.Output {
+                       conserve: Boolean = false, fps: Int? = 59,
+                       height: Int? = 1080): HdDefinition.Output {
         time += 2000L
-        return video.sample(time, codec, reason, bps, conserve, fps)
+        return video.sample(time, codec, reason, bps, conserve, fps, height)
     }
 
     @Test fun pauseAndSwitchRequireFreshSamplesAndRetainTheLowerCap() {
@@ -70,6 +71,22 @@ class HdDefinitionTest {
         repeat(5) { assertFalse(sample().full) }
         assertTrue(sample().full)
         assertEquals(HdDefinition.Output(false, 30), sample(reason = "bandwidth"))
+    }
+
+    @Test fun sensorFollowsTheSenderAndWaitsBeforeRetryingAnIgnoredPromotion() {
+        repeat(5) { assertFalse(sample(height = null).full) }
+        repeat(5) { assertFalse(sample(height = 360).full) }
+        repeat(2) { assertFalse(sample(height = 720).full) }
+        assertTrue(sample(height = 720).full)
+        assertTrue(sample(height = 720).full) // one report in flight
+        repeat(3) { assertTrue(sample(height = 1080).full) }
+        assertTrue(sample(height = 720).full)
+        assertFalse(sample(height = 720).full)
+        repeat(29) { assertFalse(sample(height = 720).full) }
+        repeat(2) { assertFalse(sample(height = 720).full) }
+        assertTrue(sample(height = 720).full)
+        assertTrue(sample(height = null).full)
+        assertFalse(sample(height = null).full)
     }
 
     @Test fun slowEncoderAndCodecChangeFallBackWithoutReopeningCamera() {

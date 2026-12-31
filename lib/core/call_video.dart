@@ -515,6 +515,7 @@ class CallVideo {
         final source = camera;
         update({'videoStats': {
           'codec': 'JPEG',
+          if (sentFps > 0) 'fps': sentFps,
           if (source is ReserveCamera && source.deviceLimited && sentFps > 0)
             'deviceLimited': true,
           'kbps': (_sentBytes * 8 / elapsed).round(),

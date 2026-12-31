@@ -28,6 +28,53 @@ HistoryRow entry(String peer, int i) => {
 };
 
 void main() {
+  test('232 group quality aggregates independently per slot and resets timing on reconnection', () async {
+    final stats = GroupCallDiagnostics()
+      ..link(1, false)
+      ..link(1, true)
+      ..link(2, true)
+      ..received(1, video: false, route: 'Wi-Fi', at: 100, sent: 20)
+      ..received(2, video: false, route: 'Tor', at: 120, sent: 420)
+      ..received(1, video: false, route: 'Wi-Fi', at: 155, sent: 60)
+      ..received(1, video: false, route: 'Wi-Fi', at: 159, sent: 60)
+      ..received(2, video: false, route: 'Tor', at: 185, sent: 460)
+      ..received(2, video: true, route: 'Tor', at: 190, sent: 465)
+      ..received(1, video: false, route: 'Tor', at: 192, sent: 120)
+      ..roundTrip(40)
+      ..roundTrip(100)
+      ..roundTrip(0)
+      ..link(2, false)
+      ..link(2, false)
+      ..link(2, true)
+      ..received(2, video: false, route: 'Tor', at: 385, sent: 490)
+      ..received(9, video: true, route: 'private', at: 140, sent: 35)
+      ..drop(1)
+      ..link(1, false);
+    final report = stats.finish('ended');
+    expect(report, {'rtt': 70, 'jitter': 20, 'audioPeers': 2, 'videoPeers': 1, 'groupDrops': 1});
+    final raw = MemoryRawStore();
+    Db open() => Db(raw, Vault(List.filled(32, 7)));
+    final db = open();
+    final record = entry('room', 2);
+    (record['callRecord'] as Map)
+      ..['group'] = true
+      ..['quality'] = report;
+    await db.putMsg(record);
+    expect(String.fromCharCodes((await raw.all('messages')).single.$2),
+        isNot(contains('audioPeers')));
+    final reopened = open();
+    final call = (await reopened.recentCalls()).single['callRecord'] as Map;
+    expect(call['quality'], report);
+    final details = callQualityDetails(call['quality']);
+    expect(details, contains(t('callGroupAudioPeers', {'n': 2})));
+    expect(details, contains(t('callGroupVideoPeers', {'n': 1})));
+    expect(details, contains(t('callGroupDrops', {'n': 1})));
+    expect(callQualityDetails({'audioPeers': 4, 'videoPeers': -1, 'groupDrops': 'secret'}), '');
+    expect(GroupCallDiagnostics().finish('cancelled'), isNull);
+    await reopened.delMsg('record2');
+    expect(await open().recentCalls(), isEmpty);
+  });
+
   test('quality stays with its encrypted row and only uses bounded fields', () async {
     final raw = MemoryRawStore();
     Db open() => Db(raw, Vault(List.filled(32, 7)));

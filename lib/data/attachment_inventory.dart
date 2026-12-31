@@ -110,6 +110,67 @@ class FileSummary {
   final recent = <AttachmentInfo>[];
 }
 
+// Small galleries need no scratch file. Beyond this limit Android indexes
+// exact membership in bounded batches. Never use a probabilistic filter for
+// duplicate accounting, and never keep a scan alive across cancellation.
+class _GallerySeen {
+  factory _GallerySeen(RawStore raw) {
+    final mesh = raw is NativeRawStore ? raw._mesh : null;
+    return _GallerySeen._(mesh is MeshBridge ? mesh : null);
+  }
+
+  _GallerySeen._(this._bridge);
+  final MeshBridge? _bridge;
+  final _local = <String>{};
+  String? _token;
+  bool _fallback = false;
+  static const capacity = 1152;
+
+  Future<List<bool>> mark(List<String> ids) async {
+    final bridge = _bridge;
+    if (bridge == null || _fallback || (_token == null && _local.length + ids.length <= capacity)) {
+      return [for (final id in ids) !_local.add(id)];
+    }
+    if (_token == null) {
+      final token = _token = hex(random(16));
+      try {
+        final batch = <String>[];
+        var start = true;
+        for (final id in _local) {
+          batch.add(id);
+          if (batch.length == _refBatch) {
+            await bridge.dbGallerySeen(token, batch, start: start);
+            batch.clear();
+            start = false;
+          }
+        }
+        if (batch.isNotEmpty) await bridge.dbGallerySeen(token, batch, start: start);
+        final result = await bridge.dbGallerySeen(token, ids);
+        _local.clear();
+        return result;
+      } catch (_) {
+        // If Android cannot allocate scratch space, the exact in-memory
+        // set still contains every ID. Preserve the existing gallery path.
+        await close();
+        _token = null;
+        _fallback = true;
+        return [for (final id in ids) !_local.add(id)];
+      }
+    }
+    return bridge.dbGallerySeen(_token!, ids);
+  }
+
+  Future<void> close() async {
+    final token = _token;
+    if (token == null) return;
+    try {
+      await _bridge!.dbGalleryClose(token);
+    } catch (_) {
+      // Engine teardown also releases session-local temporary databases.
+    }
+  }
+}
+
 extension AttachmentInventory on Db {
   // Availability and transfer markers can change without rewriting the
   // message. Never reuse positions from the missing filter across that change.
@@ -156,72 +217,87 @@ extension AttachmentInventory on Db {
   }) async {
     final result = FileSummary();
     final missingOnly = transfer == 'missing';
-    final blobs = <String>{};
+    final blobs = _GallerySeen(_raw);
     final terms = query.toLowerCase().split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
     final window = AttachmentWindow(limit, largestFirst: largestFirst, oldestFirst: oldestFirst);
     if (!current()) return null;
     final pages = pageIds == null ? _filePages(peer, current)
         : _indexedPage(peer, pageIds, current);
-    await for (final page in pages) {
-      if (!current()) return null;
-      for (final file in page) {
-        final id = file.id;
-        if ((!missingOnly && file.missing) || deleting.contains(id) || hidden(id)) continue;
-        final stored = file.blob;
-        if (missingOnly) {
-          // A blob may have been restored without a message rewrite.
-          if (!file.recoverable || stored == null || await has('blobs', stored) ||
-              await has('transfers', 'send/$id') || await has('transfers', 'xf219/$id') ||
-              await has('kv', 'outbox/$id')) {
+    try {
+      await for (final page in pages) {
+        if (!current()) return null;
+        final visible = <_GalleryFile>[];
+        for (final file in page) {
+          final id = file.id;
+          if ((!missingOnly && file.missing) || deleting.contains(id) || hidden(id)) continue;
+          final stored = file.blob;
+          if (missingOnly) {
+            // A blob may have been restored without a message rewrite.
+            if (!file.recoverable || stored == null || await has('blobs', stored) ||
+                await has('transfers', 'send/$id') || await has('transfers', 'xf219/$id') ||
+                await has('kv', 'outbox/$id')) {
+              continue;
+            }
+            if (!current()) return null;
+            if (deleting.contains(id) || hidden(id)) continue;
+          }
+          visible.add(file);
+        }
+        final refs = [for (final file in visible) ?file.blob];
+        final flags = refs.isEmpty ? const <bool>[] : await blobs.mark(refs);
+        if (!current()) return null;
+        var index = 0;
+        for (final file in visible) {
+          final id = file.id;
+          final stored = file.blob;
+          final size = file.size;
+          final duplicate = stored != null && flags[index++];
+          if (deleting.contains(id) || hidden(id)) continue;
+          final incoming = file.incoming;
+          result.count++;
+          if (duplicate) {
+            result.repeated++;
+          } else {
+            result.bytes += size;
+          }
+          if (incoming) {
+            result.received += size;
+          } else {
+            result.sent += size;
+          }
+          final timestamp = file.ts;
+          final type = file.kind;
+          final phase = missingOnly ? 'missing' : file.phase;
+          if (timestamp < since || size < minBytes ||
+              (transfer != null && phase != transfer) ||
+              (kind != null && kind != type)) {
             continue;
           }
-          if (!current()) return null;
-          if (deleting.contains(id) || hidden(id)) continue;
+          if (after != null && compareFilePosition(largestFirst ? size : timestamp, id,
+              after.$1, after.$2, oldestFirst: !largestFirst && oldestFirst) <= 0) {
+            continue;
+          }
+          final name = file.name;
+          if (terms.isNotEmpty && !terms.every(name.toLowerCase().contains)) continue;
+          result.matches++;
+          final AttachmentInfo item = (peer: peer, id: id, kind: type, name: name,
+              size: size, ts: timestamp, transfer: phase,
+              incoming: incoming, repeated: duplicate, blob: stored);
+          if (visit != null) {
+            if (!current()) return null;
+            await visit(item);
+          }
+          // Merge directly into a single bounded catalog across conversations.
+          // A late chat can contribute the whole top page, even if prior
+          // conversations have already filled the window.
+          order?.add(item);
+          merged?.add(item);
+          window.add(item);
         }
-        final size = file.size;
-        final duplicate = stored != null && !blobs.add(stored);
-        final incoming = file.incoming;
-        result.count++;
-        if (duplicate) {
-          result.repeated++;
-        } else {
-          result.bytes += size;
-        }
-        if (incoming) {
-          result.received += size;
-        } else {
-          result.sent += size;
-        }
-        final timestamp = file.ts;
-        final type = file.kind;
-        final phase = missingOnly ? 'missing' : file.phase;
-        if (timestamp < since || size < minBytes ||
-            (transfer != null && phase != transfer) ||
-            (kind != null && kind != type)) {
-          continue;
-        }
-        if (after != null && compareFilePosition(largestFirst ? size : timestamp, id,
-            after.$1, after.$2, oldestFirst: !largestFirst && oldestFirst) <= 0) {
-          continue;
-        }
-        final name = file.name;
-        if (terms.isNotEmpty && !terms.every(name.toLowerCase().contains)) continue;
-        result.matches++;
-        final AttachmentInfo item = (peer: peer, id: id, kind: type, name: name,
-            size: size, ts: timestamp, transfer: phase,
-            incoming: incoming, repeated: duplicate, blob: stored);
-        if (visit != null) {
-          if (!current()) return null;
-          await visit(item);
-        }
-        // Merge directly into a single bounded catalog across conversations.
-        // A late chat can contribute the whole top page, even if prior
-        // conversations have already filled the window.
-        order?.add(item);
-        merged?.add(item);
-        window.add(item);
+        await Future<void>.delayed(Duration.zero);
       }
-      await Future<void>.delayed(Duration.zero);
+    } finally {
+      await blobs.close();
     }
     if (!current()) return null;
     result.recent.addAll(window.ordered);

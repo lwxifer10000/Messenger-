@@ -1,17 +1,89 @@
 part of 'app_database.dart';
 
+// Watches cover only active reviews. Store opaque IDs for the lifetime of a
+// write, never a global history of message revisions or a retained payload.
+class _RecoveryChange {
+  _RecoveryChange(this.store, this.key, {this.reference, this.opaque = false});
+  final String store, key;
+  final String? reference;
+  final bool opaque;
+
+  bool affects(LocalAttachment file) => switch (store) {
+    // Match new references in *any* chat, including hidden ones. Raw writes
+    // without a typed putMsg snapshot must invalidate every active review.
+    'messages' => opaque || key == file.id || reference == file.blob,
+    'blobs' => key == file.blob,
+    'chunks' => key.startsWith('${file.blob}/'),
+    'transfers' => key == 'send/${file.id}' || key == 'xf219/${file.id}',
+    'kv' => key == 'pending' || key == 'outbox/${file.id}',
+    _ => false,
+  };
+}
+
+class _RecoveryWatch {
+  _RecoveryWatch(this.file);
+  final LocalAttachment file;
+  bool valid = true;
+}
+
+class _RecoveryWrites {
+  // Multiple Db handles can address the same store. Registrations never keep
+  // a dismissed dialog, account, archive, or abandoned review alive.
+  static final _stores = Expando<_RecoveryWrites>();
+  static _RecoveryWrites forStore(RawStore raw) {
+    final Object owner = raw is NativeRawStore ? raw._mesh : raw;
+    return _stores[owner] ??= _RecoveryWrites();
+  }
+
+  final _pending = <_RecoveryChange>{};
+  final _watchers = <WeakReference<_RecoveryWatch>>{};
+
+  bool busy(LocalAttachment file) => _pending.any((op) => op.affects(file));
+
+  _RecoveryWatch? watch(LocalAttachment file) {
+    if (busy(file)) return null;
+    _watchers.removeWhere((ref) => ref.target?.valid != true);
+    final watch = _RecoveryWatch(file);
+    _watchers.add(WeakReference(watch));
+    return watch;
+  }
+
+  void invalidate(_RecoveryChange op) {
+    if (_watchers.isEmpty) return;
+    _watchers.removeWhere((ref) {
+      final watch = ref.target;
+      if (watch == null || !watch.valid) return true;
+      if (!op.affects(watch.file)) return false;
+      watch.valid = false;
+      return true;
+    });
+  }
+
+  _RecoveryChange start(String store, String key, {String? reference, bool opaque = false}) {
+    final op = _RecoveryChange(store, key, reference: reference, opaque: opaque);
+    invalidate(op);
+    _pending.add(op);
+    return op;
+  }
+
+  void finish(_RecoveryChange op) => _pending.remove(op);
+}
+
 /// No password, archive path or attachment plaintext is kept while the user
 /// decides whether to add these authenticated attachments.
 class AttachmentRecovery {
-  AttachmentRecovery._(this._db, this._epoch, this.file, this.ts, this._sealed, this._revision);
+  AttachmentRecovery._(this._db, this._watch, this._name, this.ts, this._sealed, this._revision);
   final Db _db;
-  final int _epoch, ts;
-  final LocalAttachment file;
+  final _RecoveryWatch _watch;
+  final int ts;
+  LocalAttachment get file => _watch.file;
+  String _name;
+  String get name => current ? _name : '';
   final Uint8List _sealed, _revision;
-  bool _closed = false;
-  bool get current => !_closed && _epoch == _db._cleanupEpoch;
+  bool get current => _watch.valid && !_db.deleting.contains(file.id);
   void discard() {
-    _closed = true;
+    _watch.valid = false;
+    _name = '';
     _sealed.fillRange(0, _sealed.length, 0);
   }
 
@@ -38,12 +110,13 @@ extension RecoverLocalAttachment on Db {
   /// Only completed local attachments with a missing payload may be added.
   /// The message and the current account must already exist.
   Future<HistoryRow?> recoveryRequest(LocalAttachment file,
-      {required bool Function() current}) => _recoveryRequest(file, null, current);
+      {required bool Function() current}) async =>
+          (await _recoveryRequest(file, null, current))?.request;
 
-  Future<HistoryRow?> _recoveryRequest(LocalAttachment file, Uint8List? revision,
+  Future<({HistoryRow request, String name})?> _recoveryRequest(LocalAttachment file, Uint8List? revision,
       bool Function() current) async {
     if (!current() || !AttachmentRecovery.selectable([file]) ||
-        deleting.contains(file.id) || !_settled) {
+        deleting.contains(file.id) || _recovery.busy(file) || _writes.containsKey(file.id)) {
       return null;
     }
     final row = await _completed(file, allowMissing: true, revision: revision);
@@ -53,30 +126,43 @@ extension RecoverLocalAttachment on Db {
     }
     final att = row['att'] as Map;
     if (att['kind'] is! String) return null;
-    return {
+    // The local name never goes to the archive picker or the match request.
+    final name = att['name'];
+    return (request: <String, Object?>{
       'id': file.id, 'peer': file.peer, 'blob': file.blob, 'size': file.size,
       'from': row['from'], 'kind': att['kind'], 'ts': row['ts'],
-    };
+    }, name: documentName(name is String
+        ? name.replaceAll(RegExp(r'[\u061c\u2028\u2029]'), '') : null));
   }
 
   /// Android has checked the archive and matched its identity and original
   /// message. Require the exact active vault key and blob ID as well.
   Future<AttachmentRecovery?> reviewRecovery(LocalAttachment file,
       HistoryRow request, Uint8List sealed, {required bool Function() current}) async {
-    final epoch = _cleanupEpoch;
-    bool valid() => current() && epoch == _cleanupEpoch && _settled;
+    if (!current() || !AttachmentRecovery.selectable([file])) return null;
+    final watch = _recovery.watch(file);
+    if (watch == null) return null;
+    return _reviewRecovery(watch, request, sealed, current);
+  }
+
+  Future<AttachmentRecovery?> _reviewRecovery(_RecoveryWatch watch,
+      HistoryRow request, Uint8List sealed, bool Function() current) async {
+    final file = watch.file;
+    bool valid() => current() && watch.valid && !deleting.contains(file.id);
     if (!valid() || sealed.length != file.size + 28) return null;
     final revision = await _raw.get('messages', file.id);
     if (!valid() || revision == null) return null;
     final match = await _recoveryRequest(file, revision, valid);
-    if (match == null || !match.keys.every((key) => match[key] == request[key]) || !valid()) {
+    if (match == null ||
+        !match.request.keys.every((key) => match.request[key] == request[key]) || !valid()) {
       return null;
     }
     final candidate = Uint8List.fromList(sealed);
     final bytes = await _vault.open(candidate, _aad('blobs', file.blob));
     try {
       if (!valid() || bytes.length != file.size) return null;
-      return AttachmentRecovery._(this, epoch, file, match['ts'] as int, candidate, revision);
+      return AttachmentRecovery._(this, watch, match.name,
+          match.request['ts'] as int, candidate, revision);
     } finally {
       bytes.fillRange(0, bytes.length, 0);
     }
@@ -91,15 +177,22 @@ extension RecoverLocalAttachment on Db {
   }) async {
     if (!current() || !AttachmentRecovery.selectable(selection)) return const [];
     final files = List<LocalAttachment>.of(selection);
+    final watched = <_RecoveryWatch>[];
+    for (final file in files) {
+      final watch = _recovery.watch(file);
+      if (watch == null) return const [];
+      watched.add(watch);
+    }
+    bool valid() => current() && watched.every((watch) => watch.valid);
     final requests = <String, HistoryRow>{};
     for (final file in files) {
-      final match = await recoveryRequest(file, current: current);
-      if (match == null || !current()) return const [];
+      final match = await recoveryRequest(file, current: valid);
+      if (match == null || !valid()) return const [];
       requests[file.id] = match;
     }
     final single = files.length == 1;
     final report = await inspect(single ? requests.values.single : {'files': requests.values.toList()});
-    if (!current() || report['verified'] != true || report.containsKey('trial')) return const [];
+    if (!valid() || report['verified'] != true || report.containsKey('trial')) return const [];
     final payloads = single ? {files.single.id: report['sealedBlob']} : report['sealedBlobs'];
     if (payloads is! Map || payloads.isEmpty || !payloads.keys.every(requests.containsKey)) {
       return const [];
@@ -108,22 +201,23 @@ extension RecoverLocalAttachment on Db {
     var reviewed = false;
     try {
       // Authenticate sequentially so there is at most one plaintext in flight.
-      for (final file in files) {
+      for (final watch in watched) {
+        final file = watch.file;
         if (!payloads.containsKey(file.id)) continue;
         final encoded = payloads[file.id];
-        if (!current() || encoded is! String || encoded.length > ((file.size + 30) ~/ 3) * 4) {
+        if (!valid() || encoded is! String || encoded.length > ((file.size + 30) ~/ 3) * 4) {
           return const [];
         }
         final sealed = unb64(encoded);
         try {
-          final plan = await reviewRecovery(file, requests[file.id]!, sealed, current: current);
+          final plan = await _reviewRecovery(watch, requests[file.id]!, sealed, valid);
           if (plan == null) return const [];
           plans.add(plan);
         } finally {
           sealed.fillRange(0, sealed.length, 0);
         }
       }
-      if (!current() || !plans.every((p) => p.current)) return const [];
+      if (!valid() || !plans.every((p) => p.current)) return const [];
       reviewed = true;
       return List.unmodifiable(plans);
     } finally {
@@ -144,9 +238,8 @@ extension RecoverLocalAttachment on Db {
       {required bool Function() current}) async {
     final plans = List<AttachmentRecovery>.of(selection);
     if (!AttachmentRecovery.selectable([for (final p in plans) p.file])) return false;
-    bool valid() => current() && plans.every((p) => p.current && identical(p._db, this) &&
-        !deleting.contains(p.file.id));
-    bool checking() => valid() && _settled;
+    bool valid() => current() && plans.every((p) => p.current && identical(p._db, this));
+    bool checking() => valid() && plans.every((p) => !_writes.containsKey(p.file.id));
     if (!checking()) return false;
     final blobs = {for (final p in plans) p.file.blob};
     final exclusive = await _exclusive(blobs, checking);
@@ -171,13 +264,12 @@ extension RecoverLocalAttachment on Db {
           expected: plan._revision, updated: message));
     }
 
-    // _settled was checked synchronously. Reserve every message queue together
-    // before yielding, so a later edit waits for this transaction as a unit.
+    // Reserve the selected queues synchronously. Other conversations remain
+    // writable, while a later edit waits for this transaction as a unit.
     var inserted = false;
     late final Future<void> commit;
     commit = Future<void>.microtask(() async {
-      if (!valid() || _writes.length != writes.length ||
-          writes.any((row) => !identical(_writes[row.id], commit))) {
+      if (!valid() || writes.any((row) => !identical(_writes[row.id], commit))) {
         return;
       }
       final raw = _raw;
@@ -197,6 +289,9 @@ extension RecoverLocalAttachment on Db {
         ]);
       }
       if (!inserted) return;
+      for (final row in writes) {
+        _recovery.invalidate(_RecoveryChange('blobs', row.key));
+      }
       _cleanupEpoch++;
       _catalogRevision++;
       for (final entry in updates.entries) {

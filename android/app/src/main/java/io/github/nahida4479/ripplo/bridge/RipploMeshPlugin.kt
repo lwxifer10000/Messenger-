@@ -52,6 +52,7 @@ import io.github.nahida4479.ripplo.data.BackupFormat
 import io.github.nahida4479.ripplo.data.Inbox
 import io.github.nahida4479.ripplo.data.BackupInspection
 import io.github.nahida4479.ripplo.data.NativeStore
+import io.github.nahida4479.ripplo.data.GallerySeen
 import io.github.nahida4479.ripplo.mesh.MeshEngine
 import io.github.nahida4479.ripplo.mesh.MeshService
 import io.github.nahida4479.ripplo.mesh.PersistentInboxPolicy
@@ -204,6 +205,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         "dbAll" to ::dbAll,
         "dbByIdx" to ::dbByIdx,
         "dbFileVersions" to ::dbFileVersions,
+        "dbGallerySeen" to ::dbGallerySeen,
         "dbCount" to ::dbCount,
         "authAvailable" to ::authAvailable,
         "authenticate" to ::authenticate,
@@ -302,6 +304,10 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        storeExec.execute {
+            galleryScans.values.forEach { runCatching { it.close() } }
+            galleryScans.clear()
+        }
         alertHandler.removeCallbacks(nextDrain)
         alertHandler.removeCallbacksAndMessages(inboxRetryTag)
         alertHandler.removeCallbacks(idleCheck)
@@ -1717,7 +1723,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
 
     private fun dbGet(call: Call) {
         run(storeExec, call) {
-            val v = db().get(need(call, "store"), need(call, "key"))
+            val v = db().get(need(call, "store"), need(call, "key"), call.getBoolean("galleryHeader", false))
             val r = JSONObject()
             r.put("value", v ?: JSONObject.NULL)
             r
@@ -1743,6 +1749,28 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
 
     private fun dbAll(call: Call) {
         run(storeExec, call) { rowsResult(db().all(need(call, "store"))) }
+    }
+
+    private val galleryScans = mutableMapOf<String, GallerySeen>()
+
+    private fun dbGallerySeen(call: Call) {
+        run(storeExec, call) {
+            val token = need(call, "token")
+            require(token.matches(Regex("[a-f0-9]{32}")))
+            if (call.getBoolean("close", false)) {
+                galleryScans.remove(token)?.close()
+                return@run null
+            }
+            val ids = requireNotNull(call.getArray("ids"))
+            require(ids.length() in 1..192)
+            if (call.getBoolean("start", false)) {
+                require(!galleryScans.containsKey(token))
+                galleryScans[token] = GallerySeen(context)
+            }
+            val index = requireNotNull(galleryScans[token])
+            val repeated = index.mark(List(ids.length()) { ids.getString(it) })
+            JSONObject().put("repeated", JSONArray(repeated))
+        }
     }
 
     private fun dbFileVersions(call: Call) {

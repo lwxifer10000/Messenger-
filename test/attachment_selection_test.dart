@@ -41,7 +41,7 @@ void main() {
     inspections++;
     final matches = request['files'] as List<HistoryRow>;
     expect(matches.map((m) => m['id']), files.map((f) => f.id));
-    expect(matches.any((m) => m.containsKey('text')), isFalse);
+    expect(matches.any((m) => m.containsKey('text') || m.containsKey('name')), isFalse);
     return {'verified': true, 'sealedBlobs': encrypted};
   }
 
@@ -172,6 +172,92 @@ void main() {
     expect(await db.get('messages', files.first.id), changed);
     expect(await db.getBin('blobs', files.last.blob), Uint8List(3));
     expect(await db.has('blobs', files.first.blob), isFalse);
+  });
+
+  test('232 out-of-chat traffic during review and confirmation leaves the selection valid', () async {
+    HistoryRow text(String id) => {
+      'id': id, 'chatId': 'other', 'from': 'other', 'status': 'received',
+      'ts': 52, 'text': 'Unrelated message',
+    };
+    final plans = await db.reviewSelection(files, current: current, inspect: (match) async {
+      await db.putMsg(text('other.one'));
+      return inspect(match);
+    });
+    expect(plans, hasLength(2));
+    await db.putMsg(text('other.two'));
+    expect(plans.every((p) => p.current), isTrue);
+    final entered = Completer<void>(), release = Completer<void>();
+    raw.nextSnapshot = () async {
+      entered.complete();
+      await release.future;
+    };
+    final incoming = db.putMsg(text('other.pending'));
+    await entered.future;
+    try {
+      expect(await db.restoreSelection(plans, current: current), isTrue);
+    } finally {
+      release.complete();
+      await incoming;
+    }
+    expect(inspections, 1);
+    expect(await db.get('messages', 'other.pending'), text('other.pending'));
+    for (final plan in plans) {
+      expect(await db.getBin('blobs', plan.file.blob), payload);
+      expect(plan.current, isFalse);
+      plan.discard();
+    }
+  });
+
+  test('232 adding a hidden alias or editing the target cannot bypass the review', () async {
+    final other = Db(raw, vault);
+    final shared = {
+      ...message(files.last), 'id': 'hidden.message', 'chatId': 'private',
+    };
+    final changed = await db.reviewSelection(files, current: current, inspect: (match) async {
+      await other.putMsg({...message(files.last), 'text': 'another caption'});
+      return inspect(match);
+    });
+    expect(changed, isEmpty);
+    final plans = await review();
+    final pending = other.putMsg(shared);
+    expect(plans.last.current, isFalse);
+    expect(await db.restoreSelection(plans, current: current), isFalse);
+    await pending;
+    db.hideDeleting({'hidden.message'});
+    final refreshed = await review();
+    expect(refreshed, hasLength(2));
+    expect(await db.restoreSelection(refreshed, current: current), isFalse);
+    for (final f in files) {
+      expect(await db.has('blobs', f.blob), isFalse);
+    }
+  });
+
+  test('232 queues, partial downloads and unclassified writes still invalidate a plan', () async {
+    for (final (store, key) in [
+      ('transfers', 'send/p.msg'), ('transfers', 'xf219/p.msg'),
+      ('kv', 'outbox/p.msg'), ('chunks', 'first/0'), ('blobs', 'first'),
+    ]) {
+      final plans = await review();
+      await db.put(store, key, true);
+      await db.del(store, key);
+      expect(plans.first.current, isFalse, reason: key);
+      expect(plans.last.current, isTrue, reason: key);
+      expect(await db.restoreSelection(plans, current: current), isFalse);
+    }
+    final plans = await review();
+    await db.put('messages', 'raw', {'id': 'raw', 'chatId': 'hidden'});
+    expect(plans.every((p) => !p.current), isTrue);
+  });
+
+  test('232 review labels come only from the locally authenticated row', () async {
+    final row = message(files.first);
+    (row['att'] as Map)['name'] = 'private/secret\\doc\u202eument\n.pdf';
+    await db.putMsg(row);
+    final plans = await review();
+    expect(plans.first.name, 'document.pdf');
+    expect(plans.last.name, 'attachment.bin');
+    plans.first.discard();
+    expect(plans.first.name, isEmpty);
   });
 
   test('231 invalid, duplicate or unbounded selections never launch the picker', () async {

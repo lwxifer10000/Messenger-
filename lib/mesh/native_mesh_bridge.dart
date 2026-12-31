@@ -1117,6 +1117,26 @@ class MeshBridge
   Future<List<(String, Uint8List)>> dbAll(String store) async =>
       _rows(_map(await _call('dbAll', {'store': store}))['rows']);
 
+  Future<List<bool>> dbGallerySeen(String token, List<String> ids, {bool start = false}) async {
+    final result = _map(await _call('dbGallerySeen', {
+      'token': token, 'ids': ids, if (start) 'start': true,
+    }));
+    final repeated = List<bool>.from(result['repeated'] as List);
+    if (repeated.length != ids.length) throw const FormatException('Invalid duplicate flags');
+    return repeated;
+  }
+
+  Future<void> dbGalleryClose(String token) async {
+    await _call('dbGallerySeen', {'token': token, 'close': true});
+  }
+
+  Future<Uint8List?> dbGalleryHeader(String key) async {
+    final data = _map(await _call('dbGet', {
+      'store': 'kv', 'key': key, 'galleryHeader': true,
+    }))['value'];
+    return data == null ? null : unb64(data as String);
+  }
+
   Future<List<String>> dbFileVersions(String peer, List<String> ids) async {
     final result = _map(await _call('dbFileVersions', {'peer': peer, 'ids': ids}));
     final versions = List<String>.from(result['versions'] as List);

@@ -31,7 +31,7 @@ internal class DirectCamera(
     private val pressure = HdCapturePressure()
     @Volatile var captureFps = 0
         private set
-    @Volatile var fullCapture = false
+    @Volatile var supportsFull = false
         private set
     private val conservative = mutableSetOf<Boolean>()
     private var requestedFront = true
@@ -101,11 +101,18 @@ internal class DirectCamera(
         if (captureFps != fps && allowed() && active.adjust(range)) captureFps = fps
     }
 
+    // Capability is independent of the current sensor resolution. Start
+    // every lens at HD and follow the sender after it proves it can use FHD.
+    @Synchronized fun setDefinition(full: Boolean) {
+        if (!allowed() || switching || !supportsFull) return
+        fast?.resize(full && captureFps == HdProfile.FPS && !pressure.reduced && allowFull())
+    }
+
     // Some vendor camera HALs advertise 60 Hz but reject it in a call.
     // Retry once at 30 without renegotiating or stopping the voice track.
     private fun recover(id: Int) = dispatch {
         if (id == ticket && allowed()) {
-            if ((fullCapture || captureFps > HdProfile.BASE_FPS) && conservative.add(currentFront)) {
+            if ((supportsFull || captureFps > HdProfile.BASE_FPS) && conservative.add(currentFront)) {
                 setEnabled(false)
                 if (allowed()) runCatching { setEnabled(true) }.onFailure { fail() }
             } else fail()
@@ -147,7 +154,7 @@ internal class DirectCamera(
             ticket++
             switching = false
             pressure.pause()
-            fullCapture = false
+            supportsFull = false
             captureFps = 0
             fast?.close()
             fast = null
@@ -171,9 +178,9 @@ internal class DirectCamera(
             try {
                 val startRange = if (pressure.reduced) chosen.reduced ?: chosen.fast else chosen.fast
                 captureFps = HdProfile.normalRate(startRange.upper)
-                fullCapture = chosen.full && !pressure.reduced && allowFull()
-                val session = FastCamera(context, chosen.name, currentFront, fullCapture, startRange,
-                    helper, requireNotNull(observer)) { recover(id) }
+                supportsFull = chosen.full
+                val session = FastCamera(context, chosen.name, currentFront, startRange,
+                    helper, requireNotNull(observer), allowed) { recover(id) }
                 fast = session
                 session.start()
             } catch (_: Exception) { recover(id) }

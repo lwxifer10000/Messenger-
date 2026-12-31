@@ -114,6 +114,15 @@ class XftpQueue {
   void Function()? onStop;
   void Function(bool)? onPause;
   bool cancelled = false;
+  bool _interrupted = false;
+
+  // A lifecycle interruption may defer work. It must never undo a user stop.
+  void interrupt() {
+    if (_stopped) return;
+    _interrupted = true;
+    stop();
+  }
+
   void cancel() {
     cancelled = true;
     stop();
@@ -230,10 +239,44 @@ class XftpTransfers {
   XftpQueue? _automatic;
   bool _checkingSources = false;
   Set<String>? _remainingSources;
+  final _pausedSources = <String, String>{};
+  final _resumeRequests = <String>{};
   int _nextSourceCheck = 0;
   void checkVisibility() {
-    if (_automatic != null && !_canRestart) _automatic?.stop();
+    final queue = _automatic;
+    if (queue == null) {
+      if (_nextSourceCheck == 0 && _remainingSources?.isNotEmpty == true) _tryRestart();
+      return;
+    }
+    if (!_canRestart || !queue.active) queue.interrupt();
   }
+  bool pausedSource(String peer, XftpPart part) => _pausedSources[part.at(0).id] == peer;
+
+  // Only an explicit tap may release a persisted pause. Revalidate the
+  // account, permission, history and file in the same path as a cold start.
+  bool resumePaused(Msg anchor) {
+    final part = XftpPart.fromRow(anchor)?.at(0);
+    if (part == null || !pausedSource(anchor.chatId, part) || anchor.from != 'me' ||
+        anchor.unsent || _core.db.deleting.contains(anchor.id) ||
+        !_canRestart || !available(anchor.chatId) || _series.isNotEmpty ||
+        _core.documents.busy || !_resumeRequests.add(part.id)) {
+      return false;
+    }
+    _remainingSources?.add(part.id);
+    _nextSourceCheck = 0;
+    _tryRestart();
+    return true;
+  }
+
+  Future<void> stopPaused(Msg anchor) async {
+    final part = XftpPart.fromRow(anchor)?.at(0);
+    if (part == null || !pausedSource(anchor.chatId, part) ||
+        anchor.from != 'me' || sending(part) != null) {
+      return;
+    }
+    await _forgetSource(part.id);
+  }
+
   bool _sliced(String peer) => _slicePeers[peer] != null &&
       _slicePeers[peer] == _core.contactOf(peer)?.ik;
   int partCount(String peer, int size, {Msg? resume}) =>
@@ -457,6 +500,7 @@ class XftpTransfers {
     String? owner;
     String? source;
     var recorded = resume != null;
+    var retained = automatic;
     try {
       if (size < 1 || size > XftpPart.maxSize) {
         throw const SxException('xftpLimit');
@@ -480,7 +524,10 @@ class XftpTransfers {
         if (counted != null) work.total += first.count - counted;
         source = first.id;
         _remainingSources?.remove(first.id);
-        work.onPause = (paused) => fire(_pauseSource(first.id, token, paused));
+        work.onPause = (paused) {
+          if (retained) _markPaused(first.id, peer, paused);
+          fire(_pauseSource(first.id, token, paused));
+        };
         work.onStop = () {
           if (work.cancelled) fire(_forgetSource(first.id));
           fire(_core.documents.discard(token));
@@ -515,8 +562,13 @@ class XftpTransfers {
         plan ??= XftpCheckpoint.create(peer, first, hashes);
         if (!automatic) {
           if (original != null) await _forgetSource(first.id);
-          if (retain && current()) await _retainSource(peer, first.id, token, current);
-          if (work.paused) await _pauseSource(first.id, token, true);
+          if (retain && current()) {
+            retained = await _retainSource(peer, first.id, token, current);
+          }
+          if (work.paused) {
+            if (retained) _markPaused(first.id, peer, true);
+            await _pauseSource(first.id, token, true);
+          }
         }
       }
       final count = first?.count ?? 1;
@@ -534,6 +586,7 @@ class XftpTransfers {
             // The final SDK command already owns its durable identity.
             // Housekeeping cannot turn it into a failed send.
             try {
+              retained = false;
               if (source != null) await _forgetSource(source);
               await db.del('kv', owner);
             } catch (_) {
@@ -551,8 +604,12 @@ class XftpTransfers {
       work.verifying = false;
       if (owner != null && identical(_series[owner], work)) {
         _series.remove(owner);
-        if (source != null && !session.closed && !recorded && retain) {
-          await _forgetSource(source);
+        if (source != null && !session.closed && retained && !work.cancelled) {
+          if (!recorded) {
+            await _forgetSource(source);
+          } else if (work._interrupted || (automatic && !work.stopped && !work.current())) {
+            _deferSource(source);
+          }
         }
       }
       await _core.documents.discard(token);
@@ -1443,6 +1500,8 @@ class XftpTransfers {
     _series.clear();
     _slicePeers.clear();
     _remainingSources = null;
+    _pausedSources.clear();
+    _resumeRequests.clear();
     _nextSourceCheck = 0;
     _automatic = null;
     _wake?.cancel();

@@ -30,14 +30,30 @@ internal object XftpSources {
         return false
     }
 
-    @Synchronized fun resolve(ctx: Context, id: String, active: Boolean = true): Uri? {
+    // A paused lease is still valid. Do not expose the URI or clear the pause
+    // until the user actually chooses to resume this series.
+    internal enum class Status { MISSING, PAUSED, READY }
+    internal fun status(hasGrant: Boolean, age: Long, paused: Boolean, explicit: Boolean): Status =
+        when {
+            !hasGrant || age !in 0L until TTL -> Status.MISSING
+            paused && !explicit -> Status.PAUSED
+            else -> Status.READY
+        }
+
+    @Synchronized fun reopen(ctx: Context, id: String, explicit: Boolean): Pair<Status, Uri?> {
+        val grant = lookup(ctx, id) ?: return Status.MISSING to null
+        val decision = status(grant.isReadPermission, System.currentTimeMillis() - grant.persistedTime,
+            prefs(ctx).getBoolean("pause/$id", false), explicit)
+        return decision to grant.uri.takeIf { decision == Status.READY }
+    }
+
+    private fun lookup(ctx: Context, id: String): android.content.UriPermission? {
         if (!valid.matches(id)) return null
         val hash = prefs(ctx).getString(id, null) ?: return null
         if (active && prefs(ctx).getBoolean("pause/$id", false)) return null
         return ctx.contentResolver.persistedUriPermissions.firstOrNull {
-            it.isReadPermission && (!active || System.currentTimeMillis() - it.persistedTime in 0..TTL) &&
-                code(it.uri, it.persistedTime) == hash
-        }?.uri
+            it.isReadPermission && code(it.uri, it.persistedTime) == hash
+        }
     }
 
     @Synchronized fun pause(ctx: Context, id: String, paused: Boolean) {
@@ -48,16 +64,13 @@ internal object XftpSources {
 
     @Synchronized fun forget(ctx: Context, id: String) {
         if (!valid.matches(id) || !prefs(ctx).contains(id)) return
-        resolve(ctx, id, false)?.let { ctx.contentResolver.releasePersistableUriPermission(it, READ) }
+        lookup(ctx, id)?.let { ctx.contentResolver.releasePersistableUriPermission(it.uri, READ) }
         prefs(ctx).edit().remove(id).remove("pause/$id").commit()
     }
 
     @Synchronized fun expire(ctx: Context) {
         for (id in prefs(ctx).all.keys.filter { valid.matches(it) }) {
-            val uri = resolve(ctx, id, false)
-            if (uri == null || ctx.contentResolver.persistedUriPermissions.none {
-                    it.uri == uri && System.currentTimeMillis() - it.persistedTime in 0..TTL
-                }) forget(ctx, id)
+            if (reopen(ctx, id, false).first == Status.MISSING) forget(ctx, id)
         }
     }
 }

@@ -988,7 +988,7 @@ class ChatViewState extends State<ChatView> {
 
   void _refreshVisibility() {
     if (widget.lock?.locked == true) {
-      _xfQueue?.stop();
+      _xfQueue?.interrupt();
       _interruptVoice();
       if (mounted &&
           (tool == 'xftpConfirm' || tool == 'location' || choosingAttachment)) {
@@ -1090,7 +1090,13 @@ class ChatViewState extends State<ChatView> {
 
   void _onState() {
     final queue = _xfQueue;
-    if (queue != null && !queue.active) queue.stop();
+    if (queue != null && !queue.active) {
+      if (st.call != null || st.lockedCall || widget.lock?.locked == true) {
+        queue.interrupt();
+      } else {
+        queue.stop();
+      }
+    }
     _checkMute();
     if (_selected.isNotEmpty) _selected.retainAll(msgs.map((m) => m.id));
     if (_actionMessage != null &&
@@ -1848,12 +1854,14 @@ class ChatViewState extends State<ChatView> {
         final pending = unknown;
         final ready = status.complete == part.count;
         final sending = outgoing ? api.core.xftp.sending(part) : null;
-        final paused = (sending ?? _xfQueue)?.paused == true;
+        final held = outgoing && sending == null && api.core.xftp.pausedSource(id, part);
+        final paused = held || (sending ?? _xfQueue)?.paused == true;
         final eta = paused ? null : status.remainingSeconds;
         final resume = status.resumable && !_preparingXftp && sending == null &&
             data.connectionState != ConnectionState.waiting;
         final missing = status.known < part.count;
         final action = status.broken ? 'xftpIncomplete'
+            : resume && held ? 'xftpResume'
             : resume ? 'xftpReselect'
             : outgoing && missing && !_preparingXftp && !status.resumable ? 'xftpIncomplete'
             : outgoing && status.unknown ? 'status_xftpUnknown'
@@ -1861,7 +1869,9 @@ class ChatViewState extends State<ChatView> {
             : ready ? 'documentSave'
             : missing ? 'xftpWaitingParts' : 'xftpDownloadAll';
         void tap() {
-          if (resume) {
+          if (resume && held) {
+            if (!api.core.xftp.resumePaused(anchor)) toast(t('xftpError'));
+          } else if (resume) {
             fire(_pickXftp(resume: anchor));
           } else if (outgoing && pending != null) {
             fire(_openXftp(pending));
@@ -1896,6 +1906,13 @@ class ChatViewState extends State<ChatView> {
             if (eta != null)
               Text(t('streamEta', {'time': transferTime(eta)}),
                   style: _s(context, 12, fg)),
+            if (resume && held)
+              SizedBox(width: 230, child: Row(children: [
+                Expanded(child: Text(t('xftpPaused'), style: _s(context, 12, fg))),
+                RIconBtn(icon: LucideIcons.play, label: t('xftpResume'), onTap: tap),
+                RIconBtn(icon: LucideIcons.x, label: t('xftpStop'),
+                    onTap: () => fire(api.core.xftp.stopPaused(anchor))),
+              ])),
             if (sending != null && !identical(sending, _xfQueue))
               SizedBox(width: 230, child: _xftpProgress(sending)),
             if (outgoing && ready)

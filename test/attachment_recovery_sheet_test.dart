@@ -72,7 +72,8 @@ void main() {
       await core.db.putMsg({
         'id': file.id, 'chatId': file.peer, 'from': file.peer, 'ts': 41,
         'status': 'received', 'attachmentMissing': true,
-        'att': {'kind': 'file', 'attId': file.blob, 'size': 3},
+        'att': {'kind': 'file', 'attId': file.blob, 'size': 3,
+          'name': 'private/folder/${file.id}\u202e.pdf'},
       });
       core.mesh.payloads[file.id] = b64(await vault.seal(bytes, utf8('blobs/${file.blob}')));
     }
@@ -110,20 +111,34 @@ void main() {
     await tap('Open recovery');
     await review();
     expect(core.mesh.checks, 1);
+    expect(find.textContaining('first.pdf'), findsOneWidget);
+    expect(find.textContaining('last.pdf'), findsOneWidget);
+    expect(find.textContaining('private/folder'), findsNothing);
     core.state.lockedCall = true;
     await tester.pumpAndSettle();
     expect(find.text(t('backupConfirm231')), findsNothing);
     expect(find.textContaining('Alice'), findsNothing);
+    expect(find.textContaining('first.pdf'), findsNothing);
+    expect(find.textContaining('last.pdf'), findsNothing);
     core.state.lockedCall = false;
     await tester.pumpAndSettle();
     expect(find.text(t('backupConfirm231')), findsNothing);
+    final unavailable = core.mesh.payloads.remove('last')!;
     await review();
+    expect(find.textContaining('first.pdf'), findsOneWidget);
+    expect(find.textContaining('last.pdf'), findsNothing);
     await tap(t('cancel'));
+    core.mesh.payloads['last'] = unavailable;
     expect(core.mesh.protected, isFalse);
     expect(restored, isNull);
     await tap('Open recovery');
     await review();
     expect(core.mesh.checks, 3);
+    await core.db.putMsg({'id': 'new', 'chatId': 'unrelated', 'from': 'unrelated',
+      'ts': 60, 'status': 'received', 'text': 'Still reviewing'});
+    await tester.pump();
+    expect(find.textContaining('first.pdf'), findsOneWidget);
+    expect(find.textContaining('last.pdf'), findsOneWidget);
     await tap(t('backupConfirm231'));
     expect(restored, 2);
     expect(core.mesh.protected, isFalse);

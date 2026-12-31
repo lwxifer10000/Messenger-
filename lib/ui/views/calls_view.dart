@@ -26,6 +26,12 @@ String callQualityDetails(Object? raw) {
     if (read('loss', 100) case final int n) t('loss210', {'n': n}),
   ];
   final events = [
+    if (read('audioPeers', 3) case final int n when n > 0)
+      t('callGroupAudioPeers', {'n': n}),
+    if (read('videoPeers', 3) case final int n when n > 0)
+      t('callGroupVideoPeers', {'n': n}),
+    if (read('groupDrops', 9999) case final int n when n > 0)
+      t('callGroupDrops', {'n': n}),
     if (read('interruptions', 9999) case final int n)
       t('callInterruptions', {'n': n}),
     if (raw['stall'] == 1) t('callMediaStalled'),

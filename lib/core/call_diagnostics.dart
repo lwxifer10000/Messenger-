@@ -102,3 +102,90 @@ class _Reading {
 
   int? get mean => count == 0 ? null : (sum / count).round();
 }
+
+/// Local, room-wide aggregates. Slots are roster positions, never contact
+/// identifiers. Only authenticated audio and video count, never keepalives,
+/// backup copies, local previews or a pending invitation.
+class GroupCallDiagnostics {
+  final _summary = CallDiagnostics();
+  final _slots = List.generate(4, (_) => _GroupTiming());
+  var _interruptions = 0;
+  bool _camera = false;
+  bool _limited = false;
+
+  void link(int slot, bool ready) {
+    if (slot < 0 || slot >= _slots.length) return;
+    final timing = _slots[slot];
+    if (timing.connected && !ready) {
+      if (_interruptions < 9999) _interruptions++;
+      timing.reset();
+    }
+    timing.connected = ready;
+  }
+
+  void drop(int slot) {
+    if (slot >= 0 && slot < _slots.length) _slots[slot].reset();
+  }
+
+  void roundTrip(int ms) {
+    if (ms > 0) _summary.voice(rtt: ms);
+  }
+
+  void received(int slot, {required bool video, required String? route,
+      required int at, required int? sent}) {
+    if (slot < 0 || slot >= _slots.length) return;
+    final timing = _slots[slot];
+    if (video) {
+      timing.video = true;
+      return;
+    }
+    timing.audio = true;
+    final previous = timing.last;
+    if (sent == null || route == null || at < 0 || sent < 0) {
+      timing.last = null;
+      return;
+    }
+    // Per-peer delay variation, independent of the two devices' clock
+    // offsets. Do not mix paths, late packets or pauses into the average.
+    if (previous != null && previous.route == route) {
+      final transmit = sent - previous.sent;
+      final arrival = at - previous.at;
+      if (transmit <= 0 || arrival < 0) return;
+      if (transmit <= 2000 && arrival <= 2000) {
+        _summary.voice(jitter: (arrival - transmit).abs());
+      }
+    }
+    timing.last = (sent: sent, at: at, route: route);
+  }
+
+  void cameraFailed() => _camera = true;
+  void reducedForPower() => _limited = true;
+
+  Map<String, int>? finish(String reason) {
+    _summary.finish(reason, '');
+    final audio = _slots.where((s) => s.audio).length;
+    final video = _slots.where((s) => s.video).length;
+    final report = <String, int>{
+      ...?_summary.snapshot(),
+      if (audio > 0) 'audioPeers': audio,
+      if (video > 0) 'videoPeers': video,
+      if (_interruptions > 0) 'groupDrops': _interruptions,
+      if (_camera) 'camera': 1,
+      if (_limited) 'power': 1,
+    };
+    for (final slot in _slots) {
+      slot.reset();
+    }
+    return report.isEmpty ? null : report;
+  }
+}
+
+class _GroupTiming {
+  bool connected = false, audio = false, video = false;
+  ({int sent, int at, String route})? last;
+
+  void reset() {
+    connected = false;
+    last = null;
+  }
+}
