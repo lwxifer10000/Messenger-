@@ -581,7 +581,9 @@ class SimplexCalls {
 
   void _failed(_RtcSession s, RtcLink link, [String stage = 'engine']) {
     if (!identical(_session, s) || !identical(link, s.link) ||
-        identical(link, s.failedLink)) return;
+        identical(link, s.failedLink)) {
+      return;
+    }
     s.failedLink = link;
     if (s.connected) s.metrics.directDrops++;
     s.connected = false;
