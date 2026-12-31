@@ -79,7 +79,7 @@ jobs:
         run: |
           flutter test --no-pub -j 1 --reporter expanded \
             test/simplex_test.dart test/internet_calls_test.dart test/in_app_routes_test.dart test/call_feedback_test.dart test/call_recovery_test.dart test/privacy_settings_test.dart test/device_check_test.dart test/bridge_test.dart test/session_key_badge_test.dart \
-            --name '214 |213 |212 |211 |210 |209 |208 |every pair of SPQR|never opens setup or dials after timeout'
+            --name '235 |214 |213 |212 |211 |210 |209 |208 |every pair of SPQR|never opens setup or dials after timeout'
       - name: Direct RTC selection with simulated paired phones
         if: matrix.suite == 'stress'
         run: |

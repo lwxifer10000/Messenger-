@@ -967,8 +967,8 @@ class SimplexCalls {
       setupClock.stop();
       if (current()) s.rtcStartMs = setupClock.elapsedMilliseconds;
       if (current() && stale() && regather > 0) return await refresh();
-      if (earlyFailure != null) {
-        failCurrent(earlyFailure!);
+      if (earlyFailure case final String stage) {
+        failCurrent(stage);
         return false;
       }
       if (current() && _validSdp(s.peer, sdp)) {

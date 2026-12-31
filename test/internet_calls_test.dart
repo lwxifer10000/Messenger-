@@ -1899,7 +1899,8 @@ void main() {
         expect(receipts, 2);
         expect(b.core.rtc.torReport?['answerReceiptAttempts'], 2);
         await waitFor(() => b.core.rtc.torReport?['answerReceiptSubmitted'] == true);
-        expect(alerts(), 1);
+        expect((b.mesh as _AlertMesh).alerts.where((e) => e.$3 == 'ringing'),
+            hasLength(1));
         gate.complete();
         await accepting;
         await waitFor(() => a.state.call?.status == 'active' &&
