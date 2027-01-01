@@ -158,3 +158,12 @@ for an embedded session does not advertise full IP/exit support
 Android loading does not prove a two-phone incoming media endpoint or a
 SimpleX exit. Continue to require a fully authenticated bidirectional private
 runtime, actual exit compatibility and leak validation before enabling Lokinet.
+
+### ARM64 download retry
+
+Run `53079685738` successfully cross-compiled zstd with Android Clang and
+passed the archive ABI check for ARM64. The remaining build failed before
+linking because all GMP 6.3.0 downloads from gmplib.org timed out. Use the
+official GNU mirror first while preserving the original pinned GMP version,
+upstream SHA512 and original source as fallback. No runtime source changes
+or approval.
