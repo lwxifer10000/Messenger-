@@ -114,14 +114,16 @@ CONFIG
         if [[ -n "$name" ]] && sudo ip -n mlnode1 addr show dev lokibench >/dev/null 2>&1 && sudo ip -n mlnode2 addr show dev lokibench >/dev/null 2>&1; then break; fi
         sleep 3
     done
-    if [[ -z "$name" ]]; then echo "Lokinet endpoint unavailable"; tail -20 "$root/1.log" "$root/2.log"; exit 1; fi
+    if [[ -z "$name" ]]; then echo "Lokinet endpoint unavailable"; tail -n 40 "$root/1.log" "$root/2.log"; exit 1; fi
     dst=""
-    for _ in $(seq 1 35); do
+    # Public introduction sets may be published after the local interface is up.
+    # This is a bounded laboratory wait, not an app startup delay.
+    for _ in $(seq 1 65); do
         dst=$(sudo ip netns exec mlnode1 dig +time=4 +tries=1 +short @127.0.0.1 "$name" A 2>/dev/null | grep -E '^10\.77\.[0-9]+\.[0-9]+$' | grep -vx '10.77.0.1' | head -1 || true)
         [[ -n "$dst" ]] && break
         sleep 3
     done
-    if [[ -z "$dst" ]]; then echo "No mapped .loki address"; tail -20 "$root/1.log" "$root/2.log"; exit 1; fi
+    if [[ -z "$dst" ]]; then echo "No mapped .loki address"; tail -n 40 "$root/1.log" "$root/2.log"; exit 1; fi
     sudo ip -n mlnode1 route get "$dst" | grep -q 'dev lokibench'
     # No public exit: only server namespace's two fixed Unix service sockets.
     for item in smp xftp; do
