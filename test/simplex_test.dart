@@ -14,6 +14,7 @@ import 'package:ripplo/crypto/contact_card_codec.dart';
 import 'package:ripplo/util/js_compat.dart' as clock;
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/simplex/chat.dart';
+import 'package:ripplo/simplex/transport_policy.dart';
 import 'support/retired/native_simplex.dart';
 import 'package:ripplo/util/byte_encoding.dart'
     show hex, random, b64url, unb64url;
@@ -292,6 +293,37 @@ class LocalEngine extends SimplexChat {
     host: host ?? (secondary == null ? null : smp.split('@').last),
   );
   bool configured = false;
+
+  // Dedicated isolated test only. The existing app still uses the verified
+  // Tor policy; this test exercises actual SDK readback and fixed RFC 1929
+  // credentials on the userspace packet fixture.
+  @override
+  Future<void> configureProxy(int? port) async {
+    await super.configureProxy(port);
+    final user = Platform.environment['MESSENGER_LAB_AUTH_USER'];
+    final pass = Platform.environment['MESSENGER_LAB_AUTH_PASS'];
+    if (user == null && pass == null) return;
+    if (port == null || user == null || pass == null) {
+      throw StateError('missing isolated proxy credential');
+    }
+    const ready = LokinetReadiness(
+      nativeVerified: true, exitVerified: true, peerVerified: false,
+      smpVerified: true, xftpVerified: true, signalingVerified: true,
+    );
+    final policy = SmpProxyConfig.lokinet(port, ready,
+        username: user, password: pass);
+    final current = (await native.command('/network'))['result']['networkConfig'] as Map;
+    final target = policy.apply(current);
+    final applied = await native.command('/_network ${jsonEncode(target)}');
+    if (applied['result']?['type'] != 'cmdOk') {
+      throw StateError('isolated SDK proxy configuration rejected');
+    }
+    final actual = (await native.command('/network'))['result']['networkConfig'] as Map;
+    if (!policy.matches(actual)) {
+      throw StateError('isolated SDK proxy readback mismatch');
+    }
+  }
+
   @override
   Future<SxPolicy> prepare() async {
     await super.prepare();

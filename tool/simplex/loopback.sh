@@ -65,4 +65,26 @@ if [[ -n "${MESSENGER_LAB_PACKET_PROXY:-}" ]]; then
   kill -TERM "$proxy"
   wait "$proxy"
   trap - EXIT
+
+  # Separately verify exact SDK fixed authentication and required public
+  # host/private SMP routing on the isolated userspace packet fixture.
+  # These credentials are disposable and never leave this test namespace.
+  export MESSENGER_LAB_AUTH_USER="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+  export MESSENGER_LAB_AUTH_PASS="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+  "$MESSENGER_LAB_PACKET_PROXY" --isolated-fixture &
+  proxy=$!
+  trap 'kill "$proxy" 2>/dev/null || true; wait "$proxy" 2>/dev/null || true' EXIT
+  for _ in {1..50}; do
+    if ss -ltn | grep -q ":9150 "; then break; fi
+    sleep .1
+  done
+  kill -0 "$proxy"
+  ss -ltn | grep -q ":9150 "
+  echo 'Authenticated SDK text'
+  run_case
+  echo 'Authenticated SDK XFTP'
+  TEST_XFTP_FILE="$root/xftp.addr" run_case
+  kill -TERM "$proxy"
+  wait "$proxy"
+  trap - EXIT
 fi

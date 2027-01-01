@@ -114,17 +114,28 @@ void main() {
   test('241 Lokinet SMP must use a verified exit, public hosts and private routing', () {
     expect(() => SmpProxyConfig.lokinet(9151, const LokinetReadiness.unavailable()),
         throwsStateError);
-    final lokinet = SmpProxyConfig.lokinet(9151, const LokinetReadiness(
+    const ready = LokinetReadiness(
       nativeVerified: true, exitVerified: true, peerVerified: false,
       smpVerified: true, xftpVerified: true, signalingVerified: true,
-    ));
+    );
+    const username = '0123456789abcdef0123456789abcdef';
+    const password = 'fedcba9876543210fedcba9876543210';
+    expect(() => SmpProxyConfig.lokinet(9151, ready), throwsStateError);
+    expect(() => SmpProxyConfig.lokinet(9151, ready,
+        username: 'bad@host', password: password), throwsStateError);
+    final lokinet = SmpProxyConfig.lokinet(9151, ready,
+        username: username, password: password);
     final config = lokinet.apply({'hostMode': 'onionViaSocks'});
-    expect(config, containsPair('socksProxy', '127.0.0.1:9151'));
+    expect(config, containsPair('socksProxy',
+        '$username:$password@127.0.0.1:9151'));
     expect(config, containsPair('hostMode', 'public'));
     expect(config, containsPair('requiredHostMode', true));
     expect(config, containsPair('smpProxyMode', 'always'));
     expect(config, containsPair('smpProxyFallback', 'prohibit'));
     expect(lokinet.matches(config), isTrue);
+    final drift = Map<String, dynamic>.from(config)
+      ..['socksProxy'] = '127.0.0.1:9151';
+    expect(lokinet.matches(drift), isFalse);
     config['requiredHostMode'] = false;
     expect(lokinet.matches(config), isFalse);
   });

@@ -85,9 +85,10 @@ class OnlineTransportPolicy {
 /// No user-supplied host is accepted. The Lokinet case is an experimental
 /// contract for the not-yet-bundled native provider, not an enabled route.
 class SmpProxyConfig {
-  const SmpProxyConfig._(this.port, this.transport);
+  const SmpProxyConfig._(this.port, this.transport, [this._credential]);
   final int? port;
   final PrivateTransport transport;
+  final String? _credential;
 
   factory SmpProxyConfig.tor(int? port) {
     if (port != null && (port < 1 || port > 65535)) {
@@ -96,16 +97,27 @@ class SmpProxyConfig {
     return SmpProxyConfig._(port, PrivateTransport.tor);
   }
 
-  factory SmpProxyConfig.lokinet(int port, LokinetReadiness readiness) {
+  factory SmpProxyConfig.lokinet(int port, LokinetReadiness readiness, {
+    String? username,
+    String? password,
+  }) {
     if (port < 1 || port > 65535 ||
         !readiness.readyFor(TransportPurpose.messaging)) {
       throw StateError('unverified Lokinet SimpleX route');
     }
-    return SmpProxyConfig._(port, PrivateTransport.lokinet);
+    // A generation-scoped private SOCKS listener refuses clients without
+    // RFC 1929 credentials. Hex enables the SDK's exact user:password@ form.
+    final credential = RegExp(r'^[0-9a-f]{32}$');
+    if (username == null || password == null ||
+        username.length != 32 || password.length != 32 ||
+        !credential.hasMatch(username) || !credential.hasMatch(password)) {
+      throw StateError('missing protected proxy credentials');
+    }
+    return SmpProxyConfig._(port, PrivateTransport.lokinet, '$username:$password@');
   }
 
   Map<String, Object?> get fields => {
-    'socksProxy': port == null ? null : '127.0.0.1:$port',
+    'socksProxy': port == null ? null : '${_credential ?? ''}127.0.0.1:$port',
     'socksMode': 'always',
     'hostMode': transport == PrivateTransport.lokinet ? 'public' : 'onionViaSocks',
     if (transport == PrivateTransport.lokinet) 'requiredHostMode': true,

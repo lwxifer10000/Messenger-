@@ -37,17 +37,22 @@ func reply(c net.Conn,code byte) { _ = writeAll(c,[]byte{5,code,0,1,127,0,0,1,0,
 func socksHandshake(c net.Conn)(rule,error) {
 	head,e:=exact(c,2); if e!=nil || head[0]!=5 || head[1]==0{return rule{},fmt.Errorf("SOCKS greeting")}
 	methods,e:=exact(c,int(head[1]));if e!=nil{return rule{},e}
+	strictUser,strictPass:=os.Getenv("MESSENGER_LAB_AUTH_USER"),os.Getenv("MESSENGER_LAB_AUTH_PASS")
+	strict:=strictUser!=""||strictPass!=""
+	if strict&&(len(strictUser)!=32||len(strictPass)!=32){return rule{},fmt.Errorf("invalid fixture credential")}
 	method:=byte(255)
-	for _,m:=range methods { if m==0 {method=0}; if m==2 {method=2;break} }
+	for _,m:=range methods { if m==0&&!strict {method=0}; if m==2 {method=2;break} }
 	if e=writeAll(c,[]byte{5,method});e!=nil{return rule{},e}
 	if method==255{return rule{},fmt.Errorf("no lab method")}
 	if method==2 {
 		h,e:=exact(c,2);if e!=nil||h[0]!=1{return rule{},fmt.Errorf("invalid lab auth")}
-		if _,e=exact(c,int(h[1]));e!=nil{return rule{},e}
+		u,e:=exact(c,int(h[1]));if e!=nil{return rule{},e}
 		n,e:=exact(c,1);if e!=nil{return rule{},fmt.Errorf("invalid lab password")}
-		if _,e=exact(c,int(n[0]));e!=nil{return rule{},e}
-		// Isolation credentials are disposable fixture data, not production
-		// authentication. The listener is loopback-only inside a namespace.
+		p,e:=exact(c,int(n[0]));if e!=nil{return rule{},e}
+		// Dedicated test mode exercises the exact SDK credential encoding.
+		if strict&&(equalSecret(u,strictUser)&equalSecret(p,strictPass))!=1{
+			_ = writeAll(c,[]byte{1,1});return rule{},fmt.Errorf("fixture auth rejected")
+		}
 		if e=writeAll(c,[]byte{1,0});e!=nil{return rule{},e}
 	}
 	h,e:=exact(c,4);if e!=nil||h[0]!=5||h[2]!=0{return rule{},fmt.Errorf("invalid request")}

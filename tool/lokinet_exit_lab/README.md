@@ -63,3 +63,14 @@ and relay TCP path via attached FDs and rejection of other socket types.
 An Android-only cgo export provides a bounded TCP echo over externally supplied
 packet descriptors without starting a network or VPN context. It is for a
 native offline instrumentation check, never included in the Messenger APK.
+
+## Authenticated gateway candidate
+The protected SOCKS5 path now requires a random 128-bit username and password
+per generation, rejects anonymous authentication, CONNECTs only explicitly
+permitted DNS host/port pairs through the virtual stack, rejects special-use
+IPv4 addresses, caps active clients and closes active sockets on cancellation.
+The SDK's experimental Lokinet policy now requires the matching credential
+encoding and rejects unauthenticated configuration readback. No credential is
+persisted by the gateway. The non-production fixture retains its original
+loopback-only behavior. Tests exercise RFC 1929 and actual private DoT + relay
+TCP using the synthetic virtual relay. Not proof of a functioning public exit.
