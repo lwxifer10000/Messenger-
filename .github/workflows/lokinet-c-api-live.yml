@@ -33,7 +33,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends build-essential cmake autoconf automake libtool pkg-config libuv1-dev libsodium-dev libunbound-dev libssl-dev libsqlite3-dev libzstd-dev libsystemd-dev libgmp-dev iproute2 iptables ninja-build
+          sudo apt-get install -y --no-install-recommends build-essential cmake autoconf automake libtool pkg-config libuv1-dev libsodium-dev libunbound-dev libevent-dev libssl-dev libsqlite3-dev libzstd-dev libsystemd-dev libgmp-dev iproute2 iptables ninja-build
           src="$RUNNER_TEMP/lokinet-capi"
           build="$RUNNER_TEMP/lokinet-build"
           cmake -S "$src" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_DAEMON=OFF -DBUILD_LIBLOKINET=ON -DWITH_TESTS=OFF -DWITH_BOOTSTRAP=OFF -DBUILD_PACKAGE=OFF -DWITH_SYSTEMD=OFF -DNATIVE_BUILD=OFF -DUSE_JEMALLOC=OFF
