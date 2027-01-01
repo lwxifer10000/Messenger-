@@ -2,7 +2,7 @@ name: Local Tor operator bridge
 on:
   workflow_dispatch:
   push:
-    branches: ['lab/messenger-241-live-overlays']
+    branches: ['lab/messenger-242-operators']
     paths:
       - '.github/workflows/local-tor-operators.yml'
       - 'tool/tor_operator_lab/**'
@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 17257cddc7ce04603d950e398203b1b6079f8741
+          ref: 9774d73e721328123fb0f483eeac78395d1a363b
           path: .app
           sparse-checkout: lib/simplex
           persist-credentials: false
