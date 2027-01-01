@@ -126,3 +126,12 @@ but never calls Context::Setup/Run, and checks the actual private interface.
 No live bootstrap or exit is provided: public protocol availability, signed
 bootstrap policy, robust worker lifecycle, exit IP/port and live DNS must
 still be validated. No production binary or Stable change.
+
+### Gateway C ABI follow-up
+The Android cross-build pins `d327e49205f63fabc94f934325b1b0707a338c92` and checks exported open/close ABI
+symbols in addition to the prior virtual TCP roundtrip. The offline loader
+checks invalid configuration and stale close rejection. No listener or Internet
+connection is opened in that no-permission APK. The Linux namespace tests
+exercise real loopback authentication, per-relay IP isolation and FD ownership.
+Both native channel buffers request a bounded kernel allocation to absorb
+short bursts; no additional unbounded queues or blocking event-loop writes.

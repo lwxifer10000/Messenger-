@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 77143f3f7729188a716caebbbd192061df18911c
+          ref: d327e49205f63fabc94f934325b1b0707a338c92
           path: netstack-src
           persist-credentials: false
       - name: Fetch pinned Lokinet v0.9.14 sources
@@ -112,7 +112,7 @@ jobs:
           GOPROXY: https://proxy.golang.org
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "77143f3f7729188a716caebbbd192061df18911c"
+          test "$(git rev-parse HEAD)" = "d327e49205f63fabc94f934325b1b0707a338c92"
           go version
           go mod download
           go mod verify
@@ -129,7 +129,10 @@ jobs:
             -ldflags '-extldflags=-Wl,-z,max-page-size=16384,-soname,libmessenger_netstack_lab.so' -o "$output" .
           git diff --exit-code -- go.mod go.sum
           test -s "$RUNNER_TEMP/libmessenger_netstack_lab.h"
-          readelf --dyn-syms -W "$output" | grep -E 'GLOBAL.*[[:space:]]MessengerNetstackLabRoundtrip$'
+          readelf --dyn-syms -W "$output" > "$RUNNER_TEMP/netstack-symbols.txt"
+          for symbol in MessengerNetstackLabRoundtrip MessengerNetstackGatewayOpen MessengerNetstackGatewayClose; do
+            grep -E "GLOBAL.*[[:space:]]$symbol$" "$RUNNER_TEMP/netstack-symbols.txt"
+          done
           readelf -d "$output" | grep -F '[libmessenger_netstack_lab.so]'
           python3 - "$output" "$ABIS" <<'PY'
           import subprocess, sys

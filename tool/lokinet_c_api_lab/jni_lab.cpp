@@ -26,6 +26,12 @@ Java_org_meshchat_lokinetcapilab_LoadCheck_nativeSelfTest(JNIEnv* env, jclass, j
     if (result.error != EHOSTDOWN || result.local_port || result.stream_id) return 401;
     lokinet_close_stream(0, nullptr);
     if (const auto bridge = messenger_lokinet_lab_netstack_bridge_test(MessengerNetstackLabRoundtrip)) return 500+bridge;
+    // The no-INTERNET probe only exercises rejection by the new C ABI.
+    // The Linux test runs a real authenticated local listener and packet path.
+    char invalid[] = "{}";
+    char output[128]{};
+    if (MessengerNetstackGatewayOpen(0,invalid,2,output,sizeof(output)) != 0 ||
+        output[0] != '\0' || MessengerNetstackGatewayClose(1) == 0) return 603;
     if (!directory) return 601;
     const char* path = env->GetStringUTFChars(directory, nullptr);
     if (!path) return 602;

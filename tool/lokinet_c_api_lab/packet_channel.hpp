@@ -46,6 +46,14 @@ public:
     PacketChannel() noexcept {
         if (::socketpair(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, fd_) != 0) {
             fd_[0] = fd_[1] = -1;
+        } else {
+            // Bounded kernel buffer for short bursts. The OS may clamp
+            // this size; never block the router loop or expand userspace.
+            const int bytes=256*1024;
+            for (auto fd:fd_) {
+                (void)::setsockopt(fd,SOL_SOCKET,SO_SNDBUF,&bytes,sizeof(bytes));
+                (void)::setsockopt(fd,SOL_SOCKET,SO_RCVBUF,&bytes,sizeof(bytes));
+            }
         }
     }
     ~PacketChannel() {

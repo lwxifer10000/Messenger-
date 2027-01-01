@@ -46,6 +46,7 @@ public final class LoadCheck extends Instrumentation {
             result.putString("stream_abi_null_context", "passed");
             result.putString("android_netstack_bridge", "passed");
             result.putString("packet_context_config", "passed");
+            result.putString("gateway_abi_rejects_invalid", "passed");
             result.putString("load_verified", "yes");
             result.putString("internet_permission", "denied");
             result.putString("network_context_started", "no");
