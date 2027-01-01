@@ -515,3 +515,56 @@ passed 10 tests. [ARM64 Dev 53185307669](https://github.com/lwxifer10000/Messeng
 verified the 93 MB APK with both native call adapters, Tor and SimpleX.
 SHA-256 `3e817b28ada2cf98651ad579f561d54decec56c6e6d158c46335bffa9d5fce3f`.
 No physical-device calls, battery measurements or Stable publication.
+
+## Cold start and operator continuity, 2027-01-01
+
+Dev commit 0782f731f39fc98370c7781e7f4ac97e24551e86 uses the embedded
+Lokinet patch at 0539f3b2b1859363d56170e7223476ae99c3aea6. The router
+reserves up to six additional slots for established bootstrap peers that
+cannot serve as first hops. This keeps path selection unchanged. Measure
+radio use and battery cost on hardware before release.
+
+[Initial Android test](https://github.com/lwxifer10000/Messenger-/actions/runs/53189508488)
+reached both binds in 19.089 s. [Two repeats](https://github.com/lwxifer10000/Messenger-/actions/runs/53190332658)
+failed during packet polling after 43.851 and 90.176 s to bind. A bind alone
+is insufficient. The final adapter tolerates up to 15 consecutive transient
+send misses during the first 14 seconds before receiving any peer packet.
+It never resends stale media. The first inbound packet ends that grace.
+Proof of an authenticated peer remains mandatory. The harness now supports
+Wi-Fi-only emulators and checks shell syntax before building.
+
+[Final Android trials](https://github.com/lwxifer10000/Messenger-/actions/runs/53192256064)
+ran on separate x86_64 emulators with two processes per emulator.
+
+| Trial | Local ready, sender / receiver (s) | Both bound (s) | Exact packets each way |
+| --- | --- | --- | --- |
+| 1 | 1.764 / 4.311 | 20.697 | 12 / 12 |
+| 2 | 3.018 / 3.522 | 20.977 | 12 / 12 |
+| 3 | 3.512 / 4.023 | 21.970 | 12 / 12 |
+
+The larger of the two per-process parallel totals approximates time to
+both binds. Median 20.977 s versus the single 80.228 s reference. The
+test uses file markers for signaling. These are not first-audio times,
+a service guarantee, or measurements on two physical phones.
+
+[Veilid on Android](https://github.com/lwxifer10000/Messenger-/actions/runs/53189779101)
+verified 12 exact round trips and revocation with the single-claim route
+adapter. [Operator test](https://github.com/lwxifer10000/Messenger-/actions/runs/53189723701)
+verified all 17 active SMP and 12 XFTP TLS identities via local Tor in
+an isolated Linux network namespace. The three historical queue addresses
+were excluded. Neither test sends user messages or hosts a persistent exit.
+Until operators provide compatible verified ingress, keep public queues,
+files and signaling on local Tor. Only live peer media uses the overlay.
+A public SDK start with uncertain outcome now requires a confirmed stop
+before a new route can be configured.
+
+[Communication](https://github.com/lwxifer10000/Messenger-/actions/runs/53192200719)
+passed 2,349 primary tests, 131 additional checks and static analysis.
+[Android regression](https://github.com/lwxifer10000/Messenger-/actions/runs/53192200754)
+passed 10 tests. [SMP/XFTP loopback](https://github.com/lwxifer10000/Messenger-/actions/runs/53192200839)
+and [native Android probes](https://github.com/lwxifer10000/Messenger-/actions/runs/53192256036)
+passed.
+[ARM64 Dev](https://github.com/lwxifer10000/Messenger-/actions/runs/53192200747)
+built and checked the 93 MB APK with both private adapters.
+SHA-256 `890742b925c11c6dd1df591609608d4f1c34eef6c08b34ec687e7f9560703c26`.
+No Stable release.
