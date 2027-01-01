@@ -11,8 +11,8 @@ def withTor = System.getenv('MESSENGER_SMP') == 'true'
 def privateCalls = System.getenv('MESSENGER_PRIVATE_CALLS') == 'true'
 android {
     if (privateCalls) {
-        if (!withTor || !ripploDev || ripploKeystore || !System.getenv('PRIVATE_JNI')) {
-            throw new GradleException("Private calls require an unsigned Tor-enabled dev build")
+        if (!withTor || (!ripploDev && System.getenv("MESSENGER_STABLE_SEPARATE") != "true") || ripploKeystore || !System.getenv('PRIVATE_JNI')) {
+            throw new GradleException("Private calls require an unsigned Tor-enabled Dev or Stable build")
         }
         sourceSets.main.java.srcDir("src/privateCalls/java")
         sourceSets.main.jniLibs.srcDir(System.getenv('PRIVATE_JNI'))
