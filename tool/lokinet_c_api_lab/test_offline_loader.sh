@@ -5,7 +5,9 @@ set -euo pipefail
 
 binary="$1"
 adapter="$2"
+netstack="$3"
 test -s "$adapter"
+test -s "$netstack"
 work="$RUNNER_TEMP/lokinet-loader"
 pkg=org.meshchat.lokinetcapilab
 sdk="${ANDROID_HOME:?}"
@@ -25,10 +27,11 @@ javac -source 8 -target 8 -cp "$jar" -d "$work/classes" tool/lokinet_c_api_lab/L
 cp "$work/dex/classes.dex" "$work/apk/"
 cp "$binary" "$work/apk/lib/x86_64/liblokinet.so"
 cp "$adapter" "$work/apk/lib/x86_64/libmessenger_lokinet_capi_lab.so"
+cp "$netstack" "$work/apk/lib/x86_64/libmessenger_netstack_lab.so"
 (
     cd "$work/apk"
     # Direct loading from the APK requires an uncompressed, aligned library.
-    zip -q -0 "$work/unaligned.apk" classes.dex lib/x86_64/liblokinet.so lib/x86_64/libmessenger_lokinet_capi_lab.so
+    zip -q -0 "$work/unaligned.apk" classes.dex lib/x86_64/liblokinet.so lib/x86_64/libmessenger_lokinet_capi_lab.so lib/x86_64/libmessenger_netstack_lab.so
 )
 "$buildtools/zipalign" -P 16 -f 4 "$work/unaligned.apk" "$work/aligned.apk"
 # Disposable lab-only key, never the Messenger production key.
@@ -84,6 +87,7 @@ grep -Fx 'INSTRUMENTATION_RESULT: upstream_flow_guard=passed' "$work/result.txt"
 grep -Fx 'INSTRUMENTATION_RESULT: packet_channel=passed' "$work/result.txt"
 grep -Fx 'INSTRUMENTATION_RESULT: packet_platform=passed' "$work/result.txt"
 grep -Fx 'INSTRUMENTATION_RESULT: stream_abi_null_context=passed' "$work/result.txt"
+grep -Fx 'INSTRUMENTATION_RESULT: android_netstack_bridge=passed' "$work/result.txt"
 grep -Fx 'INSTRUMENTATION_CODE: -1' "$work/result.txt"
 ! grep -E 'load_error=|INSTRUMENTATION_FAILED|Process crashed' "$work/result.txt"
 echo "Android loader verified, no network context was started, no permission, no production approval."

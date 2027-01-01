@@ -95,3 +95,21 @@ DNS and validate every actual socket/route, authenticated SOCKS/SDK connection,
 SMP delivery/receipt, XFTP upload/download integrity, mixed-profile signaling,
 recovery and no direct leak. Neither an AF_UNIX channel nor stream ABI symbols
 prove Internet reachability; the real runtime stays Tor-only for now.
+
+## Android C++ and Go interoperability stage
+
+The prior C ABI build (53084945532) passed ARM64 and x86_64 native compilation,
+16 KiB ELF checks and offline Android test without INTERNET permission. The
+separate real SDK packet-stack test (53085685436) passed SMP and XFTP.
+
+This revision additionally checks out the exact pinned repository commit
+43e07cb8e95eb0f50b6465b35a737a2d9ba9e292 for the userspace stack source. Go is cross-built into a lab-only JNI-linked
+shared library for both ABIs and checked for 16 KiB alignment. Android
+instrumentation passes the two native PacketChannel stack descriptors to two
+actual Go virtual TCP/IP stacks. The native worker transfers every packet
+between two real upstream NetworkInterface implementations; the Go side
+validates a bidirectional TCP payload and both external-FD packet counters.
+The APK continues to have no INTERNET permission, no network context is started,
+and no artifacts are published. ARM64 is compile/link eligibility only;
+x86_64 is runtime-tested in the offline emulator. No public Lokinet exit
+or DNS provider is configured, and no Android production route is enabled.

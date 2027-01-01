@@ -86,3 +86,60 @@ extern "C" int EXPORT messenger_lokinet_lab_packet_platform_test() {
     netif->Stop();
     return 0;
 }
+
+
+// Test the real native NetworkInterface contract with an external userspace
+// TCP stack. Both ends are private AF_UNIX packet channels. The callback
+// owns only duplicates of the supplied stack-side descriptors. No router,
+// bootstrap, exit mapping, external socket or VPN service starts here.
+#include <atomic>
+#include <poll.h>
+#include <thread>
+extern "C" int EXPORT messenger_lokinet_lab_netstack_bridge_test(int (*check)(int,int)) {
+    using namespace messenger::lokinet_lab;
+    if (!check) return 1;
+    auto a=std::make_shared<PacketChannel>();
+    auto b=std::make_shared<PacketChannel>();
+    if (!a->ready() || !b->ready()) return 2;
+    AppPacketPlatform pa{a},pb{b};
+    llarp::vpn::InterfaceInfo info{};
+    auto left=pa.CreateInterface(info,nullptr);
+    auto right=pb.CreateInterface(info,nullptr);
+    if (!left || !right) return 3;
+    std::atomic<bool> stop{false};
+    uint64_t forwarded[2]{};
+    int failure=0;
+    std::thread pump([&] {
+        try {
+            pollfd ready[2]{{left->PollFD(),POLLIN,0},{right->PollFD(),POLLIN,0}};
+            while (!stop.load()) {
+                const int n=::poll(ready,2,20);
+                if (n<0) {if (errno==EINTR) continue; failure=4; return;}
+                if (!n) continue;
+                for (int i=0;i<2;++i) {
+                    if (ready[i].revents&(POLLERR|POLLNVAL|POLLHUP)) {failure=5;return;}
+                    if (!(ready[i].revents&POLLIN)) continue;
+                    auto src=i?right:left;
+                    auto dst=i?left:right;
+                    for (int j=0;j<32 && !stop.load();++j) {
+                        auto packet=src->ReadNextPacket();
+                        if (packet.empty()) break;
+                        if (!dst->WritePacket(std::move(packet))) {failure=6;return;}
+                        ++forwarded[i];
+                    }
+                }
+            }
+        } catch (...) {failure=7;}
+    });
+    int code=0;
+    try {code=check(a->pollFd(PacketSide::stack),b->pollFd(PacketSide::stack));}
+    catch (...) {code=99;}
+    stop.store(true);
+    pump.join();
+    left->Stop();
+    right->Stop();
+    if (failure) return failure;
+    if (code) return 100+code;
+    if (!forwarded[0] || !forwarded[1]) return 8;
+    return 0;
+}

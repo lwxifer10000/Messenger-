@@ -1,9 +1,11 @@
 #include <jni.h>
 #include <lokinet/lokinet_stream.h>
 #include <cerrno>
+#include "libmessenger_netstack_lab.h"
 
 extern "C" int messenger_lokinet_lab_flow_test();
 extern "C" int messenger_lokinet_lab_packet_platform_test();
+extern "C" int messenger_lokinet_lab_netstack_bridge_test(int (*check)(int,int));
 namespace messenger::lokinet_lab {
 int gateSelfTest();
 int packetChannelSelfTest();
@@ -22,5 +24,6 @@ Java_org_meshchat_lokinetcapilab_LoadCheck_nativeSelfTest(JNIEnv*, jclass) {
     lokinet_outbound_stream(&result, "unused.invalid:1", "127.0.0.1:0", nullptr);
     if (result.error != EHOSTDOWN || result.local_port || result.stream_id) return 401;
     lokinet_close_stream(0, nullptr);
+    if (const auto bridge = messenger_lokinet_lab_netstack_bridge_test(MessengerNetstackLabRoundtrip)) return 500+bridge;
     return 0;
 }
