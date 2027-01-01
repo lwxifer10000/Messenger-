@@ -70,6 +70,10 @@ class _RtcSession {
 
   OverlayCallNegotiation? overlay;
   Timer? overlayGuard;
+  void Function()? cancelWarmup;
+  int? overlayEpoch;
+  final privateTraffic = Stopwatch();
+  final torFallback = Stopwatch();
   Map<String, Object>? overlayAnswer;
   bool overlayReplyPending = false, overlayAttempted = false;
   int overlayTxAudio = 0, overlayTxVideo = 0, overlayRxAudio = 0, overlayRxVideo = 0;
@@ -170,6 +174,25 @@ class SimplexCalls {
     'rtcEnabled': options(id) != null,
     'syncError': _core.mobile._syncError,
   };
+  // Only authenticated, recently exchanged media counts as a live route.
+  // Never reuse a previous call's report for the current contact.
+  ({String name, int? rttMs})? activeMediaFor(String peer) {
+    final s = _session;
+    if (s == null || s.peer != peer || !_overlayCurrent(s) ||
+        !s.privateTraffic.isRunning || s.privateTraffic.elapsedMilliseconds >= 4000) {
+      return null;
+    }
+    final media = s.overlay?.media;
+    final name = switch (media?.transport) {
+      PrivateTransport.lokinet => 'Lokinet',
+      PrivateTransport.veilid => 'Veilid',
+      _ => null,
+    };
+    if (name == null) return null;
+    final mixed = s.torFallback.isRunning && s.torFallback.elapsedMilliseconds < 2000;
+    return (name: mixed ? '$name + Tor' : name, rttMs: media?.roundTripMs);
+  }
+
   Map<String, Object>? get torReport {
     final s = _session;
     return s == null ? _lastReport : _snapshot(s);
@@ -689,6 +712,16 @@ class SimplexCalls {
     if (s.peer != peer || s.id != id || !_canResume(s)) return false;
     s.metrics.longestSilence = max(s.metrics.longestSilence, silenceMs);
     if (s.reserve && !s.connected) return true;
+    // Keep working Tor audio through handover. Never recycle a private
+    // endpoint across networks, even if the previous session still polls.
+    if (_usingReserve(s) && s.generation != _core.internet.generation &&
+        _core.privateOnlineCalls && !_core.state.settings.maximum &&
+        _core.mobile.torReady && silenceMs < 1200) {
+      _retireOverlay(s);
+      s.generation = _core.internet.generation;
+      s.overlayAttempted = false;
+      if (s.caller) fire(_offerOverlay(s));
+    }
     if (s.reserve && s.connected && s.enhanced &&
         silenceMs < (s.generation != _core.internet.generation ? 3500 : 6000)) {
       if (s.trialGeneration != _core.internet.generation && s.trial != null) {
@@ -1183,6 +1216,10 @@ class SimplexCalls {
       _usingReserve(s) && s.generation == _core.internet.generation;
 
   void _retireOverlay(_RtcSession s) {
+    s.cancelWarmup?.call();
+    s.cancelWarmup = null;
+    s.privateTraffic.stop();
+    s.torFallback.stop();
     s.overlayGuard?.cancel();
     s.overlayGuard = null;
     s.overlay?.close();
@@ -1196,13 +1233,15 @@ class SimplexCalls {
   OverlayCallNegotiation? _newOverlay(_RtcSession s) {
     if (!_overlayCurrent(s) || s.overlay != null || s.overlayAttempted) return null;
     s.overlayAttempted = true;
+    s.overlayEpoch = _core.internet.generation;
+    final epoch = s.overlayEpoch;
     final candidate = OverlayCallNegotiation(
       provider: _core.overlayCallProvider!,
       timeout: _core.overlayCallProvider is PendingCallProvider
           ? OverlayCallNegotiation.nativeReservation : const Duration(seconds: 8),
       profile: _core.onlineTransportPolicy.profile,
       callId: s.id, peer: s.peer, caller: s.caller,
-      current: () => _overlayCurrent(s),
+      current: () => _overlayCurrent(s) && epoch == _core.internet.generation,
     );
     s.overlay = candidate;
     final maxTicks = candidate.provider is PendingCallProvider

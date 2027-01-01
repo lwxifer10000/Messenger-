@@ -487,7 +487,9 @@ class _CallOverlayState extends State<CallOverlay> {
         'l2cap' || 'ble' => 'Bluetooth',
         _ => null,
       };
-      final route = c['reserveRoute'] as String? ?? (c['torTest'] == true
+      final privateMedia = c['simplexCall'] == true && identical(_state, api.state)
+          ? api.core.rtc.activeMediaFor(c.peer) : null;
+      final route = privateMedia?.name ?? c['reserveRoute'] as String? ?? (c['torTest'] == true
           ? 'Tor · Test'
           : c['directRtc'] == true
           ? (c['viaTurn'] == true ? 'WebRTC · TURN' : 'WebRTC')
@@ -515,7 +517,8 @@ class _CallOverlayState extends State<CallOverlay> {
       final report = c['simplexCall'] == true && identical(_state, api.state)
           ? api.core.rtc.torReport : null;
       final directRtt = stats?['roundTripMs'];
-      final relayRtt = c['relayRttMs'] ?? report?['rttMs'];
+      final relayRtt = privateMedia == null
+          ? c['relayRttMs'] ?? report?['rttMs'] : privateMedia.rttMs;
       final rtt = c['directRtc'] == true ? directRtt : relayRtt;
       final loss = stats?['lossPercent'];
       final jitter = stats?['voiceJitterMs'];
@@ -742,7 +745,7 @@ class _CallOverlayState extends State<CallOverlay> {
                                   left: mini ? 60 : 8,
                                   child: Align(
                                     alignment: Alignment.topRight,
-                                    child: _VideoStatus(video, c),
+                                    child: _VideoStatus(video, c, privateMedia?.name),
                                   ),
                                 ),
                             ],
@@ -1027,7 +1030,8 @@ String _sentRate(CallInfo call, CallVideo video) {
 }
 
 class _VideoStatus extends StatefulWidget {
-  const _VideoStatus(this.video, this.call);
+  const _VideoStatus(this.video, this.call, this.route);
+  final String? route;
   final CallVideo video;
   final CallInfo call;
 
@@ -1069,7 +1073,7 @@ class _VideoStatusState extends State<_VideoStatus> {
         : local
         ? null
         : call['simplexCall'] == true
-        ? (call['reserveRoute'] as String? ?? 'WebRTC')
+        ? (widget.route ?? call['reserveRoute'] as String? ?? 'WebRTC')
         : null;
     final network = [connection, ?transport].join(' · ');
     final rateStyle = rs(

@@ -114,6 +114,21 @@ Future<void> _stop(OverlaySdkRouting route, SimplexChat chat) async {
 }
 
 void main() {
+  test('242 local bridge restarts only after revocation and confirmed stop', () async {
+    final backend = _Sdk();
+    final engine = await _engine(backend);
+    final route = OverlaySdkRouting();
+    await _start(route, engine, TransportProfile.balanced);
+    engine.revokeProxy();
+    expect(route.needsStop, isTrue);
+    await expectLater(_start(route, engine, TransportProfile.balanced), throwsStateError);
+    await _stop(route, engine);
+    await _start(route, engine, TransportProfile.balanced, generation: 2);
+    expect(backend.starts, 2);
+    expect(engine.configuredProxyTransport, PrivateTransport.tor);
+    await _stop(route, engine);
+  });
+
   for (final profile in TransportProfile.values) {
     test('uncertain local Tor bridge waits for a confirmed stop on $profile', () async {
       final backend = _Sdk()..badStart = true;

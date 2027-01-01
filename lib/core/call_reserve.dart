@@ -154,6 +154,7 @@ extension _ReserveCalls on SimplexCalls {
     s.deadline?.cancel();
     s.connected = true;
     s.generation = _core.internet.generation;
+    if (s.overlayEpoch != s.generation) s.overlayAttempted = false;
     s.metrics.setup.stop();
     s.metrics.setupMs = s.metrics.setup.elapsedMilliseconds;
     s.metrics.connections++;
@@ -205,6 +206,15 @@ extension _ReserveCalls on SimplexCalls {
 
   void _voice(_RtcSession s) {
     if (!_eligible(s) || !s.reserve || !_switchable(s) || s.onion != null) return;
+    final provider = _core.overlayCallProvider;
+    if (provider is LocalCallWarmup && s.enhanced && _core.privateOnlineCalls &&
+        !_core.state.settings.maximum && !_core.mobile._lowPower &&
+        _core.onlineTransportPolicy.profile == TransportProfile.balanced) {
+      final epoch = _core.internet.generation;
+      s.cancelWarmup?.call();
+      s.cancelWarmup = (provider as LocalCallWarmup).warm(s.id, s.peer, () =>
+          s.reserve && _eligible(s) && epoch == _core.internet.generation);
+    }
     s.window.reset();
     s.metrics.setup..reset()..start();
     late final OnionAudio channel;
