@@ -23,6 +23,11 @@ cleanup(){
 }
 trap cleanup EXIT
 python3 -c 'import secrets; print(secrets.token_hex(32))' >"$root/token"
+if curl --fail --location --retry 1 --max-time 25 'https://seed.lokinet.org' -o "$root/mainnet.signed" && test -s "$root/mainnet.signed" && [[ "$(head -c 1 "$root/mainnet.signed")" == l || "$(head -c 1 "$root/mainnet.signed")" == d ]] && [[ "$(stat -c %s "$root/mainnet.signed")" -lt 1048576 ]]; then
+    echo "Downloaded official signed bootstrap, native API must verify signature."
+else
+    rm -f "$root/mainnet.signed"
+fi
 sudo sysctl -qw net.ipv4.ip_forward=1
 sudo iptables -I FORWARD 1 -s 10.186.0.0/16 -d 10.186.0.0/16 -j DROP
 sudo iptables -I FORWARD 2 -s 10.186.0.0/16 -o "$wan" -j ACCEPT
@@ -44,7 +49,8 @@ for i in 1 2; do
     sudo ip netns exec "$ns" runuser -u "$runner" -- env HOME="$root/home$i" XDG_CONFIG_HOME="$root/home$i" XDG_DATA_HOME="$root/home$i" LD_LIBRARY_PATH="$lib" DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent         timeout 420 "$binary" "$side" "$root" >"$root/$side.log" 2>&1 & pids+=("$!")
 done
 # Ensure the app-scoped API has not created a TUN or installed VPN routes.
-for _ in $(seq 1 100); do
+for n in $(seq 1 100); do
+    if (( n % 5 == 0 )); then tail -n 4 "$root/sender.log" "$root/receiver.log" || true; fi
     if [[ -f "$root/sender.armed" && -f "$root/receiver.armed" ]]; then break; fi
     if ! kill -0 "${pids[0]}" 2>/dev/null || ! kill -0 "${pids[1]}" 2>/dev/null; then break; fi
     sleep 3
@@ -56,7 +62,7 @@ for i in 1 2; do
 done
 rc=0
 for p in "${pids[@]}"; do wait "$p" || rc=1; done
-tail -20 "$root/sender.log" "$root/receiver.log"
+tail -n 40 "$root/sender.log" "$root/receiver.log"
 test "$rc" = 0
 grep -q 'PASS real native C API private UDP peer sender .*packets=12 close=success' "$root/sender.log"
 grep -q 'PASS real native C API private UDP peer receiver .*packets=12 close=success' "$root/receiver.log"

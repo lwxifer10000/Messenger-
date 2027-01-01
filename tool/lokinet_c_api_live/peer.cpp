@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -80,15 +81,37 @@ int main(int argc,char** argv){
         CallbackLease lease{gate,1};
         std::unique_ptr<lokinet_context, ContextDelete> ctx{lokinet_context_new()};
         require(bool(ctx),"context allocation");
-        // Built-in signed bootstraps only. Default config/data paths are
-        // isolated by the runner to each fresh private HOME.
+        // Refresh from the same authorized official signed bootstrap used by
+        // the successful private TCP experiment. The C API verifies every
+        // router signature itself; an invalid refresh is never accepted.
+        if (fs::exists(dir/"mainnet.signed")) {
+            std::ifstream f{dir/"mainnet.signed",std::ios::binary};
+            std::vector<char> data{std::istreambuf_iterator<char>{f},{}};
+            require(!data.empty()&&data.size()<1048576,"bootstrap size");
+            require(lokinet_add_bootstrap_rc(data.data(),data.size(),ctx.get())==0,
+                "signed bootstrap verification");
+            std::cerr<<"verified official bootstrap refresh\n";
+        } else std::cerr<<"using built-in signed bootstrap\n";
+        // Default config/data paths are isolated to each fresh private HOME.
+        std::cerr<<"starting embedded context\n";
         require(lokinet_context_start(ctx.get())==0,"context startup");
+        std::cerr<<"context started\n";
+        // v0.9.14's wait implementation uses ms/10 both for the sleep and
+        // the iteration count. A 15000 argument can block for 2250 seconds!
+        // With a 100ms argument the wait is actually 100ms. Bound total
+        // readiness by a monotonic wall-clock deadline, never a long call.
+        const auto deadline=std::chrono::steady_clock::now()+180s;
+        auto nextLog=std::chrono::steady_clock::now()+15s;
         bool ready=false;
-        for(int i=0;i<12&&!ready;++i){
-            ready=lokinet_wait_for_ready(15000,ctx.get())==0;
-            if(!ready)std::cerr<<"waiting for signed network paths "<<i+1<<"\n";
+        while(!ready&&std::chrono::steady_clock::now()<deadline){
+            ready=lokinet_wait_for_ready(100,ctx.get())==0;
+            if(!ready&&std::chrono::steady_clock::now()>=nextLog){
+                std::cerr<<"waiting for signed network paths; status="<<lokinet_status(ctx.get())<<"\n";
+                nextLog+=15s;
+            }
         }
         require(ready&&lokinet_status(ctx.get())==0,"public path readiness");
+        std::cerr<<"public private paths ready\n";
         std::unique_ptr<char, decltype(&std::free)> local{lokinet_address(ctx.get()),&std::free};
         require(local&&canonicalPeer(local.get()),"invalid local overlay identity");
         publish(dir/(side+".addr"),local.get());
