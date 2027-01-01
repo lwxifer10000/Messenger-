@@ -1,0 +1,41 @@
+name: Local Tor operator bridge
+on:
+  workflow_dispatch:
+  push:
+    branches: ['lab/messenger-241-live-overlays']
+    paths:
+      - '.github/workflows/local-tor-operators.yml'
+      - 'tool/tor_operator_lab/**'
+permissions:
+  contents: read
+jobs:
+  operator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 9a5bc08c4a3e7c2c4505295ac78697c510ceb91b
+          path: .app
+          sparse-checkout: lib/simplex
+          persist-credentials: false
+      - name: Verify published endpoints with no remote gateway or public DNS
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends tor python3-openssl iproute2
+          root=$(mktemp -d)
+          mkdir -m 700 "$root/tor"
+          tor --DataDirectory "$root/tor" --SocksPort "unix:$root/tor.sock OnionTrafficOnly" --ClientOnly 1 --AvoidDiskWrites 1 --Log "notice stdout" >"$root/tor.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for _ in {1..120}; do
+            if grep -q 'Bootstrapped 100%' "$root/tor.log"; then break; fi
+            kill -0 "$pid"
+            sleep 2
+          done
+          grep -q 'Bootstrapped 100%' "$root/tor.log"
+          sudo unshare --net runuser -u "$(id -un)" -- timeout 1100 /usr/bin/python3 tool/tor_operator_lab/verify.py .app/lib/simplex/public_operator_routes.dart "$root/tor.sock"
