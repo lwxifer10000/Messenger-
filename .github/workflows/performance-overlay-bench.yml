@@ -1,0 +1,59 @@
+name: Performance overlay benchmark
+on:
+  push:
+    branches: [lab/performance-overlay-benchmark]
+    paths:
+      - 'tool/performance_overlay_bench/**'
+      - '.github/workflows/performance-overlay-bench.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-overlay:
+    name: ${{ matrix.transport }} public overlay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        transport: [tor, lokinet, veilid]
+    defaults:
+      run:
+        working-directory: tool/performance_overlay_bench
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Validate common benchmark on loopback (excluded from comparison)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export BENCH_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+          python3 bench.py server 127.0.0.1 >/tmp/echo-check.log 2>&1 & p=$!
+          trap 'kill "$p" 2>/dev/null || true' EXIT
+          sleep .3
+          python3 bench.py selftest 127.0.0.1
+      - name: Install Tor
+        if: matrix.transport == 'tor'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends tor
+      - name: Install Linux overlay test tools
+        if: matrix.transport == 'lokinet'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends dnsutils iproute2 iptables xz-utils
+      - name: Install Veilid build tools
+        if: matrix.transport == 'veilid'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends capnproto build-essential pkg-config libdbus-1-dev libssl-dev clang
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup override set 1.95.0
+          rustc --version
+      - name: Run actual public overlay synthetic workloads
+        shell: bash
+        env:
+          TRANSPORT: ${{ matrix.transport }}
+        run: |
+          set -euo pipefail
+          bash "$TRANSPORT.sh"
