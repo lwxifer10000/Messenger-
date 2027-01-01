@@ -46,3 +46,19 @@ func TestSocksRejectsPublic(t *testing.T){
 	if e=writeAll(c,[]byte{5,1,0,1,203,0,113,1,0x14,0x67});e!=nil{t.Fatal(e)}
 	res,e=exact(c,10);if e!=nil||res[1]!=2{t.Fatal("public destination not denied",res,e)}
 }
+
+func TestSdkLoopbackAuthCompatibility(t *testing.T){
+	// The existing fixture supports isolation credentials with empty
+	// password; this is solely an offline SDK test, not production auth.
+	c,s:=net.Pipe();defer c.Close();defer s.Close()
+	type result struct{r rule;e error};done:=make(chan result,1)
+	go func(){r,e:=socksHandshake(s);done<-result{r,e};s.Close()}()
+	_ = c.SetDeadline(time.Now().Add(time.Second))
+	if e:=writeAll(c,[]byte{5,2,0,2});e!=nil{t.Fatal(e)}
+	res,e:=exact(c,2);if e!=nil||!bytes.Equal(res,[]byte{5,2}){t.Fatal(res,e)}
+	if e=writeAll(c,[]byte{1,1,'x',0});e!=nil{t.Fatal(e)}
+	res,e=exact(c,2);if e!=nil||!bytes.Equal(res,[]byte{1,0}){t.Fatal(res,e)}
+	if e=writeAll(c,[]byte{5,1,0,1,127,0,0,1,0x14,0x67});e!=nil{t.Fatal(e)}
+	got:=<-done
+	if got.e!=nil||got.r.port!=5223||got.r.host!="127.0.0.1"{t.Fatal(got)}
+}

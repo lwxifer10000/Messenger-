@@ -42,9 +42,9 @@ func socksHandshake(c net.Conn)(rule,error) {
 	if e=writeAll(c,[]byte{5,method});e!=nil{return rule{},e}
 	if method==255{return rule{},fmt.Errorf("no lab method")}
 	if method==2 {
-		h,e:=exact(c,2);if e!=nil||h[0]!=1||h[1]==0{return rule{},fmt.Errorf("invalid lab auth")}
+		h,e:=exact(c,2);if e!=nil||h[0]!=1{return rule{},fmt.Errorf("invalid lab auth")}
 		if _,e=exact(c,int(h[1]));e!=nil{return rule{},e}
-		n,e:=exact(c,1);if e!=nil||n[0]==0{return rule{},fmt.Errorf("invalid lab password")}
+		n,e:=exact(c,1);if e!=nil{return rule{},fmt.Errorf("invalid lab password")}
 		if _,e=exact(c,int(n[0]));e!=nil{return rule{},e}
 		// Isolation credentials are disposable fixture data, not production
 		// authentication. The listener is loopback-only inside a namespace.
@@ -78,13 +78,14 @@ func splice(a,b net.Conn,up,down *atomic.Uint64) {
 	}
 	wg.Add(2);go pump(b,a,up);go pump(a,b,down);wg.Wait()
 }
-type counts struct{smp,xftp atomic.Uint64; smpUp,smpDown,xftpUp,xftpDown atomic.Uint64}
+type counts struct{accepted,handshakeFailed,dialFailed atomic.Uint64; smp,xftp atomic.Uint64; smpUp,smpDown,xftpUp,xftpDown atomic.Uint64}
 func serveProxy(ctx context.Context,n *virtualNode,c net.Conn,stats *counts){
 	defer c.Close()
 	_ = c.SetDeadline(time.Now().Add(10*time.Second))
-	r,e:=socksHandshake(c);if e!=nil{return}
+	stats.accepted.Add(1)
+	r,e:=socksHandshake(c);if e!=nil{stats.handshakeFailed.Add(1);log.Printf("fixture SOCKS negotiation refused: %v",e);return}
 	dialCtx,cancel:=context.WithTimeout(ctx,10*time.Second);defer cancel()
-	remote,e:=n.dial(dialCtx,netip.AddrPortFrom(relayIP,r.virtual));if e!=nil{reply(c,4);return}
+	remote,e:=n.dial(dialCtx,netip.AddrPortFrom(relayIP,r.virtual));if e!=nil{stats.dialFailed.Add(1);log.Printf("virtual TCP dial failed: %v",e);reply(c,4);return}
 	defer remote.Close()
 	// Success means a real virtual TCP handshake, not a local listener only.
 	reply(c,0);_ = c.SetDeadline(time.Time{})
@@ -140,6 +141,6 @@ func main(){
 	// lab shutdown even if an old fixture socket is still open.
 	done:=make(chan struct{});go func(){clients.Wait();close(done)}()
 	select{case <-done:case <-time.After(5*time.Second):log.Print("clients not drained; refusing verification")}
-	log.Printf("packet-wire: tx=%d,%d rx=%d,%d drops=%d smp=%d xftp=%d smp_bytes=%d,%d xftp_bytes=%d,%d",w.tx[0].Load(),w.tx[1].Load(),w.rx[0].Load(),w.rx[1].Load(),w.drops.Load(),stats.smp.Load(),stats.xftp.Load(),stats.smpUp.Load(),stats.smpDown.Load(),stats.xftpUp.Load(),stats.xftpDown.Load())
+	log.Printf("packet-wire: accepted=%d handshake_failed=%d dial_failed=%d tx=%d,%d rx=%d,%d drops=%d smp=%d xftp=%d smp_bytes=%d,%d xftp_bytes=%d,%d",stats.accepted.Load(),stats.handshakeFailed.Load(),stats.dialFailed.Load(),w.tx[0].Load(),w.tx[1].Load(),w.rx[0].Load(),w.rx[1].Load(),w.drops.Load(),stats.smp.Load(),stats.xftp.Load(),stats.smpUp.Load(),stats.smpDown.Load(),stats.xftpUp.Load(),stats.xftpDown.Load())
 	if w.rx[0].Load()==0||w.rx[1].Load()==0||stats.smpUp.Load()==0||stats.smpDown.Load()==0||stats.xftpUp.Load()==0||stats.xftpDown.Load()==0{os.Exit(1)}
 }

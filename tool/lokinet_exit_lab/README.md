@@ -13,7 +13,7 @@ Only the Netstack dependency is used, not WireGuard routing or its device/UDP
 network implementation. Review all licenses/transitive dependencies before
 Android distribution. Host test uses two independent in-process TCP/IP stacks
 with IPv4 link endpoints, a bounded AF_UNIX datagram socketpair, nonblocking I/O
-and no Internet sockets. It verifies a 512 KiB byte-for-byte virtual TCP
+and no Internet sockets. It verifies a 544 KiB byte-for-byte virtual TCP
 roundtrip, evidence of packets traversing the wire, and public SOCKS destination
 rejection.
 
@@ -32,3 +32,11 @@ Remaining: Android NDK/Go integration, FD ownership and actual exit
 context, relay DNS through verified overlay only, per-destination policy and
 TLS verification, cancellation, route failover, privacy leak and real-device
 connectivity tests.
+
+First run 53085356705: the 557,056-byte TCP echo in both directions and
+public destination rejection passed. Actual SDK association timed out and
+no packets reached the virtual stack. Match the existing Python fixture's
+RFC1929 session-isolation handling (including empty credentials accepted by
+that fixture), add diagnostic counters and a fixture compatibility test. This
+is not acceptable production authentication and is confined to the isolated
+loopback test. Re-run the real SMP/XFTP suite, not just the virtual echo.
