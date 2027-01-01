@@ -199,3 +199,42 @@ Latest live-overlay mixed retry:
 [53139200020](https://github.com/lwxifer10000/Messenger-/actions/runs/53139200020).
 Read the actual job conclusions, including any public-route failures,
 rather than treating a started run as evidence.
+
+
+### Call negotiation integration — 2027-01-01
+
+The actual application call owner now has optional `OverlayCallProvider`
+injection and authenticated `overlayOffer241` / `overlayAnswer241` negotiation
+(commit `5f0506ed7ebc9013952270381a5b816504ce32fb`). Negotiation is confined
+to an accepted, connected, current protected Tor call, and cannot initiate
+ICE. It selects a common private endpoint (Performance prefers Veilid;
+Balanced can only use Lokinet; Maximum never allocates either), validates
+bounded endpoint descriptors and a random call-generation token, and
+revokes unused, late or stale native reservations. No raw public IP or
+arbitrary destination is accepted; Veilid blobs still require independent
+native RouteId import validation. The provisional candidate is not yet a
+verified media path: encrypted bidirectional peer challenge, media-owner
+handoff, feedback, fallback and native Android provider packaging remain.
+Tor continues carrying the call. A provider is not bundled or enabled.
+New focused tests cover combinations, malformed descriptors, wrong/stale
+generation, late wire revocation, and timeout. The full application run is
+[53140910085](https://github.com/lwxifer10000/Messenger-/actions/runs/53140910085);
+only completed successful jobs count as test evidence.
+
+Mixed run [53139200020](https://github.com/lwxifer10000/Messenger-/actions/runs/53139200020)
+passed standalone Veilid and Lokinet jobs, mixed text, Wi-Fi/mobile rebind,
+receipts and one XFTP direction. A third, independent association for the
+reverse XFTP transfer timed out before the second file; no full mixed-job
+pass is claimed. The next fixture uses both directions of the *same*
+authenticated pairing and checks only inbound file messages
+(`ab16c0e364765d641ad4dd35dc3152670ec26793`, run
+[53140566297](https://github.com/lwxifer10000/Messenger-/actions/runs/53140566297)).
+
+The explicit-directory C API patch was independently retested on Linux
+[53139827116](https://github.com/lwxifer10000/Messenger-/actions/runs/53139827116):
+12 verified datagrams each direction; 8,960 bytes sent and received per
+peer; native close successful. The ARM64 Android job of
+[53139827049](https://github.com/lwxifer10000/Messenger-/actions/runs/53139827049)
+passed cross-compilation, C ABI symbol and 16 KiB alignment for both
+library and executable. This architecture did **not** run an emulator.
+The x86_64 job separately attempts actual emulator runtime exchange.
