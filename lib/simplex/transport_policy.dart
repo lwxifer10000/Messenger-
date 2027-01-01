@@ -157,7 +157,9 @@ class SmpProxyConfig {
     'socksProxy': port == null ? null : '${_credential ?? ''}127.0.0.1:$port',
     'socksMode': 'always',
     'hostMode': transport != PrivateTransport.tor ? 'public' : 'onionViaSocks',
-    if (transport != PrivateTransport.tor) 'requiredHostMode': true,
+    // Reset the overlay's strict public-host requirement on Tor fallback.
+    // SOCKS remains mandatory, including for servers without an onion host.
+    'requiredHostMode': transport != PrivateTransport.tor,
     'smpProxyMode': transport != PrivateTransport.tor ? 'always' : 'never',
     'smpProxyFallback': port == null ? 'allow' : 'prohibit',
   };

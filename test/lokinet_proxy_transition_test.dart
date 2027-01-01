@@ -65,6 +65,7 @@ void main() {
     await engine.configureProxy(9150);
     expect(engine.configuredProxyTransport, PrivateTransport.tor);
     expect(backend.network['socksProxy'], '127.0.0.1:9150');
+    expect(backend.network['requiredHostMode'], false);
   });
   test('241 Veilid transition is generation-scoped and Performance only', () async {
     final backend = _NetworkTransport();
@@ -104,6 +105,7 @@ void main() {
     await engine.configureProxy(9150);
     expect(engine.configuredProxyTransport, PrivateTransport.tor);
     expect(backend.network['socksProxy'], '127.0.0.1:9150');
+    expect(backend.network['requiredHostMode'], false);
   });
   test('241 mismatched protected SDK config never authorizes traffic', () async {
     final backend = _NetworkTransport()..drift = true;

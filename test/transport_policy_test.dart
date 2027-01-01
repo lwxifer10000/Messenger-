@@ -157,10 +157,12 @@ void main() {
 
   test('241 SMP proxy configuration preserves Tor policy and rejects readback drift', () {
     final tor = SmpProxyConfig.tor(9150);
-    final config = tor.apply({'unrelated': 7, 'socksProxy': 'old'});
+    final config = tor.apply({'unrelated': 7, 'socksProxy': 'old',
+        'requiredHostMode': true});
     expect(config['socksProxy'], '127.0.0.1:9150');
     expect(config['unrelated'], 7);
     expect(config['hostMode'], 'onionViaSocks');
+    expect(config['requiredHostMode'], false);
     expect(config['smpProxyFallback'], 'prohibit');
     expect(tor.matches(config), isTrue);
     config['socksMode'] = 'onion';

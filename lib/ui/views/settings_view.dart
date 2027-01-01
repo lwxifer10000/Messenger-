@@ -1952,7 +1952,7 @@ class _SettingsViewState extends State<SettingsView> {
         }
         if (route != 'connected' || !relay.contactReady(id)) continue;
         ready++;
-        if (api.core.rtc.directReady(id)) calls++;
+        if (api.core.rtc.reserveReady(id) || api.core.rtc.directReady(id)) calls++;
       }
     }
     final queued = s.visibleOutbox.where((m) => m.waiting).length;
