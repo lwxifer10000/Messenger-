@@ -341,3 +341,20 @@ and oversize rejection, and revocation that wakes a waiting poll. It also
 checks whether real native route blobs fit the application's 2048-character
 base64url signaling envelope. [Android run 53148840632](https://github.com/lwxifer10000/Messenger-/actions/runs/53148840632)
 is pending; the JNI production bridge is not yet packaged. No Stable release.
+
+
+Targeted actual call-owner fixture run 53148477995 completed successfully:
+zero analyzer issues; 21 focused overlay tests and 2 actual call-manager
+integration tests passed. Performance/Performance selected Veilid;
+Performance/Balanced selected Lokinet. Tests observed actual played audio,
+received camera frames and overlay counters on both sides, then blackholed
+the simulated overlay and verified audio on the still-warm Tor path without
+changing the call ID, reconnecting ICE or losing SMP messaging. These are
+native contract fixtures, not a physical or public-network call. Integrated
+these exact regression tests in the development branch
+`7170dd6f342d513437105a1604650c2ec1a8a196` (test-only commit). Five full
+workflows rerun on this final test-only change, including
+[53149086248](https://github.com/lwxifer10000/Messenger-/actions/runs/53149086248).
+The earlier production code commit's native eligibility run 53147866944
+also completed successfully for both ABIs; the separately built native
+library is not included in the Messenger APK.
