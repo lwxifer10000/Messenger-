@@ -1,0 +1,33 @@
+name: Veilid exact Android keyring persistence source
+on:
+  workflow_dispatch:
+  push:
+    branches: ['lab/messenger-241-veilid-android-runtime']
+    paths:
+      - '.github/workflows/veilid-keyring-source.yml'
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Inspect exact pinned dependency persistence semantics
+        working-directory: tool/veilid_android_runtime
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95.0 --profile minimal
+          cargo +1.95.0 fetch --target x86_64-linux-android
+          core=$(find "$HOME/.cargo/registry/src" -maxdepth 2 -name veilid-core-0.6.0 -type d -print -quit)
+          keyring=$(find "$HOME/.cargo/registry/src" -maxdepth 2 -name keyring-manager-0.10.0 -type d -print -quit)
+          test -d "$core" && test -d "$keyring"
+          echo "KEYRING_ANDROID_SOURCE"
+          find "$keyring/src" -iname '*android*'
+          grep -R -n -B 8 -A 14 -E 'EncryptedSharedPreferences|MasterKey|\.apply\(|"apply"|"commit"|fn set_value|fn delete_value' "$keyring/src" | head -240 || true
+          echo "VEILID_CONFIG_PROTECTED_STORE"
+          grep -R -n -A 18 'struct VeilidConfigProtectedStore' "$core/src" | head -40 || true
+          grep -R -n -A 14 'impl Default for VeilidConfigProtectedStore' "$core/src" | head -40 || true
+          grep -n -B 4 -A 12 -E 'delete|program_name|namespace' "$core/src/protected_store/native.rs" | head -120 || true
