@@ -34,7 +34,11 @@ network socket is opened merely because nearby communication is available.
   Maximum refuses both. Every route failure falls back privately or waits.
 * Regression tests cover the full Veilid readiness bitmask, SDK scope,
   readback/revocation, authenticated media framing and mixed-profile calls.
-  Existing native, offline, delivery, reconnection and UI suites remain intact.
+  The isolated native SDK suite also exercises the Veilid proxy configuration
+  with disposable credentials and real local SMP/XFTP servers. The fixture
+  implements userspace TCP without a public Veilid route; its success proves
+  SDK contract compatibility only. Existing native, offline, delivery,
+  reconnection and UI suites remain intact.
 
 ## Verified earlier, not proof of production readiness
 

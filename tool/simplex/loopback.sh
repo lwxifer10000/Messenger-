@@ -84,6 +84,10 @@ if [[ -n "${MESSENGER_LAB_PACKET_PROXY:-}" ]]; then
   run_case
   echo 'Authenticated SDK XFTP'
   TEST_XFTP_FILE="$root/xftp.addr" run_case
+  echo 'Veilid SDK proxy contract (isolated fixture; not a public Veilid route) text'
+  MESSENGER_LAB_PROXY_CONTRACT=veilid run_case
+  echo 'Veilid SDK proxy contract (isolated fixture; not a public Veilid route) XFTP'
+  MESSENGER_LAB_PROXY_CONTRACT=veilid TEST_XFTP_FILE="$root/xftp.addr" run_case
   kill -TERM "$proxy"
   wait "$proxy"
   trap - EXIT

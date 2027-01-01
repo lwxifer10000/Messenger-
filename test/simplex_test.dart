@@ -306,15 +306,30 @@ class LocalEngine extends SimplexChat {
     if (user == null || pass == null) {
       throw StateError('missing isolated proxy credential');
     }
-    await configureLokinetProxy(port,
-      profile: TransportProfile.balanced,
-      readiness: const LokinetReadiness(
-        nativeVerified: true, exitVerified: true, peerVerified: false,
-        smpVerified: true, xftpVerified: true, signalingVerified: true,
-      ),
-      username: user, password: pass, current: () => true,
-    );
-    expect(configuredProxyTransport, PrivateTransport.lokinet);
+    if (Platform.environment['MESSENGER_LAB_PROXY_CONTRACT'] == 'veilid') {
+      // These flags describe a closed test fixture, NOT public Veilid
+      // availability. Real native SMP and XFTP exercise the SDK contract.
+      await configureVeilidProxy(port,
+        profile: TransportProfile.performance,
+        readiness: const VeilidReadiness(
+          nativeVerified: true, privateRouteVerified: true,
+          gatewayAuthenticated: true, exitVerified: true,
+          smpVerified: true, xftpVerified: true, signalingVerified: true,
+        ),
+        username: user, password: pass, current: () => true,
+      );
+      expect(configuredProxyTransport, PrivateTransport.veilid);
+    } else {
+      await configureLokinetProxy(port,
+        profile: TransportProfile.balanced,
+        readiness: const LokinetReadiness(
+          nativeVerified: true, exitVerified: true, peerVerified: false,
+          smpVerified: true, xftpVerified: true, signalingVerified: true,
+        ),
+        username: user, password: pass, current: () => true,
+      );
+      expect(configuredProxyTransport, PrivateTransport.lokinet);
+    }
   }
 
   @override
