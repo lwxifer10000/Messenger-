@@ -72,6 +72,9 @@ class _RtcSession {
   Timer? overlayGuard;
   Map<String, Object>? overlayAnswer;
   bool overlayReplyPending = false, overlayAttempted = false;
+  int overlayTxAudio = 0, overlayTxVideo = 0, overlayRxAudio = 0, overlayRxVideo = 0;
+  int overlayVideoPackets = 0, overlayVideoBytes = 0;
+  Future<void> overlayVideoReceive = Future<void>.value();
 
   final ready = Completer<bool>();
 }
@@ -192,6 +195,12 @@ class SimplexCalls {
       'quickRepairsCurrent': s.quickRepairs,
       'waitingForRoute': s.waitingForRoute,
       'routeRevision': s.revision,
+      if (s.overlay?.media?.transport case final PrivateTransport route)
+        'verifiedOverlayMedia': route.name,
+      if (s.overlayAttempted) ...{
+        'overlayTxAudio': s.overlayTxAudio, 'overlayTxVideo': s.overlayTxVideo,
+        'overlayRxAudio': s.overlayRxAudio, 'overlayRxVideo': s.overlayRxVideo,
+      },
       'answerReceiptAttempts': s.answerReceiptAttempts,
       'answerReceiptSubmitted': s.answerReceiptSubmitted,
       'rtcStartAttempts': s.rtcStartAttempts,
@@ -1167,7 +1176,8 @@ class SimplexCalls {
   }
 
   // A candidate is negotiated only on the already accepted, connected Tor
-  // call. This stage never changes the active media path or starts ICE.
+  // call. The native peer binding must pass AEAD round-trip proof before
+  // the existing encrypted call frames can use it; never start ICE.
   bool _overlayCurrent(_RtcSession s) => _core.overlayCallProvider != null &&
       _core.privateOnlineCalls && !_core.state.settings.maximum &&
       _usingReserve(s) && s.generation == _core.internet.generation;
@@ -1179,6 +1189,8 @@ class SimplexCalls {
     s.overlay = null;
     s.overlayAnswer = null;
     s.overlayReplyPending = false;
+    s.overlayVideoReceive = Future<void>.value();
+    s.overlayVideoPackets = s.overlayVideoBytes = 0;
   }
 
   OverlayCallNegotiation? _newOverlay(_RtcSession s) {
@@ -1193,9 +1205,10 @@ class SimplexCalls {
     s.overlay = candidate;
     var ticks = 0;
     s.overlayGuard = Timer.periodic(const Duration(seconds: 1), (_) {
-      // Bound the provisional reservation. An authenticated peer challenge
-      // and the media owner must take ownership before a future activation.
-      if (!_overlayCurrent(s) || ++ticks >= 35) _retireOverlay(s);
+      // Once the media owner starts the proof, its own bounded challenge
+      // watchdog owns liveness. Maintain the Tor reserve in either case.
+      if (!_overlayCurrent(s) || candidate.retired ||
+          (++ticks >= 35 && !candidate.mediaStarted)) { _retireOverlay(s); }
     });
     return candidate;
   }
@@ -1218,7 +1231,9 @@ class SimplexCalls {
     if (!_overlayCurrent(s)) return;
     if (msg['k'] == 'overlayAnswer241') {
       final candidate = s.overlay;
-      if (s.caller && candidate != null) await candidate.accept(msg);
+      if (s.caller && candidate != null && await candidate.accept(msg)) {
+        fire(_startOverlayMedia(s, candidate));
+      }
       return;
     }
     if (s.caller || s.overlayReplyPending) return;
@@ -1239,8 +1254,23 @@ class SimplexCalls {
       if (answer == null || !needed()) return;
       s.overlayAnswer = answer;
       await _post(s.peer, {'id': s.id, 'k': 'overlayAnswer241', ...answer}, needed: needed);
+      if (needed()) fire(_startOverlayMedia(s, candidate));
     } finally {
       if (identical(s.overlay, candidate)) s.overlayReplyPending = false;
+    }
+  }
+
+  Future<void> _startOverlayMedia(_RtcSession s, OverlayCallNegotiation candidate) async {
+    bool current() => identical(s.overlay, candidate) && _overlayCurrent(s) && !candidate.retired;
+    // The Tor ready callback can precede the call manager's live transition.
+    for (var i = 0; i < 12 && current() && !candidate.mediaStarted; i++) {
+      if (await _core.calls.openPrivateMedia(s.peer, s.id, candidate,
+          packet: (kind, data) {
+            if (current()) _overlayPacket(s, candidate, kind, data);
+          }, changed: (_) {
+            if (identical(s.overlay, candidate)) _core.state.touch();
+          })) { return; }
+      if (i < 11) await Future<void>.delayed(const Duration(milliseconds: 150));
     }
   }
 

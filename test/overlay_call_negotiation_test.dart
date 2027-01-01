@@ -8,9 +8,9 @@ import 'package:ripplo/simplex/transport_policy.dart';
 
 const generation = '0123456789abcdef0123456789abcdef';
 final lok = OverlayCallEndpoint.parse({'route': 'lokinet',
-  'endpoint': '${List.filled(52, 'y').join()}.loki', 'port': 1234})!;
+  'endpoint': '${List.filled(51, 'y').join()}o.loki', 'port': 1234})!;
 final veil = OverlayCallEndpoint.parse({'route': 'veilid',
-  'endpoint': List.filled(32, 'A').join()})!;
+  'endpoint': List.filled(32, 'B').join()})!;
 
 class Wire implements OverlayMediaDatagrams {
   Wire(this.transport);
@@ -60,6 +60,8 @@ void main() {
     expect(veil.transport, PrivateTransport.veilid);
     for (final item in [
       {'route':'lokinet','endpoint':'127.0.0.1','port':1234},
+      {'route':'lokinet','endpoint':'${List.filled(52, 'y').join()}.loki','port':1234},
+      {'route':'veilid','endpoint':List.filled(32, 'A').join()},
       {'route':'lokinet','endpoint':lok.value,'port':0},
       {'route':'lokinet','endpoint':lok.value,'port':65536},
       {'route':'veilid','endpoint':veil.value,'port':1},

@@ -1,5 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:cryptography/cryptography.dart';
+
+import 'overlay_call_media.dart';
 
 import 'overlay_media_link.dart';
 import 'transport_policy.dart';
@@ -18,7 +23,8 @@ class OverlayCallEndpoint {
     if (value is! String) return null;
     if (route == 'lokinet' && raw.length == 3 && port is int &&
         port > 0 && port <= 65535 &&
-        RegExp(r'^[ybndrfg8ejkmcpqxot1uwisza345h769]{52}\.loki$').hasMatch(value)) {
+        RegExp(r'^[ybndrfg8ejkmcpqxot1uwisza345h769]{51}[oy]\.loki$').hasMatch(value) &&
+        !value.startsWith(List.filled(52, 'y').join())) {
       return OverlayCallEndpoint._(PrivateTransport.lokinet, value, port);
     }
     if (route == 'veilid' && raw.length == 2 && value.length >= 32 &&
@@ -26,7 +32,8 @@ class OverlayCallEndpoint {
       try {
         final bytes = base64Url.decode(base64Url.normalize(value));
         // Native import must independently prove this is a private RouteId.
-        if (base64Url.encode(bytes).replaceAll('=', '') != value) return null;
+        if (base64Url.encode(bytes).replaceAll('=', '') != value ||
+            bytes.every((b) => b == 0)) { return null; }
         return OverlayCallEndpoint._(PrivateTransport.veilid, value, null);
       } catch (_) { return null; }
     }
@@ -75,6 +82,11 @@ class OverlayCallNegotiation {
   bool _closed = false, _started = false, _answered = false;
   String? _generation;
   OverlayMediaDatagrams? _wire;
+  OverlayCallMedia? _media;
+  bool _mediaStarting = false;
+  bool get retired => _closed;
+  bool get mediaStarted => _media != null || _mediaStarting;
+  OverlayCallMedia? get media => _media;
 
   bool get _valid {
     if (_closed) return false;
@@ -85,7 +97,8 @@ class OverlayCallNegotiation {
       .where((r) => r == PrivateTransport.veilid || r == PrivateTransport.lokinet)
       .toList();
   static bool validGeneration(Object? value) => value is String &&
-      value.length == 32 && RegExp(r'^[0-9a-f]{32}$').hasMatch(value);
+      value.length == 32 && RegExp(r'^[0-9a-f]{32}$').hasMatch(value) &&
+      value != List.filled(32, '0').join();
   Future<OverlayCallReservation?> _reserve(PrivateTransport route) async {
     if (!_valid || !_allowed.contains(route) || !provider.ready(route)) return null;
     final future = provider.reserve(route, callId: callId, peer: peer,
@@ -185,6 +198,34 @@ class OverlayCallNegotiation {
     close(); return false;
   }
 
+  /// Call manager alone supplies the accepted call key. A private endpoint
+  /// binding is not sufficient; the resulting media link authenticates a
+  /// reciprocal fresh challenge before exposing readiness to the call owner.
+  Future<bool> startMedia({required SecretKey callKey, required Uint8List callId,
+    required int role, required bool Function() liveCall,
+    required void Function(OverlayMediaPacketKind, Uint8List) packet,
+    required void Function(bool) changed,
+  }) async {
+    final wire = _wire, generation = _generation;
+    if (!_valid || !liveCall() || _mediaStarting || _media != null ||
+        wire == null || generation == null) { return false; }
+    _mediaStarting = true;
+    try {
+      final bytes = Uint8List.fromList(List.generate(16,
+          (i) => int.parse(generation.substring(i * 2, i * 2 + 2), radix: 16)));
+      final link = await OverlayCallMedia.start(wire: wire, profile: profile,
+        callKey: callKey, callId: callId, generation: bytes, role: role,
+        current: () => _valid && liveCall() && identical(wire, _wire),
+        packet: packet, changed: changed, lost: close);
+      if (link == null || !_valid || !liveCall()) {
+        link?.close(); close(); return false;
+      }
+      _media = link;
+      return true;
+    } catch (_) { close(); return false; }
+    finally { _mediaStarting = false; }
+  }
+
   /// Native binding evidence is intentionally not exposed as an active route.
   PrivateTransport? get boundTransport {
     if (!_valid) { close(); return null; }
@@ -196,6 +237,8 @@ class OverlayCallNegotiation {
   void close() {
     if (_closed) return;
     _closed = true;
+    _media?.close();
+    _media = null;
     try { _wire?.revoke(); } catch (_) {}
     _wire = null;
     for (final local in _local.values) { try { local.revoke(); } catch (_) {} }

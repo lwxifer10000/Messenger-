@@ -9,6 +9,7 @@ import '../simplex/tor.dart';
 import '../simplex/transport_policy.dart';
 import '../simplex/overlay_sdk_routing.dart';
 import '../simplex/overlay_call_negotiation.dart';
+import '../simplex/overlay_media_link.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart' show ChangeNotifier, listEquals;
 import 'group_media.dart';

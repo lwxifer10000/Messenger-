@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart' show Listenable, mapEquals;
 import 'package:cryptography/cryptography.dart';
 
 import '../crypto/call_frame_encryption.dart';
+import '../simplex/overlay_call_negotiation.dart';
+import '../simplex/overlay_media_link.dart';
 import '../crypto/contact_card_codec.dart';
 import '../util/byte_encoding.dart';
 import '../util/js_compat.dart' as js;
@@ -256,6 +258,21 @@ class Calls {
   final void Function(String peer, String reason, int ms) log;
   final Map<String, int> _t;
   _Call? _cur;
+
+  /// Keep key ownership inside the accepted call owner; no raw call key is
+  /// exported to routing, the platform bridge, or the signaling envelope.
+  Future<bool> openPrivateMedia(String peer, String id, OverlayCallNegotiation candidate, {
+    required void Function(OverlayMediaPacketKind, Uint8List) packet,
+    required void Function(bool) changed,
+  }) async {
+    final c = _cur;
+    if (c == null || c.peer != peer || c.idB64 != id || !c.live || c.done ||
+        c.key == null || state.call?.status != 'active') { return false; }
+    bool current() => identical(c, _cur) && c.live && !c.done &&
+        state.call?.id == id && state.call?.status == 'active';
+    return candidate.startMedia(callKey: c.key!, callId: c.id, role: c.role,
+        liveCall: current, packet: packet, changed: changed);
+  }
   // Read only synchronously from log(), before this call is retired.
   Map<String, int>? get finishedQuality {
     final c = _cur;

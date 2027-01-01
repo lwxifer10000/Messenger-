@@ -262,8 +262,16 @@ extension _ReserveVideo on SimplexCalls {
 
   Future<bool> _onionSend(_RtcSession s, Uint8List data) async {
     final audio = s.onion!;
+    final overlay = s.overlay?.media;
+    final candidate = _overlayCurrent(s) && overlay?.ready == true;
     if (data.first != videoTag) {
       s.feedback?.sent(data);
+      if (overlay != null && candidate && await overlay.send(OverlayMediaPacketKind.audio, data)) {
+        if (!identical(audio, s.onion) || !_eligible(s)) return false;
+        s.overlayTxAudio += data.length;
+        return true;
+      }
+      if (!identical(audio, s.onion) || !_eligible(s)) return false;
       final ok = await audio.send(data);
       if (!identical(audio, s.onion)) return false;
       if (ok) s.metrics.txAudio += data.length;
@@ -276,8 +284,17 @@ extension _ReserveVideo on SimplexCalls {
     final channel = s.visual;
     s.window.codecMode = s.negotiatedCodecs != 0 &&
         (_core.calls.video?.sendingCodec ?? 0) != 0;
-    if (!s.visualReady || channel == null || !audio.writable ||
-        !channel.writable || !s.window.admit(data)) {
+    if (!s.visualReady || channel == null ||
+        (!candidate && (!audio.writable || !channel.writable)) ||
+        !s.window.admit(data)) { return false; }
+    if (overlay != null && candidate && await overlay.send(OverlayMediaPacketKind.video, data)) {
+      if (!identical(channel, s.visual) || !_eligible(s)) return false;
+      s.overlayTxVideo += data.length;
+      return true;
+    }
+    if (!identical(channel, s.visual) || !_eligible(s)) return false;
+    if (!audio.writable || !channel.writable) {
+      s.window.discard(data);
       return false;
     }
     final ok = await channel.send(data);
@@ -285,6 +302,69 @@ extension _ReserveVideo on SimplexCalls {
     if (ok) s.metrics.txVideo += data.length;
     if (!ok) s.window.discard(data);
     return ok;
+  }
+
+  void _overlayPacket(_RtcSession s, OverlayCallNegotiation candidate,
+      OverlayMediaPacketKind kind, Uint8List bytes) {
+    final media = candidate.media;
+    bool current() => media != null && identical(s.overlay, candidate) &&
+        identical(candidate.media, media) && _overlayCurrent(s) && media.canReceive;
+    if (!current() || bytes.isEmpty) return;
+    if (kind == OverlayMediaPacketKind.control) {
+      // The proof protocol has already separated its own control records.
+      if (bytes.length != 18 || bytes.first > 1 || bytes[1] != CallFeedback.receiptTag) return;
+      final receipt = Uint8List.sublistView(bytes, 1);
+      if (bytes.first == 1) {
+        s.window.receipt(receipt);
+      } else {
+        final sample = s.feedback?.receive(receipt);
+        if (sample != null) s.window.audioSample(sample);
+      }
+      return;
+    }
+    final video = kind == OverlayMediaPacketKind.video;
+    if (video ? (!s.visualReady || bytes.first != videoTag || bytes.length < 30)
+        : (bytes.first != frameTag || bytes.length < 29)) { return; }
+    Future<void> reply(Uint8List receipt) async {
+      final control = Uint8List.fromList([video ? 1 : 0, ...receipt]);
+      if (current() && await media!.send(OverlayMediaPacketKind.control, control)) return;
+      // Preserve the established authenticated feedback path on congestion
+      // or loss; never fall back to a public or direct Internet socket.
+      if (!_usingReserve(s)) return;
+      final tor = video ? s.visual : s.onion;
+      if (tor != null) await tor.send(receipt);
+    }
+    void ack() {
+      if (!current()) return;
+      if (video) {
+        s.overlayRxVideo += bytes.length;
+        final receipt = Uint8List(17)..first = CallFeedback.receiptTag;
+        receipt.setRange(1, 17, bytes, bytes.length - 16);
+        fire(reply(receipt));
+      } else {
+        s.overlayRxAudio += bytes.length;
+        final receipt = s.feedback?.reply(bytes);
+        if (receipt != null) fire(reply(receipt));
+      }
+    }
+    Future<void> deliver() => _core.calls.onMedia(bytes, null,
+        relayPeer: s.peer, active: current, onAudio: ack, onVideo: ack);
+    if (!video || !s.codec239) {
+      fire(deliver());
+    } else {
+      if (s.overlayVideoPackets >= 12 || s.overlayVideoBytes + bytes.length > 180000) return;
+      s.overlayVideoPackets++;
+      s.overlayVideoBytes += bytes.length;
+      s.overlayVideoReceive = s.overlayVideoReceive.then((_) async {
+        if (current()) await deliver();
+      }).catchError((Object _) {}).whenComplete(() {
+        if (identical(s.overlay, candidate)) {
+          s.overlayVideoPackets--;
+          s.overlayVideoBytes -= bytes.length;
+        }
+      });
+      fire(s.overlayVideoReceive);
+    }
   }
 
   void _onionPacket(_RtcSession s, Uint8List bytes, bool video) {
