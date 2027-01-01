@@ -988,6 +988,7 @@ void main() {
           expect(b.core.rtc.torReport!['visualSignalAttempts'], 2);
           expect(cameraA.starts, 1);
           expect(cameraB.starts, 1);
+          proxy.expectHangup();
           a.core.hangUp();
           await waitFor(() => proxy.removed == 2);
           return;
@@ -1176,6 +1177,7 @@ void main() {
             }
             expect(report.toString(), isNot(contains(u.id)));
           }
+          proxy.expectHangup();
           a.core.hangUp();
           await waitFor(() => proxy.removed == 2);
           expect(a.core.rtc.torReport!['onionOpened'], true);

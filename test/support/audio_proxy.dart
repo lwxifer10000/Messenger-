@@ -28,7 +28,9 @@ class AudioProxy implements AudioOnionControl {
     final active = sockets.where((socket) => !_cut.contains(socket)).toList();
     expect(active.length, greaterThanOrEqualTo(2));
     _cut.addAll(active);
-    for (final socket in active) { socket.destroy(); }
+    for (final socket in active) {
+      socket.destroy();
+    }
   }
 
   void cutVideo() {
@@ -67,7 +69,7 @@ class AudioProxy implements AudioOnionControl {
   final id = 'a' * 56;
   late final ServerSocket proxy;
   int? port;
-  int polls = 0, removed = 0;
+  int polls = 0, removed = 0, abortedAccepts = 0;
   final sockets = <Socket>[];
 
   Future<void> start() async {
@@ -80,6 +82,17 @@ class AudioProxy implements AudioOnionControl {
           Error.throwWithStackTrace(error, trace);
         }
       }));
+    }, onError: (Object error, StackTrace trace) {
+      // Linux can report an aborted SYN/accept on the listening socket,
+      // before a Socket exists. Permit only bounded resets during an
+      // explicit fault or teardown; established sockets still use _watch.
+      if (error is SocketException && error.osError?.errorCode == 104 &&
+          (_ending || allowReset || _cut.isNotEmpty)) {
+        expect(++abortedAccepts, lessThanOrEqualTo(4),
+            reason: 'Too many aborted accepts in the fault simulator');
+        return;
+      }
+      Error.throwWithStackTrace(error, trace);
     });
   }
 
@@ -142,6 +155,7 @@ class AudioProxy implements AudioOnionControl {
   @override
   Future<void> remove(String value) async { expect(value, id); removed++; }
   Future<void> close() async {
+    _ending = true;
     for (final socket in sockets) { socket.destroy(); }
     await proxy.close();
   }
