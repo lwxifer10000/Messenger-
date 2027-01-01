@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          ref: ea335fd62b41a33ecf901b328bae8c9f3ab6313c
+          ref: dee9b296a0ebc9288b0df36d292add9be13dea30
           path: .adapter
           sparse-checkout: tool/private_calls
       - name: Test Messenger session ABI with a separate native peer
