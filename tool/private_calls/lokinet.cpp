@@ -1,0 +1,123 @@
+// Per-call Lokinet worker. The UI only interacts with bounded mailboxes.
+#include "peer_gate.hpp"
+#include <lokinet/lokinet_addr.h>
+#include <lokinet/lokinet_context.h>
+#include <lokinet/lokinet_misc.h>
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <deque>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace {
+using namespace messenger::lokinet_lab;
+using namespace std::chrono_literals;
+struct Session {
+    uint64_t id;
+    PeerGate gate;
+    CallbackLease lease;
+    std::mutex lock;
+    std::atomic<bool> stop{false}, bound{false};
+    std::string local, remote;
+    uint16_t port = 0;
+    std::deque<std::vector<uint8_t>> queue;
+    explicit Session(uint64_t n) : id(n), lease{gate,n} {}
+    void run(const std::string& path) {
+        auto release = [](lokinet_context* p){ lokinet_context_free(p); };
+        std::unique_ptr<lokinet_context, decltype(release)> ctx(
+            lokinet_context_new_in_dir(path.c_str()), release);
+        if (!ctx || stop || lokinet_context_start(ctx.get())) return;
+        auto until = std::chrono::steady_clock::now()+15s;
+        while (!stop && lokinet_wait_for_ready(100,ctx.get())) {
+            if (std::chrono::steady_clock::now()>until) return;
+        }
+        if (stop || lokinet_status(ctx.get())) return;
+        std::unique_ptr<char, decltype(&std::free)> addr(lokinet_address(ctx.get()),&std::free);
+        if (!addr || !canonicalPeer(addr.get())) return;
+        lokinet_udp_bind_result socket{};
+        if (lokinet_udp_bind(24001,kFilter,kReceive,kExpire,&lease,&socket,ctx.get())
+            || socket.socket_id<=0) return;
+        { std::lock_guard guard(lock); local=addr.get(); }
+        lokinet_udp_flowinfo peer{};
+        while (!stop) {
+            {
+                std::lock_guard guard(lock);
+                if (!remote.empty()) {
+                    if (!gate.open(Profile::balanced,true,true,id,remote,port,socket.socket_id)) return;
+                    std::copy(remote.begin(),remote.end(),peer.remote_host);
+                    peer.remote_port=port;
+                    peer.socket_id=socket.socket_id;
+                    break;
+                }
+            }
+            std::this_thread::sleep_for(20ms);
+        }
+        while (!stop) {
+            const auto rc=lokinet_udp_establish(kCreate,&lease,&peer,ctx.get());
+            if (!rc || rc==EADDRINUSE) {bound=true; break;}
+            std::this_thread::sleep_for(250ms);
+        }
+        while (!stop) {
+            std::vector<uint8_t> data;
+            {
+                std::lock_guard guard(lock);
+                if (!queue.empty()) { data=std::move(queue.front()); queue.pop_front(); }
+            }
+            if (data.empty()) {std::this_thread::sleep_for(5ms); continue;}
+            if (stop || lokinet_udp_flow_send(&peer,data.data(),data.size(),ctx.get())) break;
+        }
+        gate.close(id);
+        lokinet_udp_close(socket.socket_id,ctx.get());
+    }
+};
+std::mutex owner;
+std::shared_ptr<Session> current;
+}
+extern "C" int messenger_io(uint64_t id,int op,uint8_t* buf,int size,int port) noexcept {
+    try {
+        std::lock_guard guard(owner);
+        if (!id || !buf || size<0 || size>3072) return -1;
+        if (op==0) {
+            if (current || !size || *buf!='/' || std::memchr(buf,0,size)) return -1;
+            auto s=std::make_shared<Session>(id);
+            std::string path(reinterpret_cast<char*>(buf),size);
+            std::thread([s,path]{
+                try { s->run(path); } catch (...) {}
+                s->stop=true;
+                std::lock_guard done(owner);
+                if (current==s) current.reset();
+            }).detach();
+            current=s;
+            return 1;
+        }
+        auto s=current;
+        if (!s || s->id!=id || s->stop) return -1;
+        if (op==5) {s->stop=true; s->gate.close(id); return 1;}
+        std::lock_guard lock(s->lock);
+        if (op==1 && size>=57) {
+            std::copy(s->local.begin(),s->local.end(),buf);
+            return int(s->local.size());
+        }
+        if (op==2 && s->remote.empty() && !s->local.empty() && port>0 && port<=65535) {
+            std::string name(reinterpret_cast<char*>(buf),size);
+            if (!canonicalPeer(name) || name==s->local) return -1;
+            s->remote=name; s->port=uint16_t(port); return 1;
+        }
+        if (op==6) return s->bound ? 1 : 0;
+        if (!s->bound) return -1;
+        if (op==3 && size && size<=1200) {
+            if (s->queue.size()>=16) return 0;
+            s->queue.emplace_back(buf,buf+size); return 1;
+        }
+        if (op==4 && size>=1200) {
+            Datagram data{};
+            if (!s->gate.pop(id,data)) return 0;
+            std::copy_n(data.data.begin(),data.size,buf); return int(data.size);
+        }
+    } catch (...) {}
+    return -1;
+}

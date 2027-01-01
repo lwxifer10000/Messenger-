@@ -1,0 +1,154 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ffi';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:ffi/ffi.dart';
+import 'package:flutter/services.dart' show MethodChannel;
+
+import 'overlay_call_negotiation.dart';
+import 'overlay_media_link.dart';
+import 'transport_policy.dart';
+
+typedef _Native = Int32 Function(Uint64, Int32, Pointer<Uint8>, Int32, Int32);
+typedef _Io = int Function(int, int, Pointer<Uint8>, int, int);
+const _channel = MethodChannel('org.meshchat.messenger/private-call');
+
+OverlayCallProvider? androidCallProvider() =>
+    const bool.fromEnvironment('MESSENGER_PRIVATE_CALLS') && Platform.isAndroid
+    ? _AndroidCalls() : null;
+
+class _AndroidCalls implements OverlayCallProvider {
+  final _drivers = <PrivateTransport, _Io>{};
+
+  @override
+  bool ready(PrivateTransport transport) {
+    final name = switch (transport) {
+      PrivateTransport.veilid => 'libmessenger_veilid.so',
+      PrivateTransport.lokinet => 'libmessenger_lokinet.so',
+      _ => null,
+    };
+    if (name == null) { return false; }
+    try {
+      _drivers.putIfAbsent(transport, () => DynamicLibrary.open(name)
+          .lookupFunction<_Native, _Io>('messenger_io'));
+      return true;
+    } catch (_) { return false; }
+  }
+
+  @override
+  Future<OverlayCallReservation?> reserve(PrivateTransport transport, {
+    required String callId, required String peer, required String generation,
+  }) async {
+    if (callId.isEmpty || peer.isEmpty ||
+        !OverlayCallNegotiation.validGeneration(generation) || !ready(transport)) {
+      return null;
+    }
+    final dir = await _channel.invokeMethod<String>('prepare', transport.name)
+        .timeout(const Duration(seconds: 1));
+    if (dir == null || !dir.startsWith('/')) { return null; }
+    final session = _Session(transport, _drivers[transport]!);
+    try {
+      if (await session.start(dir)) { return session; }
+    } catch (_) {
+      // The coordinator keeps Tor active on any native failure.
+    }
+    session.revoke();
+    return null;
+  }
+}
+
+// Each handle is scoped to one authenticated negotiation. Only encrypted
+// challenge and media datagrams reach this interface. No socket fallback.
+class _Session implements OverlayCallReservation, OverlayMediaDatagrams {
+  _Session(this.transport, this._io);
+  final _Io _io;
+  final _buffer = calloc<Uint8>(3072);
+  final _events = StreamController<Uint8List>();
+  final _id = _newId();
+  static int _newId() {
+    final random = Random.secure();
+    return ((1 + random.nextInt(0x3fffffff)) << 32) | random.nextInt(1 << 32);
+  }
+  Timer? _timer;
+  bool _closed = false, _started = false, _connecting = false;
+  @override
+  final PrivateTransport transport;
+  @override
+  late final OverlayCallEndpoint endpoint;
+  @override
+  bool get live => _started && !_closed;
+  @override
+  Stream<Uint8List> get packets => _events.stream;
+  bool get _veilid => transport == PrivateTransport.veilid;
+
+  int _op(int op, [List<int>? bytes, int port = 0]) {
+    if (_closed || (bytes != null && bytes.length > 3072)) { return -1; }
+    if (bytes != null) { _buffer.asTypedList(bytes.length).setAll(0, bytes); }
+    return _io(_id, op, _buffer, bytes?.length ?? 3072, port);
+  }
+
+  Future<int> _wait(int op) async {
+    final elapsed = Stopwatch()..start();
+    while (live && elapsed.elapsedMilliseconds < 6500) {
+      final result = _op(op);
+      if (result != 0) { return result; }
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    return -1;
+  }
+
+  Future<bool> start(String dir) async {
+    _started = _op(0, utf8.encode(dir)) == 1;
+    final n = await _wait(1);
+    if (!live || n <= 0 || n > 3072) { return false; }
+    final data = _buffer.asTypedList(n);
+    final local = OverlayCallEndpoint.parse({
+      'route': transport.name,
+      'endpoint': _veilid ? base64Url.encode(data).replaceAll('=', '') : ascii.decode(data),
+      if (!_veilid) 'port': 24001,
+    });
+    if (local == null) { return false; }
+    endpoint = local;
+    return true;
+  }
+
+  @override
+  Future<OverlayMediaDatagrams?> connect(OverlayCallEndpoint remote) async {
+    if (!live || _connecting || remote.transport != transport ||
+        remote.value == endpoint.value) { return null; }
+    _connecting = true;
+    final bytes = _veilid ? base64Url.decode(base64Url.normalize(remote.value))
+        : ascii.encode(remote.value);
+    if (_op(2, bytes, remote.port ?? 0) != 1 || await _wait(6) != 1 || !live) {
+      revoke();
+      return null;
+    }
+    _timer = Timer.periodic(const Duration(milliseconds: 10), (_) {
+      for (var i = 0; i < 16 && live; i++) {
+        final n = _op(4);
+        if (n == 0) { break; }
+        if (n < 0 || n > 1200) { revoke(); break; }
+        _events.add(Uint8List.fromList(_buffer.asTypedList(n)));
+      }
+    });
+    return this;
+  }
+
+  @override
+  Future<bool> send(Uint8List datagram) async =>
+      live && _timer != null && datagram.isNotEmpty && datagram.length <= 1200 &&
+      _op(3, datagram) == 1;
+
+  @override
+  void revoke() {
+    if (_closed) { return; }
+    _timer?.cancel();
+    if (_started) { _op(5); }
+    _closed = true;
+    calloc.free(_buffer);
+    unawaited(_events.close());
+  }
+}

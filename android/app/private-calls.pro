@@ -1,0 +1,2 @@
+-keep class org.meshchat.calls.PrivateRuntime { *; }
+-keep class androidx.security.crypto.** { *; }

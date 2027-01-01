@@ -8,6 +8,7 @@ import '../simplex/onion.dart';
 import '../simplex/tor.dart';
 import '../simplex/transport_policy.dart';
 import '../simplex/overlay_sdk_routing.dart';
+import '../simplex/android_call_provider.dart';
 import '../simplex/overlay_call_negotiation.dart';
 import '../simplex/overlay_media_link.dart';
 import 'dart:async';
@@ -434,11 +435,12 @@ abstract class _Base {
     this.raw,
     this.mobileFactory,
     this.overlaySmpProvider,
-    this.overlayCallProvider,
+    OverlayCallProvider? overlayCallProvider,
     bool legacyRouteAdapters = true,
     this.torGateway,
     this.rtcFactory,
-  }) : legacyRouteAdapters = legacyRouteAdapters && !Platform.isAndroid &&
+  }) : overlayCallProvider = overlayCallProvider ?? androidCallProvider(),
+       legacyRouteAdapters = legacyRouteAdapters && !Platform.isAndroid &&
            !Platform.isIOS && !const bool.fromEnvironment('dart.vm.product'),
        state = state ?? RipploState(),
        timing = {...defaultTiming, ...timing} {

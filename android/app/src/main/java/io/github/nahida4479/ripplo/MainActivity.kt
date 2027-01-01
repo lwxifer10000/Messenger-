@@ -330,6 +330,30 @@ class MainActivity : FlutterFragmentActivity() {
             return
         }
         super.configureFlutterEngine(flutterEngine)
+        val privateApp = applicationContext
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
+            "org.meshchat.messenger/private-call").setMethodCallHandler { call, result ->
+            if (call.method != "prepare" || !privateApp.packageName.endsWith(".dev")) {
+                result.notImplemented()
+            } else {
+                try {
+                    val transport = call.arguments as String
+                    require(transport == "veilid" || transport == "lokinet")
+                    val app = privateApp
+                    val runtime = Class.forName("org.meshchat.calls.PrivateRuntime")
+                    if (transport == "veilid") {
+                        runtime.getMethod("initialize", android.content.Context::class.java).invoke(null, app)
+                    }
+                    val dir = java.io.File(app.noBackupFilesDir, "calls/$transport")
+                    check(dir.mkdirs() || dir.isDirectory)
+                    result.success(dir.absolutePath)
+                } catch (_: Exception) {
+                    result.error("unavailable", null, null)
+                } catch (_: LinkageError) {
+                    result.error("unavailable", null, null)
+                }
+            }
+        }
         bindPip(flutterEngine)
         installPlugins(flutterEngine, mesh)
     }

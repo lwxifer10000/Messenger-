@@ -8,7 +8,15 @@ def ripploKeystore = System.getenv('RIPPLO_KEYSTORE_FILE')
 def ripploDev = System.getenv('RIPPLO_DEV_BUILD') == 'true'
 
 def withTor = System.getenv('MESSENGER_SMP') == 'true'
+def privateCalls = System.getenv('MESSENGER_PRIVATE_CALLS') == 'true'
 android {
+    if (privateCalls) {
+        if (!withTor || !ripploDev || ripploKeystore || !System.getenv('PRIVATE_JNI')) {
+            throw new GradleException("Private calls require an unsigned Tor-enabled dev build")
+        }
+        sourceSets.main.java.srcDir("src/privateCalls/java")
+        sourceSets.main.jniLibs.srcDir(System.getenv('PRIVATE_JNI'))
+    }
     if (withTor) {
         sourceSets.main.java.srcDir("tor-generated/java")
         sourceSets.main.java.srcDir("src/withTor/java")
@@ -100,6 +108,7 @@ android {
             if (ripploKeystore) signingConfig signingConfigs.release
             minifyEnabled true
             shrinkResources true
+            if (privateCalls) proguardFiles "private-calls.pro"
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
@@ -124,6 +133,7 @@ flutter {
 }
 
 dependencies {
+    if (privateCalls) implementation 'androidx.security:security-crypto:1.1.0'
     testImplementation "org.bouncycastle:bcprov-jdk15to18:1.87"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0"
     implementation "androidx.localbroadcastmanager:localbroadcastmanager:1.1.0"
