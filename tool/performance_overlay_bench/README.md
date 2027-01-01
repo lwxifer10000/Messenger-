@@ -32,3 +32,5 @@ Performance decision needs repeated physical Android tests and working
 SimpleX SMP/XFTP and media integration. Stable code and release unchanged.
 
 Retry: refresh official signed bootstrap, if available; report DNS response and actual router diagnostics without treating an unverified local address as reachability. Repeat Tor and Veilid under the same workload to check run-to-run variation.
+
+Third Lokinet-only diagnostic: reject an official seed response that is not even a bencoded RouterContact/list before invoking the pinned binary; retain its built-in bootstrap rather than weakening verification. The second run failed to decode the refreshed response.

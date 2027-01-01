@@ -28,11 +28,11 @@ chmod +x "$bin"
 "$bin" --version | head -3 || true
 # Official upstream refresh, used only in this isolated test, never in the app.
 # Lokinet validates signed RouterContacts when importing the bootstrap list.
-if curl --fail --location --retry 1 --max-time 25 'https://seed.lokinet.org' -o "$d/mainnet.signed" && test -s "$d/mainnet.signed"; then
+if curl --fail --location --retry 1 --max-time 25 'https://seed.lokinet.org' -o "$d/mainnet.signed" && test -s "$d/mainnet.signed" && [[ "$(head -c 1 "$d/mainnet.signed")" == l || "$(head -c 1 "$d/mainnet.signed")" == d ]] && [[ "$(stat -c %s "$d/mainnet.signed")" -lt 1048576 ]]; then
   echo "Fetched official signed bootstrap; SHA256 (diagnostic): $(sha256sum "$d/mainnet.signed" | cut -d' ' -f1)"
   bootstrap_config=$(printf '[bootstrap]\nadd-node=%s' "$d/mainnet.signed")
 else
-  echo "Official bootstrap download unavailable; use pinned built-in bootstrap"
+  echo "Official bootstrap unavailable or not a bencoded RouterContact/list; use pinned built-in bootstrap (never bypass decoding/signatures)"
   bootstrap_config=""
 fi
 test -c /dev/net/tun || sudo modprobe tun
@@ -86,8 +86,8 @@ if [[ -z "$name" ]]; then echo "Lokinet did not create an overlay endpoint"; tai
 echo "Two local overlay interfaces available; requesting remote .loki address through Lokinet DNS"
 sudo ip netns exec mbb2 env BENCH_TOKEN="$BENCH_TOKEN" python3 "$PWD/bench.py" server 10.77.0.1 >"$d/echo.log" 2>&1 & pids+=("$!")
 dst=""
-for i in $(seq 1 45); do
-  if [[ "$i" == 1 || "$i" == 10 || "$i" == 25 || "$i" == 45 ]]; then
+for i in $(seq 1 30); do
+  if [[ "$i" == 1 || "$i" == 10 || "$i" == 25 || "$i" == 30 ]]; then
     echo "Lokinet DNS probe attempt $i:"
     sudo ip netns exec mbb1 dig +time=4 +tries=1 +noall +comments +answer @127.0.0.1 "$name" A || true
     echo "Recent path/bootstrap messages:"
