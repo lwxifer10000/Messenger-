@@ -358,3 +358,16 @@ workflows rerun on this final test-only change, including
 The earlier production code commit's native eligibility run 53147866944
 also completed successfully for both ABIs; the separately built native
 library is not included in the Messenger APK.
+
+
+[Android Lokinet x86_64 job 164580953056](https://github.com/lwxifer10000/Messenger-/actions/runs/53148133978/job/164580953056)
+completed successfully after the bounded path completion patch. Both real
+embedded Android native shell contexts established signed private paths,
+exchanged all 12 exact UDP datagrams in each direction (8960 bytes per
+peer, 24 total datagrams) and closed successfully. 16 KiB ELF validation
+and the deterministic bounded-result test also passed. This is actual
+Android emulator native exchange, not an APK or physical ARM64 call.
+The ARM64 cross-build is pending at this entry. The local C++ callback
+unit also passed AddressSanitizer/UndefinedBehaviorSanitizer with leak
+checking disabled because LeakSanitizer could not run under the executor's
+ptrace restrictions; no leak check success is claimed.
