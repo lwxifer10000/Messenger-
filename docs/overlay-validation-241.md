@@ -274,3 +274,70 @@ The x86_64 job separately attempts actual emulator runtime exchange.
   byte/receipt assertions. [Rerun 53141551786](https://github.com/lwxifer10000/Messenger-/actions/runs/53141551786).
   Runtime route reliability and production gateway availability remain
   activation blockers.
+
+
+### 2027-01-01: application media owner and final mixed SDK results
+
+[53141551786](https://github.com/lwxifer10000/Messenger-/actions/runs/53141551786)
+passed all five jobs, including actual isolated Veilid and Lokinet SMP/XFTP
+and both mixed file directions in the same authenticated pairing. The
+mixed text, offline delivery, acknowledgements, Wi-Fi/mobile rebind and
+exact file-byte checks passed. Both transports independently exceeded
+verification thresholds: Veilid SMP 887766/1024840, XFTP 773933/776162;
+Lokinet SMP 887766/896488, XFTP 757043/758267. This is still a controlled
+fixture with temporary infrastructure, not an existing operator gateway
+or production availability claim.
+
+Application negotiation commit `354f5b9a0e5e6287cac99dbab16c3242f3de29ad`
+passed all five workflows (2319 primary Flutter tests, 129 stress
+subsets, 10 Android instrumentation tests, zero analyzer issues, full
+ARM64 unsigned release compile, real SMP/XFTP and native link checks).
+
+New actual application commit `2bb3aa60b1e0b1491c1782997123654475527092`
+connects the protected call owner's existing encrypted audio, video and
+feedback to an optional native-provider candidate. It derives media keys
+inside the accepted call owner; no raw call key is exported to native
+signaling. Reciprocal fresh encrypted challenges, explicit peer readiness
+and monotonic liveness deadlines gate every outgoing media frame. The
+call owner keeps both Tor reserve channels; declined/stale/lost candidates
+cannot start direct ICE. Existing media replay checks, camera consent,
+feedback and video congestion window remain in use. No provider is bundled.
+Five focused simulated datagram tests cover real outer encryption, both
+transport policies, wrong call key, stale generation and asymmetric loss.
+[Communication 53147866911](https://github.com/lwxifer10000/Messenger-/actions/runs/53147866911)
+passed 2324 main tests (606+607+564+547), all 129 stress subsets, and zero
+static analysis issues. [ARM64 53147866994](https://github.com/lwxifer10000/Messenger-/actions/runs/53147866994)
+built the unsigned 74 MB full APK; [Android 53147866943](https://github.com/lwxifer10000/Messenger-/actions/runs/53147866943)
+passed 10 instrumentation tests; [SMP/XFTP 53147866977](https://github.com/lwxifer10000/Messenger-/actions/runs/53147866977)
+passed all three jobs. [Native eligibility 53147866944](https://github.com/lwxifer10000/Messenger-/actions/runs/53147866944)
+was started for both ABIs; x86_64 passed, ARM64 still running at this entry.
+
+A separate lab branch `lab/messenger-241-call-media`, commit
+`d429727b0c70a51c0112d309d8a9cc9632aa2c9e`, exercises actual two-phone
+Messenger call signaling, audio playback, camera frames, verified candidate
+counters, asymmetric loss and Tor fallback with native-provider contract
+fixtures (not actual overlay nodes). [Run 53148477995](https://github.com/lwxifer10000/Messenger-/actions/runs/53148477995).
+Do not confuse this with physical phone or public overlay call evidence.
+
+Android Lokinet diagnostic 53141479910 showed both native contexts reach
+local readiness but introduction publication failed whenever fewer than
+two required paths existed; the sender's upstream C API path establishment
+could then wait indefinitely for a missing lookup callback. The signed path
+and introset redundancy requirements remain unchanged. The native patch
+`18941d9098b63efd01989923244b1fc629df5fc5` replaces its stack promise with
+heap-owned single-completion state and a 12-second wait; late callbacks
+cannot establish flows. Deterministic C++ tests passed locally and in CI.
+[Real Linux rerun 53148133966](https://github.com/lwxifer10000/Messenger-/actions/runs/53148133966)
+observed a bounded ETIMEDOUT (rc=110), then succeeded with 12 verified
+packets and 8960 exact bytes each direction, native close success.
+[Android rerun 53148133978](https://github.com/lwxifer10000/Messenger-/actions/runs/53148133978)
+is pending. This does not change or bypass native anonymity thresholds.
+
+Veilid native Android runtime commit `b09d762b8e04dbcec4f88150cc36cf5c46dc092c`
+converts the synthetic private-route probe into a reusable generation-scoped
+sender/receiver with bounded native send slots, exact private RouteId imports,
+local RouteId and anonymous sender callback verification, stale generation
+and oversize rejection, and revocation that wakes a waiting poll. It also
+checks whether real native route blobs fit the application's 2048-character
+base64url signaling envelope. [Android run 53148840632](https://github.com/lwxifer10000/Messenger-/actions/runs/53148840632)
+is pending; the JNI production bridge is not yet packaged. No Stable release.
