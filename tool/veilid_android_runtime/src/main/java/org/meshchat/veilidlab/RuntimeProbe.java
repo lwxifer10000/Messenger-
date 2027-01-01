@@ -23,11 +23,16 @@ public final class RuntimeProbe extends Instrumentation {
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IllegalStateException("private dir unavailable");
             setup(c);
             String status = check(dir.getAbsolutePath(), phase);
-            if (!"ok".equals(status)) throw new IllegalStateException(status);
-            result.putString("stream", "PASS_VEILID_SECURE_PHASE=" + phase + "\n");
+            if (phase == 4) {
+                if (!status.startsWith("ok media ")) throw new IllegalStateException(status);
+                result.putString("stream", "PASS_VEILID_PRIVATE_MEDIA " + status.substring(3) + "\n");
+            } else {
+                if (!"ok".equals(status)) throw new IllegalStateException(status);
+                result.putString("stream", "PASS_VEILID_SECURE_PHASE=" + phase + "\n");
+            }
             finish(Activity.RESULT_OK, result);
         } catch (Throwable t) {
-            result.putString("stream", "FAIL_VEILID_SECURE_PHASE=" + phase + ": " + t.getClass().getName() + ": " + t.getMessage() + "\n");
+            result.putString("stream", (phase == 4 ? "FAIL_VEILID_PRIVATE_MEDIA=" : "FAIL_VEILID_SECURE_PHASE=") + phase + ": " + t.getClass().getName() + ": " + t.getMessage() + "\n");
             finish(Activity.RESULT_CANCELED, result);
         }
     }

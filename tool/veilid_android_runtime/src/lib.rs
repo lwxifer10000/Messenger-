@@ -1,5 +1,6 @@
 //! Android context and protected-store lifecycle probe, not a shipped provider.
 #![cfg(target_os = "android")]
+mod media;
 use jni::{EnvUnowned, objects::{JObject, JClass, JString}, sys::jint};
 use std::sync::Arc;
 use veilid_core::{VeilidConfig, api_startup_json, veilid_core_setup_android};
@@ -63,9 +64,16 @@ pub extern "system" fn Java_org_meshchat_veilidlab_RuntimeProbe_check<'local>(
             Err(e) => return JString::from_str(env, format!("runtime creation: {e}")),
         };
         // Disposable fixture contains no user data. Report exact failure for diagnosis.
-        let status = match runtime.block_on(check(&path, phase)) {
-            Ok(()) => "ok".to_string(),
-            Err(e) => format!("native secure lifecycle: {e}"),
+        let status = if phase == 4 {
+            match runtime.block_on(media::check(&path)) {
+                Ok(metrics) => metrics,
+                Err(e) => format!("native private media: {e}"),
+            }
+        } else {
+            match runtime.block_on(check(&path, phase)) {
+                Ok(()) => "ok".to_string(),
+                Err(e) => format!("native secure lifecycle: {e}"),
+            }
         };
         JString::from_str(env, status)
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()

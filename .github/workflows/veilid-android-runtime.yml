@@ -110,6 +110,23 @@ jobs:
           adb shell run-as "$p" find files -iname '*insecure_keyring*' | tr -d '\r' | tee "$RUNNER_TEMP/insecure-files"
           test ! -s "$RUNNER_TEMP/insecure-files"
           echo "PASS: actual Android context and secure store lifecycle, no insecure fallback. No network readiness claim."
+      - name: Verify bidirectional native private AppMessage datagrams on Android
+        timeout-minutes: 9
+        run: |
+          set -euo pipefail
+          p=org.meshchat.veilidlab
+          adb shell cmd connectivity airplane-mode disable
+          adb shell svc wifi enable
+          adb shell svc data enable
+          sleep 8
+          adb shell am force-stop "$p"
+          adb shell am instrument -w -r -e phase 4 "$p/.RuntimeProbe" | tr -d '\r' | tee "$RUNNER_TEMP/veilid-private-media.log"
+          grep -E '^INSTRUMENTATION_RESULT: stream=PASS_VEILID_PRIVATE_MEDIA media submitted=' "$RUNNER_TEMP/veilid-private-media.log"
+          grep -Fx 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/veilid-private-media.log"
+          ! grep -E 'FAIL_VEILID|INSTRUMENTATION_FAILED' "$RUNNER_TEMP/veilid-private-media.log"
+          adb shell run-as "$p" find files -iname '*insecure_keyring*' | tr -d '\r' | tee "$RUNNER_TEMP/insecure-media-files"
+          test ! -s "$RUNNER_TEMP/insecure-media-files"
+          echo "PASS: public Veilid private datagrams on Android; synthetic packet fixture, not a live call."
       - name: Stop disposable emulator
         if: always()
         run: adb emu kill || true
