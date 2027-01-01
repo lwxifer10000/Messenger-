@@ -303,7 +303,8 @@ class LocalEngine extends SimplexChat {
     final user = Platform.environment['MESSENGER_LAB_AUTH_USER'];
     final pass = Platform.environment['MESSENGER_LAB_AUTH_PASS'];
     if (user == null && pass == null) return;
-    if (port == null || user == null || pass == null) {
+    if (port == null) return;
+    if (user == null || pass == null) {
       throw StateError('missing isolated proxy credential');
     }
     const ready = LokinetReadiness(

@@ -65,7 +65,9 @@ func TestPrivateGatewayAuthAndVirtualRelay(t *testing.T){
 	if queries.Load()!=0{t.Fatal("unauthorized host reached DNS")}
 	c,done=open();sockAuth(t,c,creds,true)
 	// A numeric IP is rejected before the dialer even when authenticated.
-	if e=writeAll(c,[]byte{5,1,0,1,127,0,0,1,20,113});e!=nil{t.Fatal(e)}
+	// net.Pipe is unbuffered. Send just the request header: the gateway
+	// rejects ATYP before reading any address/port bytes.
+	if e=writeAll(c,[]byte{5,1,0,1});e!=nil{t.Fatal(e)}
 	r,e=exact(c,10);if e!=nil||r[1]!=8{t.Fatal("numeric address accepted",r,e)}
 	c.Close();<-done
 	if dials.Load()!=1{t.Fatal("numeric address reached dialer")}
