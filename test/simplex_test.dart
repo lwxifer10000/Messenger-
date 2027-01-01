@@ -28,6 +28,15 @@ import 'internet_routes_test.dart' show StableMesh;
 // Only the explicitly isolated public-overlay experiment gets the wider
 // latency budget. The normal regression suite retains its exact thresholds.
 final _liveOverlayFixture = Platform.environment['LIVE_OVERLAY_LAB'] == '1';
+bool get _mixedOverlayFixture => Platform.environment['MESSENGER_LAB_PROXY_CONTRACT'] == 'mixed';
+PrivateTransport _fixtureRoute({bool second = false}) {
+  if (_mixedOverlayFixture) {
+    final swapped = Platform.environment['MESSENGER_LAB_SWAP'] == '1';
+    return second != swapped ? PrivateTransport.lokinet : PrivateTransport.veilid;
+  }
+  return Platform.environment['MESSENGER_LAB_PROXY_CONTRACT'] == 'veilid'
+      ? PrivateTransport.veilid : PrivateTransport.lokinet;
+}
 Future<T> waitFor<T extends Object>(T? Function() fn, [int ms = 15000]) =>
     fixture.waitFor(fn, _liveOverlayFixture ? ms * 4 : ms);
 
@@ -291,11 +300,11 @@ class DualMailbox extends Mailbox {
 // overlay bridge; revocation destroys every accepted stream. Proof here is
 // ONLY for the fixture's SMP/XFTP operators, never public production gateways.
 class _FixtureOverlayProvider implements OverlaySmpProvider {
+  _FixtureOverlayProvider(this.wanted);
+  final PrivateTransport wanted;
   @override
   Future<OverlaySmpLease?> acquire(OverlaySmpRequest request) async {
     if (!_liveOverlayFixture) throw StateError('isolated fixture only');
-    final wanted = Platform.environment['MESSENGER_LAB_PROXY_CONTRACT'] == 'veilid'
-        ? PrivateTransport.veilid : PrivateTransport.lokinet;
     if (request.transport != wanted || !request.current()) return null;
     final user = Platform.environment['MESSENGER_LAB_AUTH_USER']!;
     final pass = Platform.environment['MESSENGER_LAB_AUTH_PASS']!;
@@ -325,7 +334,9 @@ class _FixtureOverlayProvider implements OverlaySmpProvider {
       }
       try {
         final upstream = peer = await Socket.connect(
-          InternetAddress.loopbackIPv4, 9150, timeout: const Duration(seconds: 3),
+          InternetAddress.loopbackIPv4,
+          _mixedOverlayFixture && wanted == PrivateTransport.lokinet ? 9151 : 9150,
+          timeout: const Duration(seconds: 3),
         );
         sockets.add(upstream);
         if (revoked || !request.current()) { fail(); return; }
@@ -532,7 +543,9 @@ Future<User> phone(
   TorGateway? gateway,
   MemoryRawStore? storage,
   bool legacy = true,
+  PrivateTransport? fixtureTransport,
 }) async {
+  final wanted = fixtureTransport ?? _fixtureRoute();
   final mesh = device ?? StableMesh();
   final core = Core(
     mesh: mesh,
@@ -549,7 +562,7 @@ Future<User> phone(
     },
     mobileFactory: () async => client,
     overlaySmpProvider: _liveOverlayFixture && client is LocalEngine
-        ? _FixtureOverlayProvider() : null,
+        ? _FixtureOverlayProvider(wanted) : null,
     notifier: (_) {},
   );
   await core.init();
@@ -557,7 +570,7 @@ Future<User> phone(
   await core.createProfile(name);
   if (_liveOverlayFixture && client is LocalEngine) {
     await core.changeSecurityProfile(
-      Platform.environment['MESSENGER_LAB_PROXY_CONTRACT'] == 'veilid'
+      wanted == PrivateTransport.veilid
           ? SecurityProfile.performance : SecurityProfile.balanced,
     );
   }
@@ -573,8 +586,10 @@ Future<(User, User)> pair(
   TorGateway? secondGateway,
   bool legacy = true,
 }) async {
-  final a = await phone('Ana', one, gateway: gateway, legacy: legacy);
-  final b = await phone('Ion', two, gateway: secondGateway, legacy: legacy);
+  final a = await phone('Ana', one, gateway: gateway, legacy: legacy,
+      fixtureTransport: _fixtureRoute());
+  final b = await phone('Ion', two, gateway: secondGateway, legacy: legacy,
+      fixtureTransport: _fixtureRoute(second: true));
   await a.core.addContactFromLink(b.link);
   await unlock(a, b);
   connect(a.mesh, b.mesh);
@@ -589,11 +604,10 @@ Future<(User, User)> pair(
     18000,
   );
   if (_liveOverlayFixture) {
-    final wanted = Platform.environment['MESSENGER_LAB_PROXY_CONTRACT'] == 'veilid'
-        ? PrivateTransport.veilid : PrivateTransport.lokinet;
-    expect(a.core.verifiedMessageTransport, wanted);
-    expect(b.core.verifiedMessageTransport, wanted);
-    debugPrint('PASS: active Messenger SDK coordinator selected ${wanted.name} on both endpoints');
+    final wantedA = _fixtureRoute(), wantedB = _fixtureRoute(second: true);
+    expect(a.core.verifiedMessageTransport, wantedA);
+    expect(b.core.verifiedMessageTransport, wantedB);
+    debugPrint('PASS: active Messenger SDK coordinator selected ${wantedA.name}/${wantedB.name}');
   }
   return (a, b);
 }
@@ -671,9 +685,11 @@ Future<void> offline(SimplexChat one, SimplexChat two, {bool legacy = true}) asy
   await waitFor(() => local.status == 'delivered');
   // Performance intentionally prefers a trusted local Wi-Fi neighbor. Only
   // the live Performance fixture should exercise this additional behavior.
-  final livePerformance = _liveOverlayFixture &&
-      Platform.environment['MESSENGER_LAB_PROXY_CONTRACT'] == 'veilid';
-  expect(local['deliveryRoute'], livePerformance ? 'localWifi' : 'smp');
+  // In mixed profiles the recipient's acknowledgement may choose SMP even
+  // if the sender preferred local Wi-Fi. Both are legitimate local policy.
+  final livePerformance = _liveOverlayFixture && _fixtureRoute() == PrivateTransport.veilid;
+  expect(local['deliveryRoute'], livePerformance
+      ? (_mixedOverlayFixture ? anyOf('localWifi', 'smp') : 'localWifi') : 'smp');
   if (two is Mailbox) expect(two.frames, hasLength(1));
   a.mesh.offline = b.mesh.offline = true;
   for (final (u, peer) in [(a, b), (b, a)]) {
@@ -695,9 +711,8 @@ Future<void> offline(SimplexChat one, SimplexChat two, {bool legacy = true}) asy
         a.core.internet.path.name == 'mobile' && a.core.mobile.available(b.id),
   );
   if (_liveOverlayFixture) {
-    final wanted = livePerformance ? PrivateTransport.veilid : PrivateTransport.lokinet;
-    expect(a.core.verifiedMessageTransport, wanted);
-    expect(b.core.verifiedMessageTransport, wanted);
+    expect(a.core.verifiedMessageTransport, _fixtureRoute());
+    expect(b.core.verifiedMessageTransport, _fixtureRoute(second: true));
   }
   final forward = await a.core.sendText(b.id, 'mesaj prin date');
   await waitFor(() => forward.status == 'delivered');

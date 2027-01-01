@@ -2,6 +2,7 @@
 # Disposable GitHub-hosted CI runner only. Never run on an end-user device.
 set -euo pipefail
 mode=$1
+[[ "$mode" == veilid || "$mode" == lokinet || "$mode" == mixed ]]
 sdk=$(realpath "$2")
 repo=$(pwd)
 root=$(mktemp -d /tmp/ml241.XXXXXX)
@@ -43,19 +44,19 @@ for _ in {1..100}; do
 done
 if [[ ! -e "$root/servers.ready" ]]; then tail -30 "$root/servers.log"; exit 1; fi
 
-if [[ "$mode" == veilid ]]; then
+if [[ "$mode" == veilid || "$mode" == mixed ]]; then
     # Public private AppCall endpoints, both outside SDK/server namespaces.
     mkdir -m 700 "$root/sender" "$root/receiver"
-    "$repo/tool/overlay_live_lab/veilid/target/debug/messenger-private-stream-lab" >"$root/bridge.log" 2>&1 & pids+=("$!")
+    OVERLAY_LAB_SOCKET=veilid.sock "$repo/tool/overlay_live_lab/veilid/target/debug/messenger-private-stream-lab" >"$root/veilid.log" 2>&1 & pids+=("$!")
     for _ in {1..100}; do
-        if [[ -S "$root/client.sock" ]]; then break; fi
-        if ! kill -0 "${pids[-1]}" 2>/dev/null; then tail -20 "$root/bridge.log"; exit 1; fi
+        if [[ -S "$root/veilid.sock" ]]; then break; fi
+        if ! kill -0 "${pids[-1]}" 2>/dev/null; then tail -20 "$root/veilid.log"; exit 1; fi
         sleep 3
     done
-    if [[ ! -S "$root/client.sock" ]]; then tail -20 "$root/bridge.log"; exit 1; fi
-    grep -q 'verified private stream bridge ready' "$root/bridge.log"
-else
-    [[ "$mode" == lokinet ]]
+    if [[ ! -S "$root/veilid.sock" ]]; then tail -20 "$root/veilid.log"; exit 1; fi
+    grep -q 'verified private stream bridge ready' "$root/veilid.log"
+fi
+if [[ "$mode" == lokinet || "$mode" == mixed ]]; then
     # Pinned authenticated Lokinet release as in the earlier public peer test.
     curl --fail --location --retry 2 --max-time 120 'https://github.com/oxen-io/lokinet/releases/download/v0.9.14/lokinet-linux-amd64-v0.9.14.tar.xz' -o "$root/lokinet.tar.xz"
     echo "4097f96779a007abf35f37a46394eb5af39debd27244c190ce6867caf7a5115d  $root/lokinet.tar.xz" | sha256sum -c -
@@ -127,9 +128,9 @@ CONFIG
         port=5223; [[ "$item" == xftp ]] && port=5233
         sudo ip netns exec mlnode2 runuser -u "$runner" -- python3 "$repo/tool/overlay_live_lab/bridge.py" tcp-to-unix             --socket "$root/$item.sock" --bind 10.77.0.1 --port "$port" >"$root/relay-$item.log" 2>&1 & pids+=("$!")
     done
-    sudo ip netns exec mlnode1 runuser -u "$runner" -- env MESSENGER_LAB_AUTH_USER="$MESSENGER_LAB_AUTH_USER" MESSENGER_LAB_AUTH_PASS="$MESSENGER_LAB_AUTH_PASS"         python3 "$repo/tool/overlay_live_lab/bridge.py" lokinet-socks --socket "$root/client.sock" --destination "$dst"         >"$root/bridge.log" 2>&1 & pids+=("$!")
-    for _ in {1..60}; do [[ -S "$root/client.sock" ]] && break; sleep .2; done
-    test -S "$root/client.sock"
+    sudo ip netns exec mlnode1 runuser -u "$runner" -- env MESSENGER_LAB_AUTH_USER="$MESSENGER_LAB_AUTH_USER" MESSENGER_LAB_AUTH_PASS="$MESSENGER_LAB_AUTH_PASS"         python3 "$repo/tool/overlay_live_lab/bridge.py" lokinet-socks --socket "$root/lokinet.sock" --destination "$dst"         >"$root/lokinet.log" 2>&1 & pids+=("$!")
+    for _ in {1..60}; do [[ -S "$root/lokinet.sock" ]] && break; sleep .2; done
+    test -S "$root/lokinet.sock"
     echo "Remote .loki mapped and SOCKS sockets bound to its private overlay interface; inter-namespace underlay packets forbidden."
 fi
 
@@ -140,21 +141,25 @@ sudo ip netns exec mlsdk runuser -u "$runner" -- env PATH="$PATH" HOME="$HOME" F
 result=$?
 set -e
 sleep 4
-grep 'private_bytes' "$root/bridge.log" | tail -6 || true
+logs=()
+if [[ "$mode" == veilid || "$mode" == mixed ]]; then logs+=("$root/veilid.log"); fi
+if [[ "$mode" == lokinet || "$mode" == mixed ]]; then logs+=("$root/lokinet.log"); fi
+for log in "${logs[@]}"; do grep 'private_bytes' "$log" | tail -6 || true; done
 if [[ "$result" != 0 ]]; then
     echo "Native SDK over $mode failed or timed out; do not activate this route."
-    tail -10 "$root/bridge.log"
+    tail -10 "${logs[@]}"
     exit "$result"
 fi
-# All four counters must have actual transfer beyond a small handshake.
-# SDK checks every transferred file byte and receipt; counters are a separate
-# proof that both services used the actual overlay, not a local fallback.
-python3 - "$root/bridge.log" <<'PY'
+# Mixed test sends one file in each direction so each path must prove both
+# protocols and both byte directions, independently (no aggregate credit).
+python3 - "${logs[@]}" <<'COUNTERS'
 import re,sys
-s=open(sys.argv[1]).read()
-m=re.findall(r"private_bytes smp_up=(\d+) smp_down=(\d+) xftp_up=(\d+) xftp_down=(\d+)",s)
-assert m, "no private overlay counters"
-a,b,c,d=map(int,m[-1])
-assert min(a,b)>4096 and min(c,d)>500_000,(a,b,c,d)
-print(f"PASS: actual private SMP bidirectional bytes {a}/{b}; XFTP bytes {c}/{d}")
-PY
+from pathlib import Path
+for log in sys.argv[1:]:
+    s=Path(log).read_text()
+    m=re.findall(r"private_bytes smp_up=(\d+) smp_down=(\d+) xftp_up=(\d+) xftp_down=(\d+)",s)
+    assert m, f"no private overlay counters: {Path(log).name}"
+    a,b,c,d=map(int,m[-1])
+    assert min(a,b)>4096 and min(c,d)>500_000,(a,b,c,d)
+    print(f"PASS: {Path(log).stem} private SMP bidirectional bytes {a}/{b}; XFTP bytes {c}/{d}")
+COUNTERS

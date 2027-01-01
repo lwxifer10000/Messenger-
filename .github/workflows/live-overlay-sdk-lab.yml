@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        overlay: [veilid, lokinet]
+        overlay: [veilid, lokinet, mixed]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -42,7 +42,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends iproute2 iptables dnsutils xz-utils capnproto build-essential pkg-config libdbus-1-dev libssl-dev clang
       - name: Build genuine Veilid 0.6.0 private stream fixture
-        if: matrix.overlay == 'veilid'
+        if: matrix.overlay == 'veilid' || matrix.overlay == 'mixed'
         working-directory: tool/overlay_live_lab/veilid
         run: |
           rustup toolchain install 1.95.0 --profile minimal

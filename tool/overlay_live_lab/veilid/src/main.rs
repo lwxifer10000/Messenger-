@@ -255,7 +255,9 @@ async fn main()->Result<(),Err>{
     });
     let ctx=client.routing_context()?.with_default_safety()?;
     let bridge=Client{ctx,route:remote,token,credentials:creds,next:Arc::new(AtomicU64::new(1))};
-    let listener=UnixListener::bind(root.join("client.sock"))?;
+    let socket=std::env::var("OVERLAY_LAB_SOCKET").unwrap_or_else(|_|"client.sock".to_string());
+    if !["client.sock","veilid.sock"].contains(&socket.as_str()) {return Err(invalid().into())}
+    let listener=UnixListener::bind(root.join(socket))?;
     let slots=Arc::new(Semaphore::new(MAX_STREAMS));
     println!("verified private stream bridge ready");
     loop {
