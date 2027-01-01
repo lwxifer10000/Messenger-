@@ -38,9 +38,12 @@ jobs:
           CMAKE
       - name: Cross-compile and link without VPN or daemon
         env:
-          ABI: ${{ matrix.abi }}
+          TARGET_ABI: ${{ matrix.abi }}
         run: |
           set -euo pipefail
+          # GMP's configure interprets exported ABI as its own numeric ABI.
+          # Android ABI names such as x86_64 are invalid for GMP.
+          unset ABI
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends build-essential cmake autoconf automake libtool libtool-bin pkg-config ninja-build gettext python3 unzip zip
           ndk_version=27.2.12479018
@@ -50,7 +53,7 @@ jobs:
           build="$RUNNER_TEMP/lokinet-embedded-build"
           cmake -S "$src" -B "$build" -G 'Unix Makefiles' \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-23 \
+            -DANDROID_ABI="$TARGET_ABI" -DANDROID_PLATFORM=android-23 \
             -DANDROID_STL=c++_static -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
             -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_BUILD_TYPE=Release \
             -DLOKINET_FULL=OFF -DLOKINET_DAEMON=OFF -DLOKINET_PACKAGE=OFF \
@@ -62,7 +65,7 @@ jobs:
           cmake --build "$build" --target messenger_lokinet_probe --parallel 2
       - name: Verify native ABI, symbols and alignment (no runtime approval)
         env:
-          ABI: ${{ matrix.abi }}
+          TARGET_ABI: ${{ matrix.abi }}
         run: |
           set -euo pipefail
           binary="$RUNNER_TEMP/lokinet-embedded-build/libmessenger_lokinet_probe.so"
@@ -71,7 +74,7 @@ jobs:
           readelf -h "$binary"
           readelf -d "$binary"
           readelf --dyn-syms -W "$binary" | grep -E 'GLOBAL.*DEFAULT.*messenger_lokinet_probe_link$'
-          python3 - "$binary" "$ABI" <<'PY'
+          python3 - "$binary" "$TARGET_ABI" <<'PY'
           import subprocess, sys
           binary, abi = sys.argv[1:]
           hdr = subprocess.check_output(['readelf', '-h', binary], text=True)

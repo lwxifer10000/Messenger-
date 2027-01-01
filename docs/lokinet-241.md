@@ -88,3 +88,11 @@ network handover and IP/DNS traffic capture on real Android. Keep signaling,
 messages and files on the verified Tor route unless a safe bidirectional exit
 provider is separately implemented and verified. Maximum Privacy remains Tor
 only. Stable is unchanged.
+
+### Embedded build follow-up
+
+Run `53077153090` reached dependency compilation on x86_64 but GMP rejected
+`ABI=x86_64` (GMP expects a numeric ABI). The probe now exports `TARGET_ABI`
+for the Android matrix and removes the unrelated `ABI` environment variable
+before invoking CMake. The target architecture, pinned source, privacy gates
+and page alignment checks remain unchanged. No change to Messenger runtime.
