@@ -90,7 +90,15 @@ pub unsafe extern "C" fn messenger_io(id:u64,op:i32,ptr:*mut u8,len:i32,_port:i3
             if remote.is_some(){return -1;}
             *remote=Some(buf.to_vec()); 1
         }
-        3 if ready && (1..=1200).contains(&len) => i32::from(s.tx.try_send(buf.to_vec()).is_ok()),
+        3 | 7 if ready && (1..=1200).contains(&len) => {
+            // OWNER serializes producers. The worker can only free more slots.
+            if op==7 && s.tx.capacity()<=8 {return 0;}
+            match s.tx.try_send(buf.to_vec()) {
+                Ok(()) => 1,
+                Err(mpsc::error::TrySendError::Full(_)) => 0,
+                Err(mpsc::error::TrySendError::Closed(_)) => -1,
+            }
+        },
         4 if ready && len>=1200 => {
             let Ok(mut q)=s.inbox.lock() else {return -1};
             let Some(v)=q.pop_front() else {return 0};

@@ -80,7 +80,7 @@ class _AndroidCalls implements PendingCallProvider {
 
 // Each handle is scoped to one authenticated negotiation. Only encrypted
 // challenge and media datagrams reach this interface. No socket fallback.
-class _Session implements OverlayCallReservation, OverlayMediaDatagrams {
+class _Session implements OverlayCallReservation, OverlayMediaDatagrams, VideoAdmission {
   _Session(this.transport, this._io);
   final _Io _io;
   final _buffer = calloc<Uint8>(3072);
@@ -154,6 +154,11 @@ class _Session implements OverlayCallReservation, OverlayMediaDatagrams {
     });
     return this;
   }
+
+  @override
+  int tryVideo(Uint8List datagram) =>
+      live && _timer != null && datagram.isNotEmpty && datagram.length <= 1200
+          ? _op(7, datagram) : -1;
 
   @override
   Future<bool> send(Uint8List datagram) async =>

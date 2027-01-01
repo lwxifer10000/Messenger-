@@ -1,5 +1,8 @@
 #pragma once
 #include <cstdint>
+#include <atomic>
+#include <thread>
+inline std::atomic<bool> block_send{false}, sending{false};
 #include <cstdlib>
 #include <cstring>
 struct lokinet_context {};
@@ -19,5 +22,5 @@ inline lokinet_udp_flow_recv_func receive_cb;
 inline void* arg;
 inline int lokinet_udp_bind(int,lokinet_udp_flow_filter,lokinet_udp_flow_recv_func cb,lokinet_udp_flow_timeout_func,void* a,lokinet_udp_bind_result*r,lokinet_context*){r->socket_id=3;receive_cb=cb;arg=a;return 0;}
 inline int lokinet_udp_establish(lokinet_udp_create_flow_func*,void*,lokinet_udp_flowinfo*,lokinet_context*){return 0;}
-inline int lokinet_udp_flow_send(lokinet_udp_flowinfo*p,const uint8_t*d,size_t n,lokinet_context*){receive_cb(p,(const char*)d,n,arg);return 0;}
+inline int lokinet_udp_flow_send(lokinet_udp_flowinfo*p,const uint8_t*d,size_t n,lokinet_context*){if(block_send){sending=true;while(block_send)std::this_thread::yield();}receive_cb(p,(const char*)d,n,arg);return 0;}
 inline void lokinet_udp_close(int,lokinet_context*){}

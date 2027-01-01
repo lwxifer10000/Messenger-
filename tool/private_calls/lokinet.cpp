@@ -109,8 +109,10 @@ extern "C" int messenger_io(uint64_t id,int op,uint8_t* buf,int size,int port) n
         }
         if (op==6) return s->bound ? 1 : 0;
         if (!s->bound) return -1;
-        if (op==3 && size && size<=1200) {
-            if (s->queue.size()>=16) return 0;
+        if ((op==3 || op==7) && size && size<=1200) {
+            // Video must leave space for audio and proof/control datagrams.
+            const size_t limit = op==7 ? 8 : 16;
+            if (s->queue.size()>=limit) return 0;
             s->queue.emplace_back(buf,buf+size); return 1;
         }
         if (op==4 && size>=1200) {

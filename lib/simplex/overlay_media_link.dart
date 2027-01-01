@@ -21,6 +21,12 @@ abstract interface class OverlayMediaDatagrams {
   void revoke();
 }
 
+/// Synchronous admission for a sealed video fragment. A busy result means
+/// the datagram was never queued, so it is safe to try the same bytes again.
+abstract interface class VideoAdmission {
+  int tryVideo(Uint8List datagram); // 1 accepted, 0 busy, negative retired
+}
+
 typedef _Opened = ({OverlayMediaPacketKind kind, Uint8List payload});
 typedef _Open = Future<_Opened?> Function(Uint8List);
 typedef _Seal = Future<Uint8List> Function(OverlayMediaPacketKind, Uint8List);
@@ -171,6 +177,7 @@ class OverlayMediaLink {
     final id = _sequence[k]++;
     final copy = Uint8List.fromList(frame);
     final clock = Stopwatch()..start();
+    final videoWait = Stopwatch();
     try {
       for (int offset = 0, index = 0; offset < copy.length; offset += _fragment, index++) {
         if (!live || clock.elapsedMilliseconds >= _ages[k]) return false;
@@ -186,7 +193,21 @@ class OverlayMediaLink {
         if (!live || sealed.length > maxDatagram) return false;
         final left = _ages[k] - clock.elapsedMilliseconds;
         if (left <= 0) return false;
-        if (!await _wire.send(sealed).timeout(Duration(milliseconds: left)) || !live) {
+        final wire = _wire;
+        if ((kind, wire) case (OverlayMediaPacketKind.video, VideoAdmission admission)) {
+          // A single shared wait budget per frame. Never resubmit accepted
+          // packets or occupy the audio/control path while waiting.
+          while (true) {
+            if (!live || clock.elapsedMilliseconds >= _ages[k] ||
+                videoWait.elapsedMilliseconds >= 60) return false;
+            final result = admission.tryVideo(sealed);
+            if (result == 1) break;
+            if (result != 0) { _fail(); return false; }
+            videoWait.start();
+            await Future<void>.delayed(const Duration(milliseconds: 2));
+            videoWait.stop();
+          }
+        } else if (!await wire.send(sealed).timeout(Duration(milliseconds: left)) || !live) {
           return false;
         }
       }

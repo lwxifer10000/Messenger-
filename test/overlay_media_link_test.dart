@@ -32,6 +32,20 @@ class _Wire implements OverlayMediaDatagrams {
   }
 }
 
+class _PacedWire extends _Wire implements VideoAdmission {
+  _PacedWire(super.transport);
+  int attempts = 0;
+  bool blocked = true;
+  @override
+  int tryVideo(Uint8List datagram) {
+    attempts++;
+    if (!live) return -1;
+    if (blocked) return 0;
+    output.add(Uint8List.fromList(datagram));
+    return 1;
+  }
+}
+
 const _lokinet = LokinetReadiness(nativeVerified: true, exitVerified: false, peerVerified: true);
 const _veilid = VeilidReadiness(nativeVerified: true, privateRouteVerified: true, peerVerified: true);
 typedef _Frame = ({OverlayMediaPacketKind kind, Uint8List payload});
@@ -164,4 +178,41 @@ void main() {
     expect(await video, true);
     expect(writes, 3);
   });
+
+  for (final route in [PrivateTransport.veilid, PrivateTransport.lokinet]) {
+    test('241 $route video resumes once while audio and control pass', () async {
+      final wire = _PacedWire(route);
+      final link = (await _link(wire, 0, []))!;
+      addTearDown(link.close);
+      final pending = link.send(OverlayMediaPacketKind.video, _bytes(60030));
+      await _until(() => wire.attempts > 0);
+      expect(await link.send(OverlayMediaPacketKind.audio, _bytes(80)), true);
+      expect(await link.send(OverlayMediaPacketKind.control, _bytes(18)), true);
+      expect(wire.output, hasLength(2));
+      wire.blocked = false;
+      expect(await pending, true);
+      expect(wire.output, hasLength(54));
+    });
+    test('241 $route persistent video congestion leaves voice usable', () async {
+      final wire = _PacedWire(route);
+      final link = (await _link(wire, 0, []))!;
+      addTearDown(link.close);
+      expect(await link.send(OverlayMediaPacketKind.video, _bytes(2400)), false);
+      expect(wire.output, isEmpty);
+      expect(await link.send(OverlayMediaPacketKind.audio, _bytes(80)), true);
+      expect(wire.output, hasLength(1));
+    });
+    test('241 $route waiting video stops on revocation', () async {
+      final wire = _PacedWire(route);
+      final link = (await _link(wire, 0, []))!;
+      final pending = link.send(OverlayMediaPacketKind.video, _bytes(2400));
+      await _until(() => wire.attempts > 0);
+      link.close();
+      final attempts = wire.attempts;
+      wire.blocked = false;
+      expect(await pending, false);
+      expect(wire.attempts, attempts);
+      expect(wire.output, isEmpty);
+    });
+  }
 }
