@@ -157,7 +157,9 @@ if [[ "${OPERATOR_PROBE:-}" == 1 ]]; then
     test "$(sudo ip -n mlsdk -o link show | wc -l)" = 1
     test -z "$(sudo ip -n mlservers route)"
     result=0
-    for index in 0 1 2 3; do
+    count=$(/usr/bin/python3 "$repo/tool/overlay_live_lab/operators.py" count)
+    for ((index=0; index<count; index++)); do
+        echo "Checking preset $((index+1)) of $count"
         sudo ip netns exec mlsdk runuser -u "$runner" -- env \
             OVERLAY_LAB_ROOT="$root" OVERLAY_LAB_TOKEN="$OVERLAY_LAB_TOKEN" \
             MESSENGER_LAB_AUTH_USER="$MESSENGER_LAB_AUTH_USER" MESSENGER_LAB_AUTH_PASS="$MESSENGER_LAB_AUTH_PASS" \

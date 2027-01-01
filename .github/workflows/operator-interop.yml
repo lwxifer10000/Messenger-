@@ -5,7 +5,6 @@ on:
     branches: ['lab/messenger-241-live-overlays']
     paths:
       - 'tool/overlay_live_lab/**'
-      - 'test/simplex_test.dart'
       - '.github/workflows/operator-interop.yml'
 permissions:
   contents: read

@@ -12,31 +12,37 @@ from bridge import close, pipes
 
 # simplex-chat v7.1.7 Operators/Presets.hs and its pinned simplexmq
 # 30d3edf0e272c2da0af64f83dce9b7d53a5f1eb2 FileTransfer/Client/Presets.hs.
+# No test-only SMP7 or disabled legacy SMP4-6 endpoints.
 PRESETS = [
-    [
-        "smp",
-        "0YuTwO05YJWS8rkjn9eLJDjQhFKvIYd8d4xG8X1blIU=",
-        "smp8.simplex.im",
-        "beccx4yfxxbvyhqypaavemqurytl6hozr47wfc7uuecacjqdvwpw2xid.onion"
-    ],
-    [
-        "smp",
-        "xQW_ufMkGE20UrTlBl8QqceG1tbuylXhr9VOLPyRJmw=",
-        "smp1.simplexonflux.com",
-        "qb4yoanyl4p7o33yrknv4rs6qo7ugeb2tu2zo66sbebezs4cpyosarid.onion"
-    ],
-    [
-        "xftp",
-        "92Sctlc09vHl_nAqF2min88zKyjdYJ9mgxRCJns5K2U=",
-        "xftp1.simplexonflux.com",
-        "apl3pumq3emwqtrztykyyoomdx4dg6ysql5zek2bi3rgznz7ai3odkid.onion"
-    ],
-    [
-        "xftp",
-        "da1aH3nOT-9G8lV7bWamhxpDYdJ1xmW7j3JpGaDR5Ug=",
-        "xftp1.simplex.im",
-        "blisztokwh6alt5oem45f2eksm2xdowxszmhjesntcyolmhutoon7sid.onion"
-    ]
+    ("smp", "0YuTwO05YJWS8rkjn9eLJDjQhFKvIYd8d4xG8X1blIU=", "smp8.simplex.im", "beccx4yfxxbvyhqypaavemqurytl6hozr47wfc7uuecacjqdvwpw2xid.onion"),
+    ("smp", "SkIkI6EPd2D63F4xFKfHk7I1UGZVNn6k1QWZ5rcyr6w=", "smp9.simplex.im", "jssqzccmrcws6bhmn77vgmhfjmhwlyr3u7puw4erkyoosywgl67slqqd.onion"),
+    ("smp", "6iIcWT_dF2zN_w5xzZEY7HI2Prbh3ldP07YTyDexPjE=", "smp10.simplex.im", "rb2pbttocvnbrngnwziclp2f4ckjq65kebafws6g4hy22cdaiv5dwjqd.onion"),
+    ("smp", "1OwYGt-yqOfe2IyVHhxz3ohqo3aCCMjtB-8wn4X_aoY=", "smp11.simplex.im", "6ioorbm6i3yxmuoezrhjk6f6qgkc4syabh7m3so74xunb5nzr4pwgfqd.onion"),
+    ("smp", "UkMFNAXLXeAAe0beCa4w6X_zp18PwxSaSjY17BKUGXQ=", "smp12.simplex.im", "ie42b5weq7zdkghocs3mgxdjeuycheeqqmksntj57rmejagmg4eor5yd.onion"),
+    ("smp", "enEkec4hlR3UtKx2NMpOUK_K4ZuDxjWBO1d9Y4YXVaA=", "smp14.simplex.im", "aspkyu2sopsnizbyfabtsicikr2s4r3ti35jogbcekhm3fsoeyjvgrid.onion"),
+    ("smp", "h--vW7ZSkXPeOUpfxlFGgauQmXNFOzGoizak7Ult7cw=", "smp15.simplex.im", "oauu4bgijybyhczbnxtlggo6hiubahmeutaqineuyy23aojpih3dajad.onion"),
+    ("smp", "hejn2gVIqNU6xjtGM3OwQeuk8ZEbDXVJXAlnSBJBWUA=", "smp16.simplex.im", "p3ktngodzi6qrf7w64mmde3syuzrv57y55hxabqcq3l5p6oi7yzze6qd.onion"),
+    ("smp", "ZKe4uxF4Z_aLJJOEsC-Y6hSkXgQS5-oc442JQGkyP8M=", "smp17.simplex.im", "ogtwfxyi3h2h5weftjjpjmxclhb5ugufa5rcyrmg7j4xlch7qsr5nuqd.onion"),
+    ("smp", "PtsqghzQKU83kYTlQ1VKg996dW4Cw4x_bvpKmiv8uns=", "smp18.simplex.im", "lyqpnwbs2zqfr45jqkncwpywpbtq7jrhxnib5qddtr6npjyezuwd3nqd.onion"),
+    ("smp", "N_McQS3F9TGoh4ER0QstUf55kGnNSd-wXfNPZ7HukcM=", "smp19.simplex.im", "i53bbtoqhlc365k6kxzwdp5w3cdt433s7bwh3y32rcbml2vztiyyz5id.onion"),
+    ("smp", "xQW_ufMkGE20UrTlBl8QqceG1tbuylXhr9VOLPyRJmw=", "smp1.simplexonflux.com", "qb4yoanyl4p7o33yrknv4rs6qo7ugeb2tu2zo66sbebezs4cpyosarid.onion"),
+    ("smp", "LDnWZVlAUInmjmdpQQoIo6FUinRXGe0q3zi5okXDE4s=", "smp2.simplexonflux.com", "yiqtuh3q4x7hgovkomafsod52wvfjucdljqbbipg5sdssnklgongxbqd.onion"),
+    ("smp", "1jne379u7IDJSxAvXbWb_JgoE7iabcslX0LBF22Rej0=", "smp3.simplexonflux.com", "a5lm4k7ufei66cdck6fy63r4lmkqy3dekmmb7jkfdm5ivi6kfaojshad.onion"),
+    ("smp", "xmAmqj75I9mWrUihLUlI0ZuNLXlIwFIlHRq5Pb6cHAU=", "smp4.simplexonflux.com", "qpcz2axyy66u26hfdd2e23uohcf3y6c36mn7dcuilcgnwjasnrvnxjqd.onion"),
+    ("smp", "rWvBYyTamuRCBYb_KAn-nsejg879ndhiTg5Sq3k0xWA=", "smp5.simplexonflux.com", "4ao347qwiuluyd45xunmii4skjigzuuox53hpdsgbwxqafd4yrticead.onion"),
+    ("smp", "PN7-uqLBToqlf1NxHEaiL35lV2vBpXq8Nj8BW11bU48=", "smp6.simplexonflux.com", "hury6ot3ymebbr2535mlp7gcxzrjpc6oujhtfxcfh2m4fal4xw5fq6qd.onion"),
+    ("xftp", "92Sctlc09vHl_nAqF2min88zKyjdYJ9mgxRCJns5K2U=", "xftp1.simplexonflux.com", "apl3pumq3emwqtrztykyyoomdx4dg6ysql5zek2bi3rgznz7ai3odkid.onion"),
+    ("xftp", "YBXy4f5zU1CEhnbbCzVWTNVNsaETcAGmYqGNxHntiE8=", "xftp2.simplexonflux.com", "c5jjecisncnngysah3cz2mppediutfelco4asx65mi75d44njvua3xid.onion"),
+    ("xftp", "ARQO74ZSvv2OrulRF3CdgwPz_AMy27r0phtLSq5b664=", "xftp3.simplexonflux.com", "dc4mohiubvbnsdfqqn7xhlhpqs5u4tjzp7xpz6v6corwvzvqjtaqqiqd.onion"),
+    ("xftp", "ub2jmAa9U0uQCy90O-fSUNaYCj6sdhl49Jh3VpNXP58=", "xftp4.simplexonflux.com", "4qq5pzier3i4yhpuhcrhfbl6j25udc4czoyascrj4yswhodhfwev3nyd.onion"),
+    ("xftp", "Rh19D5e4Eez37DEE9hAlXDB3gZa1BdFYJTPgJWPO9OI=", "xftp5.simplexonflux.com", "q7itltdn32hjmgcqwhow4tay5ijetng3ur32bolssw32fvc5jrwvozad.onion"),
+    ("xftp", "0AznwoyfX8Od9T_acp1QeeKtxUi676IBIiQjXVwbdyU=", "xftp6.simplexonflux.com", "upvzf23ou6nrmaf3qgnhd6cn3d74tvivlmz3p7wdfwq6fhthjrjiiqid.onion"),
+    ("xftp", "da1aH3nOT-9G8lV7bWamhxpDYdJ1xmW7j3JpGaDR5Ug=", "xftp1.simplex.im", "blisztokwh6alt5oem45f2eksm2xdowxszmhjesntcyolmhutoon7sid.onion"),
+    ("xftp", "5vog2Imy1ExJB_7zDZrkV1KDWi96jYFyy9CL6fndBVw=", "xftp2.simplex.im", "jk6jybnel5hin2am5omd7g3hyvb4tfkyl7ea4vx5ldi7gpvz5ogqtcqd.onion"),
+    ("xftp", "PYa32DdYNFWi0uZZOprWQoQpIk5qyjRJ3EF7bVpbsn8=", "xftp3.simplex.im", "pqhchr4bpkzef5wra4hnmzvppn5j5mjrpzkh5ixx6mhylnxxd6lmwnad.onion"),
+    ("xftp", "k_GgQl40UZVV0Y4BX9ZTyMVqX5ZewcLW0waQIl7AYDE=", "xftp4.simplex.im", "q2lrjgiyo2efyweksavwxh3dlsrxetaxjztde2x5nateugrtrwzvmdid.onion"),
+    ("xftp", "-bIo6o8wuVc4wpZkZD3tH-rCeYaeER_0lz1ffQcSJDs=", "xftp5.simplex.im", "2kikdbdhlrluburwt6q6rnoxvezcm2ifx2hj463jlunkeftlzm7hf3qd.onion"),
+    ("xftp", "6nSvtY9pJn6PXWTAIMNl95E1Kk1vD7FM2TeOA64CFLg=", "xftp6.simplex.im", "tg3fmu6houq7vfqlsipm2qqzhtpgxesnuydqozx3khojxydhs53sbbyd.onion"),
 ]
 ROOT = Path(os.environ["OVERLAY_LAB_ROOT"])
 SECRET = bytes.fromhex(os.environ["OVERLAY_LAB_TOKEN"])
@@ -167,7 +173,7 @@ def probe(mode, i):
 
 
 def test_policy():
-    if len(PRESETS) != 4 or len(set(ticket(i) for i in range(4))) != 4:
+    if len(PRESETS) != 29 or len(set(ticket(i) for i in range(29))) != 29:
         raise ValueError("preset count")
     for i, (protocol, pin, _, onion) in enumerate(PRESETS):
         if len(onion) != 62 or not onion.endswith(".onion") or len(base64.urlsafe_b64decode(pin)) != 32:
@@ -189,5 +195,7 @@ if __name__ == "__main__":
         asyncio.run(gateway())
     elif sys.argv[1] in ("veilid", "lokinet"):
         probe(sys.argv[1], int(sys.argv[2]))
+    elif sys.argv[1] == "count":
+        print(len(PRESETS))
     elif sys.argv[1] != "test":
         raise ValueError("mode")
