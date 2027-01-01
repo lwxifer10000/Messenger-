@@ -1,7 +1,7 @@
 /// Internet transport policy. Preference is not evidence that a route works.
-/// No native Lokinet provider is bundled by this candidate. Until its Android
-/// implementation has been verified, the production readiness is unavailable.
-enum PrivateTransport { tor, lokinet, direct }
+/// Android Veilid and Lokinet providers are not bundled in this candidate.
+/// Never represent a successful private peer RPC as an SMP/XFTP gateway.
+enum PrivateTransport { tor, lokinet, direct, veilid }
 enum TransportProfile { performance, balanced, maximum }
 enum TransportPurpose { messaging, files, signaling, media }
 
@@ -34,26 +34,48 @@ class LokinetReadiness {
           : simplexReady;
 }
 
-/// Tor-only protected profiles never permit direct internet sockets, even
+/// Evidence for the Veilid provider is independent of Lokinet and Tor.
+/// A private peer route is deliberately not equivalent to a TCP exit.
+/// A verified, authenticated gateway must also support actual SMP, XFTP
+/// and mixed-profile signaling before the shared SimpleX engine can migrate.
+class VeilidReadiness {
+  const VeilidReadiness({
+    this.nativeVerified = false,
+    this.privateRouteVerified = false,
+    this.peerVerified = false,
+    this.gatewayAuthenticated = false,
+    this.exitVerified = false,
+    this.smpVerified = false,
+    this.xftpVerified = false,
+    this.signalingVerified = false,
+  });
+
+  final bool nativeVerified, privateRouteVerified, peerVerified;
+  final bool gatewayAuthenticated, exitVerified;
+  final bool smpVerified, xftpVerified, signalingVerified;
+
+  bool get simplexReady => nativeVerified && privateRouteVerified &&
+      gatewayAuthenticated && exitVerified && smpVerified && xftpVerified &&
+      signalingVerified;
+
+  bool readyFor(TransportPurpose purpose) => purpose == TransportPurpose.media
+      ? nativeVerified && privateRouteVerified && peerVerified
+      : simplexReady;
+}
+
+/// Protected profiles never permit direct internet sockets, even
 /// when an older peer requests them. A lost route returns null (queue/hold).
 class OnlineTransportPolicy {
   const OnlineTransportPolicy(this.profile);
   final TransportProfile profile;
 
-  bool get requiresPrivateMedia => profile != TransportProfile.performance;
+  bool get requiresPrivateMedia => true;
 
   List<PrivateTransport> preference(TransportPurpose purpose,
       {bool directConsent = false}) {
     if (profile == TransportProfile.maximum) return const [PrivateTransport.tor];
-    // Balanced selects the same private route for SMP, XFTP and signaling
-    // only after independent verification. Performance preserves Tor for
-    // SimpleX data, with explicitly consented direct media as an option.
     if (profile == TransportProfile.performance) {
-      return [
-        if (purpose == TransportPurpose.media && directConsent)
-          PrivateTransport.direct,
-        PrivateTransport.tor,
-      ];
+      return const [PrivateTransport.veilid, PrivateTransport.lokinet, PrivateTransport.tor];
     }
     return const [PrivateTransport.lokinet, PrivateTransport.tor];
   }
@@ -61,6 +83,7 @@ class OnlineTransportPolicy {
   PrivateTransport? select(TransportPurpose purpose, {
     required bool torVerified,
     LokinetReadiness lokinet = const LokinetReadiness.unavailable(),
+    VeilidReadiness veilid = const VeilidReadiness(),
     bool directConsent = false,
     bool directReady = false,
   }) {
@@ -68,7 +91,8 @@ class OnlineTransportPolicy {
       if (switch (route) {
         PrivateTransport.tor => torVerified,
         PrivateTransport.lokinet => lokinet.readyFor(purpose),
-        PrivateTransport.direct => directConsent && directReady,
+        PrivateTransport.veilid => veilid.readyFor(purpose),
+        PrivateTransport.direct => false,
       }) {
         return route;
       }
@@ -77,13 +101,13 @@ class OnlineTransportPolicy {
   }
 
   bool permitsDirectInternetMedia({required bool directConsent}) =>
-      !requiresPrivateMedia && directConsent;
+      false;
 }
 
 /// Exact configuration sent to SimpleX 7.1.7. This is separate from route
 /// selection: producing a config never proves that a proxy is operational.
-/// No user-supplied host is accepted. The Lokinet case is an experimental
-/// contract for the not-yet-bundled native provider, not an enabled route.
+/// No user-supplied host is accepted. The overlay configurations are
+/// experimental contracts for verified native providers, not enabled routes.
 class SmpProxyConfig {
   const SmpProxyConfig._(this.port, this.transport, [this._credential]);
   final int? port;
@@ -101,9 +125,22 @@ class SmpProxyConfig {
     String? username,
     String? password,
   }) {
-    if (port < 1 || port > 65535 ||
-        !readiness.readyFor(TransportPurpose.messaging)) {
-      throw StateError('unverified Lokinet SimpleX route');
+    return _overlay(port, PrivateTransport.lokinet,
+        readiness.simplexReady, username, password);
+  }
+
+  factory SmpProxyConfig.veilid(int port, VeilidReadiness readiness, {
+    String? username,
+    String? password,
+  }) {
+    return _overlay(port, PrivateTransport.veilid,
+        readiness.simplexReady, username, password);
+  }
+
+  static SmpProxyConfig _overlay(int port, PrivateTransport transport,
+      bool ready, String? username, String? password) {
+    if (port < 1 || port > 65535 || !ready) {
+      throw StateError('unverified protected SimpleX route');
     }
     // A generation-scoped private SOCKS listener refuses clients without
     // RFC 1929 credentials. Hex enables the SDK's exact user:password@ form.
@@ -113,15 +150,15 @@ class SmpProxyConfig {
         !credential.hasMatch(username) || !credential.hasMatch(password)) {
       throw StateError('missing protected proxy credentials');
     }
-    return SmpProxyConfig._(port, PrivateTransport.lokinet, '$username:$password@');
+    return SmpProxyConfig._(port, transport, '$username:$password@');
   }
 
   Map<String, Object?> get fields => {
     'socksProxy': port == null ? null : '${_credential ?? ''}127.0.0.1:$port',
     'socksMode': 'always',
-    'hostMode': transport == PrivateTransport.lokinet ? 'public' : 'onionViaSocks',
-    if (transport == PrivateTransport.lokinet) 'requiredHostMode': true,
-    'smpProxyMode': transport == PrivateTransport.lokinet ? 'always' : 'never',
+    'hostMode': transport != PrivateTransport.tor ? 'public' : 'onionViaSocks',
+    if (transport != PrivateTransport.tor) 'requiredHostMode': true,
+    'smpProxyMode': transport != PrivateTransport.tor ? 'always' : 'never',
     'smpProxyFallback': port == null ? 'allow' : 'prohibit',
   };
 

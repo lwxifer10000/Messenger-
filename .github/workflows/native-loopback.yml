@@ -46,7 +46,7 @@ jobs:
       - name: Protected gateway transition and media cryptography
         if: github.ref == 'refs/heads/build/messenger-smp-241-lokinet-lab'
         run: |
-          flutter test --no-pub test/transport_policy_test.dart test/lokinet_proxy_transition_test.dart test/lokinet_media_test.dart
+          flutter test --no-pub test/transport_policy_test.dart test/lokinet_proxy_transition_test.dart test/lokinet_media_test.dart test/veilid_media_test.dart
       - name: Offline Tor ADD_ONION and DEL_ONION
         if: always()
         run: |

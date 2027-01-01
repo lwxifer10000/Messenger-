@@ -645,10 +645,29 @@ class SimplexChat {
     required bool Function() current,
   }) async {
     revokeProxy();
-    if (profile != TransportProfile.balanced || running || !current()) {
+    if (profile == TransportProfile.maximum || running || !current()) {
       throw StateError('invalid protected proxy transition');
     }
     final policy = SmpProxyConfig.lokinet(port, readiness,
+        username: username, password: password);
+    await _configureChecked(policy, current);
+  }
+
+  /// Veilid's peer RPC alone cannot authorize an SMP/XFTP route. Only
+  /// Performance may migrate to an authenticated, verified gateway, while
+  /// stopped, with current generation evidence and exact SDK readback.
+  Future<void> configureVeilidProxy(int port, {
+    required TransportProfile profile,
+    required VeilidReadiness readiness,
+    required String username,
+    required String password,
+    required bool Function() current,
+  }) async {
+    revokeProxy();
+    if (profile != TransportProfile.performance || running || !current()) {
+      throw StateError('invalid protected proxy transition');
+    }
+    final policy = SmpProxyConfig.veilid(port, readiness,
         username: username, password: password);
     await _configureChecked(policy, current);
   }

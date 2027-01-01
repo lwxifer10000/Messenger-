@@ -6,7 +6,7 @@ import 'package:ripplo/simplex/lokinet_media.dart';
 import 'package:ripplo/simplex/transport_policy.dart';
 
 void main() {
-  test('241 native media offer requires accepted authenticated Balanced peer', () {
+  test('241 native media offer requires accepted authenticated non-Maximum peer', () {
     final peer = 'b${List.filled(51, 'y').join()}.loki';
     final generation = Uint8List.fromList(List.filled(16, 1));
     const readiness = LokinetReadiness(
@@ -23,7 +23,7 @@ void main() {
     );
     expect(offer(), isNotNull);
     expect(offer(profile: TransportProfile.maximum), isNull);
-    expect(offer(profile: TransportProfile.performance), isNull);
+    expect(offer(profile: TransportProfile.performance), isNotNull);
     expect(offer(authenticated: false), isNull);
     expect(offer(accepted: false), isNull);
     expect(offer(address: 'exit.loki'), isNull);

@@ -2040,9 +2040,9 @@ class _SettingsViewState extends State<SettingsView> {
                 _mode(m),
                 color: m == s.settings.profile && !incomplete ? colors.ok : null,
                 subtitle: m != s.settings.profile ? null : RHint(switch (m) {
-                  SecurityProfile.performance => _tr('Prioritate pentru rapiditate', 'Prioritize responsiveness'),
-                  SecurityProfile.balanced => _tr('Rețele locale și SimpleX prin Tor', 'Local networks and SimpleX over Tor'),
-                  SecurityProfile.maximum => _tr('SimpleX prin Tor. Apeluri directe numai cu acordul tău.', 'SimpleX over Tor. Direct calls require your consent.'),
+                  SecurityProfile.performance => _tr('SimpleX prin Tor; Veilid în testare', 'SimpleX over Tor; Veilid in testing'),
+                  SecurityProfile.balanced => _tr('Rețele locale și SimpleX prin Tor; Lokinet în testare', 'Local networks and SimpleX over Tor; Lokinet in testing'),
+                  SecurityProfile.maximum => _tr('SimpleX și apeluri online exclusiv prin Tor', 'SimpleX and online calls exclusively over Tor'),
                 }),
                 trailing: m == s.settings.profile && !api.core.profileIncomplete
                     ? Lucide(LucideIcons.check, size: 21, color: context.rc.ok)

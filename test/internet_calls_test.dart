@@ -768,15 +768,13 @@ void main() {
         await u.core.changeSecurityProfile(profile);
         await u.core.mobile.enable(await u.core.mobile.policy());
         await waitFor(() => u.core.mobile.torReady && u.core.mobile.available(other.id));
-        final performance = profile == SecurityProfile.performance;
         u.core.rtc.approveDirectCall = (_) async {
           directApprovals.add(u.id);
-          // Only a Performance caller can approve a possible direct route.
-          // A Performance recipient of a Tor-only offer must not ask.
-          return performance && identical(u, a);
+          // No production profile is allowed to expose the Internet IP.
+          return true;
         };
-        expect(u.core.privateOnlineCalls, !performance);
-        expect(u.core.rtc.directReady(other.id), performance);
+        expect(u.core.privateOnlineCalls, true);
+        expect(u.core.rtc.directReady(other.id), false);
         expect(u.core.rtc.reserveReady(other.id), true);
       }
       final recovery = (profiles.$1 == SecurityProfile.balanced &&
@@ -798,8 +796,7 @@ void main() {
       expect(left.started || right.started, false);
       expect(a.state.call?['torTest'], true);
       expect(b.state.call?['torTest'], true);
-      expect(directApprovals, profiles.$1 == SecurityProfile.performance
-          ? [a.id] : isEmpty);
+      expect(directApprovals, isEmpty);
       voiceA.say(7);
       voiceB.say(8);
       await waitFor(() => voiceB.played.contains(7) && voiceA.played.contains(8));
@@ -869,8 +866,7 @@ void main() {
         expect(a.core.rtc.torReport?['mode'], 'Tor only');
         expect(b.core.rtc.torReport?['mode'], 'Tor only');
         expect(left.started || right.started, false);
-        expect(directApprovals, profiles.$1 == SecurityProfile.performance
-            ? [a.id] : isEmpty);
+        expect(directApprovals, isEmpty);
       }
       final message = await a.core.sendText(b.id, 'Protected message');
       await waitFor(() => message.status == 'delivered', 10000);

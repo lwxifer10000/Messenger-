@@ -27,7 +27,7 @@ class LokinetMediaOffer {
   }) {
     // Exact stable C ABI canonical base32z identity format, not a short
     // service name, DNS host, public IP or user-configured address.
-    if (profile != TransportProfile.balanced || !authenticated ||
+    if (profile == TransportProfile.maximum || !authenticated ||
         !callAccepted || !readiness.readyFor(TransportPurpose.media) ||
         peer.length != 57 ||
         !RegExp(r'^[ybndrfg8ejkmcpqxot1uwisza345h769]{51}[oy]\.loki$').hasMatch(peer) ||

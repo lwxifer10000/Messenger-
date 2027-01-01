@@ -45,10 +45,10 @@ Future<void> _configure(SimplexChat chat, {
     current: current ?? () => true);
 
 void main() {
-  test('241 checked Lokinet transition only Balanced with SDK readback', () async {
+  test('241 checked Lokinet transition only permitted profiles with SDK readback', () async {
     final backend = _NetworkTransport();
     final engine = SimplexChat(backend, operatorTerms: 'test');
-    for (final profile in [TransportProfile.maximum, TransportProfile.performance]) {
+    for (final profile in [TransportProfile.maximum]) {
       await expectLater(_configure(engine, profile: profile), throwsStateError);
     }
     await expectLater(_configure(engine,
@@ -62,6 +62,45 @@ void main() {
     await expectLater(_configure(engine), throwsStateError);
     expect(engine.configuredProxyTransport, isNull);
     await engine.stop();
+    await engine.configureProxy(9150);
+    expect(engine.configuredProxyTransport, PrivateTransport.tor);
+    expect(backend.network['socksProxy'], '127.0.0.1:9150');
+  });
+  test('241 Veilid transition is generation-scoped and Performance only', () async {
+    final backend = _NetworkTransport();
+    final engine = SimplexChat(backend, operatorTerms: 'test');
+    const ready = VeilidReadiness(nativeVerified: true, privateRouteVerified: true,
+        gatewayAuthenticated: true, exitVerified: true, smpVerified: true,
+        xftpVerified: true, signalingVerified: true);
+    var current = true;
+    Future<void> start(TransportProfile profile, VeilidReadiness proof) =>
+        engine.configureVeilidProxy(9152, profile: profile, readiness: proof,
+            username: '0123456789abcdef0123456789abcdef',
+            password: 'abcdef0123456789abcdef0123456789',
+            current: () => current);
+    for (final profile in [TransportProfile.maximum, TransportProfile.balanced]) {
+      await expectLater(start(profile, ready), throwsStateError);
+    }
+    await expectLater(start(TransportProfile.performance,
+        const VeilidReadiness()), throwsStateError);
+    expect(backend.writes, 0);
+    backend.readBarrier = Completer<void>();
+    final pending = start(TransportProfile.performance, ready);
+    final rejected = expectLater(pending, throwsStateError);
+    for (var i = 0; i < 10 && backend.reads < 2; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(backend.reads, 2);
+    current = false;
+    engine.revokeProxy();
+    backend.readBarrier!.complete();
+    await rejected;
+    expect(engine.configuredProxyTransport, isNull);
+    current = true;
+    await start(TransportProfile.performance, ready);
+    expect(engine.configuredProxyTransport, PrivateTransport.veilid);
+    await _configure(engine, profile: TransportProfile.performance);
+    expect(engine.configuredProxyTransport, PrivateTransport.lokinet);
     await engine.configureProxy(9150);
     expect(engine.configuredProxyTransport, PrivateTransport.tor);
     expect(backend.network['socksProxy'], '127.0.0.1:9150');

@@ -6,15 +6,17 @@ XFTP paths remain unchanged.
 
 ## Current effective policy
 
-* Balanced and Maximum Privacy: online individual and group media must use the
-  authenticated Tor reserve while Lokinet is unavailable. Direct ICE is refused.
-  Balanced still permits existing local/offline calls. Maximum never uses LAN
-  for calls. Performance retains the existing explicit direct consent.
+* All three profiles: online individual and group media must use the
+  authenticated Tor reserve while native overlays are unavailable. Direct ICE
+  is refused even in Performance. Performance and Balanced retain existing
+  local/offline calls. Maximum retains its established restrictions.
 * Current runtime: SimpleX signaling, SMP and XFTP continue through the existing Tor gateway.
-  Target Balanced policy: Lokinet + SimpleX for all three as a single verified
-  engine route; Tor is a private fallback, not the primary target.
-* The transport policy models independent Lokinet native, exit and peer
-  readiness. Maximum never selects Lokinet. An unavailable anonymous route
+  Target Performance policy: Veilid + SimpleX, with verified Lokinet then Tor
+  as private fallbacks. Target Balanced: Lokinet + SimpleX with Tor fallback.
+  Target Maximum: Tor only. All three SimpleX purposes must migrate as one
+  verified engine route. No new user-operated server or public direct fallback.
+* The transport policy models independent Lokinet and Veilid native, exit and peer
+  readiness. Maximum never selects either overlay. An unavailable anonymous route
   means wait/queue rather than a direct Internet connection.
 * The SimpleX network-config builder preserves existing Tor behavior and
   specifies the future Lokinet proxy policy explicitly: SOCKS always,

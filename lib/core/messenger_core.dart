@@ -2928,7 +2928,7 @@ abstract class _Base {
     }
     final test = rtc._consumeTest();
     final ready = rtc.available(id);
-    // Retain genuine nearby/offline calls in Balanced. A ready internet
+    // Retain genuine nearby/offline calls in Performance and Balanced. A ready internet
     // session uses only the anonymous path; Maximum may never use LAN.
     final protected = privateOnlineCalls && (ready || state.settings.maximum);
     if ((test || protected) && !ready) throw RipploError('call_no_link');

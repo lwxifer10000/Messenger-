@@ -75,26 +75,84 @@ void main() {
     }
   });
 
-  test('241 Performance preserves Tor even with fully verified Lokinet', () {
-    const policy = OnlineTransportPolicy(TransportProfile.performance);
-    const ready = LokinetReadiness(nativeVerified: true, exitVerified: true,
-        peerVerified: true, smpVerified: true, xftpVerified: true,
-        signalingVerified: true);
-    for (final purpose in TransportPurpose.values) {
-      expect(policy.select(purpose, torVerified: true, lokinet: ready),
-          PrivateTransport.tor);
-      expect(policy.select(purpose, torVerified: false, lokinet: ready), isNull);
+  const veilidReady = VeilidReadiness(
+    nativeVerified: true, privateRouteVerified: true, peerVerified: true,
+    gatewayAuthenticated: true, exitVerified: true, smpVerified: true,
+    xftpVerified: true, signalingVerified: true,
+  );
+  const lokinetReady = LokinetReadiness(
+    nativeVerified: true, exitVerified: true, peerVerified: true,
+    smpVerified: true, xftpVerified: true, signalingVerified: true,
+  );
+
+  test('241 profile precedence and protected failure are exhaustive', () {
+    for (final profile in TransportProfile.values) {
+      final policy = OnlineTransportPolicy(profile);
+      expect(policy.requiresPrivateMedia, isTrue);
+      expect(policy.permitsDirectInternetMedia(directConsent: true), isFalse);
+      for (final purpose in TransportPurpose.values) {
+        expect(policy.select(purpose, torVerified: true, veilid: veilidReady,
+            lokinet: lokinetReady, directConsent: true, directReady: true),
+            switch (profile) {
+              TransportProfile.performance => PrivateTransport.veilid,
+              TransportProfile.balanced => PrivateTransport.lokinet,
+              TransportProfile.maximum => PrivateTransport.tor,
+            });
+        expect(policy.select(purpose, torVerified: true, lokinet: lokinetReady),
+            profile == TransportProfile.maximum
+                ? PrivateTransport.tor : PrivateTransport.lokinet);
+        expect(policy.select(purpose, torVerified: true), PrivateTransport.tor);
+        expect(policy.select(purpose, torVerified: false,
+            directConsent: true, directReady: true), isNull);
+      }
     }
   });
 
-  test('241 Performance requires explicit consent for direct Internet media', () {
+  test('241 independent Veilid readiness gates all eight proof flags', () {
     const policy = OnlineTransportPolicy(TransportProfile.performance);
-    expect(policy.select(TransportPurpose.media, torVerified: true,
-        directReady: true), PrivateTransport.tor);
-    expect(policy.select(TransportPurpose.media, torVerified: true,
-        directReady: true, directConsent: true), PrivateTransport.direct);
-    expect(policy.select(TransportPurpose.messaging, torVerified: false,
-        directReady: true, directConsent: true), isNull);
+    for (var mask = 0; mask < 256; mask++) {
+      bool has(int bit) => (mask & (1 << bit)) != 0;
+      final ready = VeilidReadiness(
+        nativeVerified: has(0), privateRouteVerified: has(1),
+        peerVerified: has(2), gatewayAuthenticated: has(3),
+        exitVerified: has(4), smpVerified: has(5),
+        xftpVerified: has(6), signalingVerified: has(7),
+      );
+      for (final purpose in TransportPurpose.values) {
+        final requiredBits = purpose == TransportPurpose.media ? 7 : 251;
+        final eligible = (mask & requiredBits) == requiredBits;
+        expect(policy.select(purpose, torVerified: true, veilid: ready),
+            eligible ? PrivateTransport.veilid : PrivateTransport.tor,
+            reason: '$purpose mask=$mask');
+        expect(policy.select(purpose, torVerified: false, veilid: ready),
+            eligible ? PrivateTransport.veilid : null,
+            reason: '$purpose mask=$mask');
+      }
+    }
+  });
+
+  test('241 Veilid SMP requires an authenticated exit, not a peer RPC', () {
+    const peerOnly = VeilidReadiness(nativeVerified: true,
+        privateRouteVerified: true, peerVerified: true);
+    const user = '0123456789abcdef0123456789abcdef';
+    const pass = 'abcdef0123456789abcdef0123456789';
+    expect(() => SmpProxyConfig.veilid(9152, peerOnly,
+        username: user, password: pass), throwsStateError);
+    expect(() => SmpProxyConfig.veilid(9152, veilidReady), throwsStateError);
+    expect(() => SmpProxyConfig.veilid(65536, veilidReady,
+        username: user, password: pass), throwsStateError);
+    final config = SmpProxyConfig.veilid(9152, veilidReady,
+        username: user, password: pass);
+    final actual = config.apply({'unrelated': 7});
+    expect(config.transport, PrivateTransport.veilid);
+    expect(actual['socksProxy'], '$user:$pass@127.0.0.1:9152');
+    expect(actual['hostMode'], 'public');
+    expect(actual['requiredHostMode'], true);
+    expect(actual['smpProxyMode'], 'always');
+    expect(actual['smpProxyFallback'], 'prohibit');
+    expect(config.matches(actual), true);
+    actual['smpProxyFallback'] = 'allow';
+    expect(config.matches(actual), false);
   });
 
   test('241 SMP proxy configuration preserves Tor policy and rejects readback drift', () {
