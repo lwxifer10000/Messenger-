@@ -669,7 +669,11 @@ Future<void> offline(SimplexChat one, SimplexChat two, {bool legacy = true}) asy
   }
   final local = await a.core.sendText(b.id, 'aproape');
   await waitFor(() => local.status == 'delivered');
-  expect(local['deliveryRoute'], 'smp');
+  // Performance intentionally prefers a trusted local Wi-Fi neighbor. Only
+  // the live Performance fixture should exercise this additional behavior.
+  final livePerformance = _liveOverlayFixture &&
+      Platform.environment['MESSENGER_LAB_PROXY_CONTRACT'] == 'veilid';
+  expect(local['deliveryRoute'], livePerformance ? 'localWifi' : 'smp');
   if (two is Mailbox) expect(two.frames, hasLength(1));
   a.mesh.offline = b.mesh.offline = true;
   for (final (u, peer) in [(a, b), (b, a)]) {
@@ -690,10 +694,20 @@ Future<void> offline(SimplexChat one, SimplexChat two, {bool legacy = true}) asy
     () =>
         a.core.internet.path.name == 'mobile' && a.core.mobile.available(b.id),
   );
+  if (_liveOverlayFixture) {
+    final wanted = livePerformance ? PrivateTransport.veilid : PrivateTransport.lokinet;
+    expect(a.core.verifiedMessageTransport, wanted);
+    expect(b.core.verifiedMessageTransport, wanted);
+  }
   final forward = await a.core.sendText(b.id, 'mesaj prin date');
   await waitFor(() => forward.status == 'delivered');
   final reverse = await b.core.sendText(a.id, 'răspuns prin date');
   await waitFor(() => reverse.status == 'delivered');
+  if (_liveOverlayFixture) {
+    expect(forward['deliveryRoute'], 'smp');
+    expect(reverse['deliveryRoute'], 'smp');
+    debugPrint('PASS: offline radios, bidirectional SMP after Wi-Fi/mobile rebind');
+  }
   expect(
     a.state.msgs(b.id)!.where((m) => m.text == reverse.text),
     hasLength(1),
@@ -3475,6 +3489,9 @@ void main() {
       for (final (u, other) in [(a, b), (b, a)]) {
         u.mesh.offline = true;
         u.mesh.emit('neighbor', {'node': other.mesh.node, 'up': false});
+      }
+      if (_liveOverlayFixture) {
+        await waitFor(() => a.state.neighbors.isEmpty && b.state.neighbors.isEmpty);
       }
       path(b, 'none', 2);
       await waitFor(() => !two.running);
