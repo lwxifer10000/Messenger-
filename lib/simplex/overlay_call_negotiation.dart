@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'overlay_media_link.dart';
 import 'transport_policy.dart';
@@ -147,7 +146,9 @@ class OverlayCallNegotiation {
   Future<Map<String, Object>?> answer(Map<String, dynamic> body) async {
     final generation = body['generation'], routes = body['routes'];
     if (caller || _started || !_valid || !validGeneration(generation) ||
-        routes is! List || routes.isEmpty || routes.length > 2) return null;
+        routes is! List || routes.isEmpty || routes.length > 2) {
+      return null;
+    }
     final remote = <PrivateTransport, OverlayCallEndpoint>{};
     for (final item in routes) {
       final endpoint = OverlayCallEndpoint.parse(item);
@@ -173,7 +174,9 @@ class OverlayCallNegotiation {
 
   Future<bool> accept(Map<String, dynamic> body) async {
     if (!caller || !_started || _answered || !_valid ||
-        _generation == null || body['generation'] != _generation) return false;
+        _generation == null || body['generation'] != _generation) {
+      return false;
+    }
     final endpoint = OverlayCallEndpoint.parse(body['selected']);
     final local = endpoint == null ? null : _local[endpoint.transport];
     if (endpoint == null || local == null) return false;
