@@ -22,13 +22,13 @@ import 'package:crypto/crypto.dart' as digest;
 
 import 'core_msgs_test.dart' hide main, waitFor;
 import 'core_msgs_test.dart' as fixture show waitFor;
+import 'internet_routes_test.dart' show StableMesh;
 
 // Only the explicitly isolated public-overlay experiment gets the wider
 // latency budget. The normal regression suite retains its exact thresholds.
 final _liveOverlayFixture = Platform.environment['LIVE_OVERLAY_LAB'] == '1';
 Future<T> waitFor<T extends Object>(T? Function() fn, [int ms = 15000]) =>
     fixture.waitFor(fn, _liveOverlayFixture ? ms * 4 : ms);
-import 'internet_routes_test.dart' show StableMesh;
 
 const localPolicy = (
   id: 1,
