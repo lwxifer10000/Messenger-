@@ -223,7 +223,9 @@ extension _ReserveCalls on SimplexCalls {
         // to close it. The next retry must revalidate the route.
         if (!identical(_session, s) || _core.state.call?.id != s.id ||
             !s.reserve || s.connected || !identical(s.onion, channel) ||
-            s.attempt != attempt) return;
+            s.attempt != attempt) {
+          return;
+        }
         _releaseReserve(s);
         _core.calls.repairingControl(s.peer, s.id);
       });
