@@ -199,7 +199,7 @@ class OverlayMediaLink {
           // packets or occupy the audio/control path while waiting.
           while (true) {
             if (!live || clock.elapsedMilliseconds >= _ages[k] ||
-                videoWait.elapsedMilliseconds >= 60) return false;
+                videoWait.elapsedMilliseconds >= 60) { return false; }
             final result = admission.tryVideo(sealed);
             if (result == 1) break;
             if (result != 0) { _fail(); return false; }
