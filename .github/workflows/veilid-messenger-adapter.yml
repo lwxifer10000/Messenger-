@@ -2,7 +2,7 @@ name: Messenger Veilid session on Android
 on:
   workflow_dispatch:
   push:
-    branches: ['lab/messenger-242-veilid']
+    branches: ['lab/messenger-242-veilid-events']
     paths:
       - '.github/workflows/veilid-messenger-adapter.yml'
       - 'tool/veilid_session_lab/**'
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          ref: 210df0a1348b8c7f20a1c56cd7a0f563d68b71e0
+          ref: 03ce1a1294246dbda906cb4560a62c1e21cd7af9
           path: .adapter
           sparse-checkout: tool/private_calls
       - name: Test Messenger session ABI with a separate native peer
