@@ -93,7 +93,9 @@ class LokinetMediaCipher {
   Future<({int sequence, LokinetMediaKind kind, Uint8List payload})?> open(
       Uint8List untrusted) async {
     if (_closed || untrusted.length > maxDatagram ||
-        untrusted.length < 31) return null;
+        untrusted.length < 31) {
+      return null;
+    }
     try {
       final packet = Uint8List.fromList(untrusted);
       final result = await openFrame(_key, _callId, 1 - _role, packet);
@@ -103,7 +105,9 @@ class LokinetMediaCipher {
       if (_closed || plain.length < 2 ||
           plain.length > maxPayload + 1 ||
           plain[0] >= LokinetMediaKind.values.length ||
-          !_replay.accept(result.seq)) return null;
+          !_replay.accept(result.seq)) {
+        return null;
+      }
       return (sequence: result.seq, kind: LokinetMediaKind.values[plain[0]],
           payload: Uint8List.fromList(plain.sublist(1)));
     } catch (_) {
