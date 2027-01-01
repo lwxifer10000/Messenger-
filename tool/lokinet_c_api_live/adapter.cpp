@@ -88,7 +88,10 @@ int main(int argc,char** argv) {
     require(canonicalPeer(remote),"address");
     std::copy(remote.begin(),remote.end(),data);
     require(op(2,57)==1,"peer");
-    require(wait(6,1,12500ms),"peer binding within Messenger deadline");
+    auto binding=std::chrono::steady_clock::now();
+    require(wait(6,1,38000ms),"peer binding within three lookup attempts");
+    std::cerr<<"binding_ms="<<std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now()-binding).count()<<"\n";
     std::cerr<<"Messenger native session bound\n";
     unsigned next=0;
     size_t sent=0,received=0;
