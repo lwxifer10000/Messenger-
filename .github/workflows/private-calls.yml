@@ -11,6 +11,7 @@ on:
       - 'lib/simplex/public_operator_routes.dart'
       - 'lib/simplex/overlay_sdk_routing.dart'
       - 'lib/simplex/overlay_media_link.dart'
+      - 'test/overlay_sdk_routing_test.dart'
       - 'test/overlay_media_link_test.dart'
 permissions:
   contents: read
