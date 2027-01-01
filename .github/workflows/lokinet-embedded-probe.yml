@@ -2,7 +2,7 @@ name: Lokinet embedded Android link probe
 on:
   workflow_dispatch:
   push:
-    branches: ['build/messenger-smp-241-lokinet-lab']
+    branches: ['build/messenger-smp-241-lokinet-lab', 'lab/messenger-lokinet-embedded-pic']
     paths:
       - '.github/workflows/lokinet-embedded-probe.yml'
       - 'tool/lokinet_embedded_probe.cpp'
@@ -29,6 +29,29 @@ jobs:
           git -C "$src" checkout --detach FETCH_HEAD
           test "$(git -C "$src" rev-parse HEAD)" = "$commit"
           git -C "$src" submodule update --init --recursive
+          # Static dependencies must be PIC when linked into an Android .so.
+          # Apply the small build-only change to the exact pinned upstream
+          # files, and fail if either expected source pattern has changed.
+          python3 - "$src" <<'PY'
+          from pathlib import Path
+          import sys
+          root = Path(sys.argv[1])
+          for relative in ('cmake/StaticBuild.cmake', 'external/oxen-libquic/cmake/StaticBuild.cmake'):
+              file = root / relative
+              text = file.read_text()
+              for name in ('deps_CFLAGS', 'deps_CXXFLAGS'):
+                  old = f'set({name} "-O2")'
+                  new = f'set({name} "-O2 -fPIC")'
+                  assert text.count(old) == 1, (relative, old)
+                  text = text.replace(old, new)
+              if relative.startswith('external/'):
+                  old = 'CONFIGURE_COMMAND ./configure ${libevent_build_host} --prefix=${DEPS_DESTDIR}'
+                  assert text.count(old) == 1, relative
+                  text = text.replace(old, old + ' --with-pic')
+              file.write_text(text)
+          PY
+          git -C "$src" diff -- cmake/StaticBuild.cmake
+          git -C "$src/external/oxen-libquic" diff -- cmake/StaticBuild.cmake
           cp tool/lokinet_embedded_probe.cpp "$src/messenger_lokinet_probe.cpp"
           cat >> "$src/CMakeLists.txt" <<'CMAKE'
           # Link the real C++ API rather than assuming old C/JNI headers work.

@@ -118,3 +118,13 @@ unchanged, with no attempt to use direct ICE. Added complete private audio/video
 transport-loss tests in both protected/protected and Performance/protected
 calls, checking restoration of the same call ID, two-way voice, video route,
 SMP delivery and no direct RTC. The stress workflow explicitly selects 241 tests.
+
+### Native link follow-up (isolated PIC probe)
+
+The corrected ABI build (`53078099151`, x86_64) passed GMP and compiled the
+embedded objects, then failed linking libevent because its static archive was
+not built as position-independent code. The isolated `lab/messenger-lokinet-embedded-pic`
+branch adds an exact-match, build-only PIC patch to the pinned Lokinet and
+oxen-libquic dependency configuration. No runtime source, library version,
+privacy requirement, or release configuration changes. This permits testing the
+native link without cancelling the main Messenger 241 communication tests.
