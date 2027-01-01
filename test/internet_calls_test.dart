@@ -779,7 +779,18 @@ void main() {
         expect(u.core.rtc.directReady(other.id), performance);
         expect(u.core.rtc.reserveReady(other.id), true);
       }
-      await a.core.startVideoCall(b.id);
+      final recovery = (profiles.$1 == SecurityProfile.balanced &&
+              profiles.$2 == SecurityProfile.maximum) ||
+          (profiles.$1 == SecurityProfile.performance &&
+              profiles.$2 == SecurityProfile.balanced);
+      // A video-call gesture already authorizes the caller's camera. The
+      // fault scenarios start audio-only so camera activation is explicit
+      // and the blackhole case genuinely has no prior camera consent.
+      if (recovery) {
+        await a.core.startCall(b.id);
+      } else {
+        await a.core.startVideoCall(b.id);
+      }
       await waitFor(() => b.state.call?.status == 'ringing', 5000);
       await b.core.acceptCall();
       await waitFor(() => a.state.call?.status == 'active' &&
@@ -795,10 +806,7 @@ void main() {
       // Lose the whole authenticated transport in both a protected/protected
       // call and a mixed Performance/protected call. Resume the same call
       // without new consent, a new invitation, or any direct ICE connection.
-      if ((profiles.$1 == SecurityProfile.balanced &&
-              profiles.$2 == SecurityProfile.maximum) ||
-          (profiles.$1 == SecurityProfile.performance &&
-              profiles.$2 == SecurityProfile.balanced)) {
+      if (recovery) {
         final session = a.state.call!.id;
         await waitFor(() => proxy.sockets.length >= 4 &&
             a.state.call?['reserveRoute'] == 'Tor · Onion Video' &&
