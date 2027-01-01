@@ -16,6 +16,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
       - name: Provision exact NDK, emulator and Rust
         run: |
           set -euo pipefail
@@ -54,7 +58,16 @@ jobs:
           lib="target/x86_64-linux-android/debug/libmessenger_veilid_android_runtime_lab.so"
           test -s "$lib"
           readelf -Ws "$lib" | grep 'Java_org_meshchat_veilidlab_RuntimeProbe'
-          bash package.sh "$RUNNER_TEMP/veilid-lab" "$lib"
+          # Package AndroidX and its exact transitive classes rather than
+          # creating a hand-assembled APK missing the upstream keyring API.
+          mkdir -p "$RUNNER_TEMP/veilid-jni/x86_64" "$RUNNER_TEMP/veilid-lab"
+          cp "$lib" "$RUNNER_TEMP/veilid-jni/x86_64/"
+          export VEILID_LAB_JNI_DIR="$RUNNER_TEMP/veilid-jni"
+          bash ../../android/gradlew --project-dir . --no-daemon assembleDebug
+          mapfile -t apks < <(find build/outputs/apk/debug -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          cp "${apks[0]}" "$RUNNER_TEMP/veilid-lab/lab.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$RUNNER_TEMP/veilid-lab/lab.apk"
       - name: Boot Android with no accounts and disabled connectivity
         timeout-minutes: 7
         run: |

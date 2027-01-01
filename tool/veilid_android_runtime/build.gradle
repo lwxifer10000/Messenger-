@@ -1,0 +1,32 @@
+plugins {
+    id 'com.android.application' version '9.3.1'
+}
+android {
+    namespace 'org.meshchat.veilidlab'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'org.meshchat.veilidlab'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1'
+        ndk { abiFilters 'x86_64' }
+    }
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = ['.']
+            java.include 'RuntimeProbe.java'
+            jniLibs.srcDirs = [file(System.getenv('VEILID_LAB_JNI_DIR'))]
+        }
+    }
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+    }
+}
+dependencies {
+    // Upstream keyring-manager 0.10.0 requires MasterKey and encrypted
+    // preferences via JNI. This is AndroidX, not Play Services or an account.
+    // The pinned upstream API is deprecated; no production dependency added.
+    implementation 'androidx.security:security-crypto:1.1.0'
+}
