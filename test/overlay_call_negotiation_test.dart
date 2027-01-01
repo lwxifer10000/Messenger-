@@ -64,6 +64,19 @@ class Pending extends Provider implements PendingCallProvider {
 }
 
 void main() {
+  test('Lokinet allows three bounded lookups while Tor remains available', () {
+    const route = PrivateTransport.lokinet;
+    final limit = OverlayCallNegotiation.bindBudget(route);
+    expect(limit.inMilliseconds, inInclusiveRange(36500, 38000));
+    expect(OverlayCallNegotiation.proofBudget(route, caller: false),
+        limit + const Duration(seconds: 14));
+    expect(OverlayCallNegotiation.proofBudget(route, caller: true),
+        const Duration(seconds: 14));
+    expect(OverlayCallNegotiation.bindBudget(PrivateTransport.veilid),
+        const Duration(milliseconds: 12500));
+    expect(OverlayCallNegotiation.proofBudget(PrivateTransport.veilid, caller: false),
+        const Duration(seconds: 14));
+  });
   test('closing during parallel native startup cancels only this call', () async {
     final p = Pending()..barrier = Completer<OverlayCallReservation?>();
     final n = negotiation(p, TransportProfile.performance, true);

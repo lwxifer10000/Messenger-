@@ -81,6 +81,17 @@ class OverlayCallNegotiation {
   OverlayCallNegotiation({required this.provider, required this.profile,
     required this.callId, required this.peer, required this.caller,
     required this.current, this.timeout = const Duration(seconds: 8)});
+  // A Lokinet lookup can consume 12s before the 250ms retry delay.
+  // Keep the accepted call on Tor while the private path is being built.
+  static Duration bindBudget(PrivateTransport route) =>
+      route == PrivateTransport.lokinet ? const Duration(seconds: 38)
+          : const Duration(milliseconds: 12500);
+
+  static Duration proofBudget(PrivateTransport route, {required bool caller}) =>
+      !caller && route == PrivateTransport.lokinet
+          ? bindBudget(route) + const Duration(seconds: 14)
+          : const Duration(seconds: 14);
+
   final OverlayCallProvider provider;
   final TransportProfile profile;
   final String callId, peer;
@@ -230,6 +241,8 @@ class OverlayCallNegotiation {
       final link = await OverlayCallMedia.start(wire: wire, profile: profile,
         callKey: callKey, callId: callId, generation: bytes, role: role,
         current: () => _valid && liveCall() && identical(wire, _wire),
+        // The answering peer starts its proof before the caller can bind.
+        startup: proofBudget(wire.transport, caller: caller),
         packet: packet, changed: changed, lost: close);
       if (link == null || !_valid || !liveCall()) {
         link?.close(); close(); return false;
