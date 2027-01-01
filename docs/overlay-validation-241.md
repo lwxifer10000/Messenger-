@@ -1,0 +1,201 @@
+# Messenger 0.66.241: public-overlay validation ledger
+
+This is a non-release engineering candidate. The existing app routes remain
+fail-closed: SimpleX through Tor for all profiles until an actual compatible
+production provider has been authenticated and verified. Do not equate any
+lab result with an authorization to change the app's shared SDK proxy.
+
+## Reproducible successful evidence (2027-01-01)
+
+App baseline `2fd6a4d27650edb4a138314e252b2d5d1a43060d`: all five Actions
+workflows completed successfully (communication, Android emulator,
+ARM64 compile, native SMP/XFTP and native Lokinet build eligibility).
+This commit is unchanged by the following independent laboratory experiments.
+
+### Real SMP and XFTP through the public private networks
+
+Lab commit `c34ec364f7dc6a94a081830406296a7696d5008a`, Actions run
+[53132911134](https://github.com/lwxifer10000/Messenger-/actions/runs/53132911134).
+Both native tests passed with the real pinned SimpleX SDK and real disposable
+SMP/XFTP server processes, including offline delivery, receipts and
+byte-for-byte XFTP verification of a fixture of 525,481 plaintext-equivalent bytes.
+
+| Overlay | SMP upstream / downstream bytes | XFTP upstream / downstream bytes | Result |
+| --- | ---: | ---: | --- |
+| Veilid 0.6.0 | 1,825,604 / 2,101,694 | 913,808 / 794,298 | PASS |
+| Lokinet v0.9.14 | 1,857,519 / 2,057,186 | 773,959 / 776,208 | PASS |
+
+The SDK client namespace had only loopback, no default route and no direct
+TCP access to the actual fixture servers. Wrong proxy credentials, arbitrary
+public destinations and direct server bypass were rejected in both tests.
+Veilid used a real private route (sender NodeId not exposed to the receiver)
+with a bounded authenticated stream bridge. Lokinet used two separate public
+router namespaces and a verified .loki mapping; overlay TCP was bound to the
+private interface and direct inter-node underlay forwarding was forbidden.
+The counters are wire/transport bytes, **not** payload bandwidth benchmarks.
+The ephemeral gateway accepts only the two known fixture service destinations;
+it is not a public exit, an existing commercial operator or a service
+that Messenger users are expected to run.
+
+Both Veilid Android targets (arm64-v8a and x86_64) cross-linked the real
+provider executable and cdylib; 16 KiB ELF load segment checks passed.
+This tests native link eligibility, not integration into the production APK.
+
+## Further experiments and exact remaining gates
+
+* Separate C API Lokinet branch
+  [lab/messenger-241-lokinet-live](https://github.com/lwxifer10000/Messenger-/tree/lab/messenger-241-lokinet-live)
+  compiles the embedded C API from pinned upstream and tests two native
+  contexts (no system VPN). Its live result is recorded in
+  [run 53132919842](https://github.com/lwxifer10000/Messenger-/actions/runs/53132919842).
+* Separate Veilid Android runtime branch
+  [lab/messenger-241-veilid-android-runtime](https://github.com/lwxifer10000/Messenger-/tree/lab/messenger-241-veilid-android-runtime)
+  uses the exact upstream JNI setup function and explicitly prohibits
+  insecure protected-store fallback. The first APK built and installed, but
+  the first protected-store test failed; detailed diagnostics and a new test
+  are in [run 53134008152](https://github.com/lwxifer10000/Messenger-/actions/runs/53134008152).
+  This is strictly not an enabled provider.
+* No tested existing public SimpleX SMP/XFTP operator is accessible through
+  the newly demonstrated private fixture. Veilid private routes are peer
+  RPC, not an arbitrary TCP exit; an authorized compatible gateway is required
+  for that approach. Lokinet's .loki peer is not evidence that an automatically
+  configured trusted public exit is available. Preserve existing queue
+  addresses and keys. No user-hosted servers, manual relay configuration,
+  public direct fallback, or new public operator have been added.
+* Real Android/GrapheneOS peer media, lifecycle/network handover, actual
+  existing public SMP/XFTP operators, mixed-profile call signaling, capture of
+  IP/DNS egress, battery, RF and performance remain required before activation.
+  Existing Wi-Fi Direct, Bluetooth and LoRa are not replaced. No Stable build
+  or key change is authorized by this ledger.
+
+Target only after these gates: Performance Veilid + SimpleX, with verified
+Lokinet and Tor fallback; Balanced Lokinet + SimpleX with private Tor fallback;
+Maximum Privacy Tor + SimpleX only. If all private routes fail, queue/hold
+rather than opening a direct internet connection.
+
+
+## Integration update: 2027-01-01
+
+### Actual application source
+
+The development branch contains the application SDK coordinator
+(`140bf6cd48b2eb61d77849b6e4a4c91869a42340`), not just an isolated proxy
+configuration. It owns a generation-scoped authenticated loopback lease,
+checks exact SDK readback, revokes command authorization before retiring
+a native listener, and refuses to start another SDK session until an
+uncertain native start has been stopped and acknowledged. It retains the
+same SDK database and verified Tor reserve. Unavailable overlays do not
+become direct Internet connections.
+
+The current candidate adds bounded, separately keyed media datagram
+framing and reassembly (`ad6ce618b940620e8c7daa93033fe8b07300f33b`,
+strict-lint correction `c92f275a41dafdbfbe192d87d7f937670b167787`).
+It validates accepted authenticated private peer leases, fragments up to
+60,030-byte existing encrypted video frames into at most 1,200-byte
+datagrams, separates audio/video/control slots, bounds reassembly and
+rejects stale/replayed ciphertext. It is an adapter for a native call
+provider; it is **not wired to the active call negotiation** yet.
+The monitor distinguishes an actually verified SMP overlay from the Tor
+reserve. The default application provider remains absent and production
+online traffic stays on the established SimpleX/Tor path.
+
+### SDK coordinator verified on both actual networks
+
+[Run 53137362415](https://github.com/lwxifer10000/Messenger-/actions/runs/53137362415),
+lab commit `e8bba32379fd90067a438ef7cb4ef451a09ba4ac`, passed the two
+real SDK tests plus both Android native link jobs. The actual Messenger
+coordinator was selected at both endpoints. Performance deliberately kept
+local Wi-Fi delivery available; with local radios disabled, both directions
+were delivered via SMP after a Wi-Fi/mobile rebind. XFTP content was verified
+byte-for-byte, including offline delivery and receipts.
+
+| Overlay | SMP upstream / downstream bytes | XFTP upstream / downstream bytes |
+| --- | ---: | ---: |
+| Veilid | 1,282,738 / 1,407,290 | 773,977 / 776,162 |
+| Lokinet | 1,939,640 / 2,173,272 | 773,911 / 776,162 |
+
+These were private routes to the exact disposable fixture servers only.
+Wrong credentials, arbitrary public destinations, direct underlay paths
+and direct server connections were rejected. Wire byte counters are not
+throughput benchmarks.
+
+Mixed-profile test setup was added in `2f00253b1a01806ed4e79f8cd81ea223979ef34a`:
+two different native overlays simultaneously reach the same isolated
+SMP/XFTP server; the file test reverses the profile assignment to verify
+both directions on each overlay. [Run 53138319468](https://github.com/lwxifer10000/Messenger-/actions/runs/53138319468)
+reconfirmed standalone Veilid; the mixed test stopped before SDK data
+transfer because Lokinet could not resolve the remote private address.
+The next run improves the bounded introset wait and diagnostics without
+weakening network isolation.
+
+### Android native Veilid secure storage and datagrams
+
+[Run 53136891899](https://github.com/lwxifer10000/Messenger-/actions/runs/53136891899)
+passed three independent secure-storage process phases after the pinned
+`keyring-manager 0.10.0` encrypted preference writes/deletes were changed
+from asynchronous apply() to checked synchronous commit(). No insecure
+fallback was permitted.
+
+[Run 53137637808](https://github.com/lwxifer10000/Messenger-/actions/runs/53137637808),
+commit `ffcb23d9397f46716251488fe6e675e89ebf7352`, repeated secure-storage
+verification and then attached two real Veilid nodes on Android. Both
+directions used imported private RouteId targets with default sender
+safety, verified local private route callbacks, exact fixture contents,
+and no NodeId/direct target. 48/48 packets delivered in each direction
+(16 each of 80, 960 and 1,200 bytes), 96/96 total, over a synthetic burst
+including warmup of 2,445 ms. This is **not** a call quality, latency or
+physical-device benchmark.
+
+### Lokinet C API isolation
+
+Prior public UDP tests did not pass. Pinned upstream Config::Config uses
+fs::current_path() by default; the original fixture only isolated HOME,
+so both worker processes could share router runtime data. An additive
+explicit-directory constructor, `lokinet_context_new_in_dir`, was applied
+on the C API test branch (`622d971d483892964756b8be2097aeb30ca4fc50`) to
+isolate the native identity without changing global working directory.
+The stock C ABI and default route privacy are preserved. The new
+public-peer test [53138618456](https://github.com/lwxifer10000/Messenger-/actions/runs/53138618456)
+passed: both real Linux native contexts established a private route, sent and received 8,960 fixture bytes each, checked all 12 datagrams in each direction and closed successfully. This confirms the C API peer exchange on Linux, not Android or production calls.
+
+### Release gate remains closed
+
+The newly tested private fixture is not the existing public SimpleX
+operator infrastructure. There is still no verified automatically
+configured authorized Veilid gateway or Lokinet exit for all current SMP
+and XFTP server/queue addresses; do not silently substitute operators or
+introduce a user-managed server. Actual Android peer media negotiation,
+mixed-profile signaling, real device calls, IP/DNS egress, battery and
+recovery must be verified before an overlay becomes an active route.
+Production Tor fallback, Wi-Fi Direct, Bluetooth and LoRa are preserved.
+No Stable publication, signing key change, new account, or user-hosted
+infrastructure is authorized.
+
+
+### Current application verification
+
+Code commit `c92f275a41dafdbfbe192d87d7f937670b167787` completed all five
+application workflows successfully:
+
+* [Communication suite 53138705796](https://github.com/lwxifer10000/Messenger-/actions/runs/53138705796):
+  zero static analysis issues, 2,309 tests across four Flutter shards
+  (602 + 603 + 560 + 544), plus the separate stress subsets.
+* [Android emulator 53138705827](https://github.com/lwxifer10000/Messenger-/actions/runs/53138705827):
+  10 native instrumentation tests passed.
+* [ARM64 53138705799](https://github.com/lwxifer10000/Messenger-/actions/runs/53138705799):
+  unsigned full release compile succeeded; no Stable release or signing.
+* [Native SimpleX 53138705788](https://github.com/lwxifer10000/Messenger-/actions/runs/53138705788):
+  real local native SMP/XFTP and the protected packet stack passed.
+* [Lokinet Android eligibility 53138705798](https://github.com/lwxifer10000/Messenger-/actions/runs/53138705798):
+  the existing separately-built native library checks passed for both ABIs.
+
+The newer explicit-directory C API patch was not part of that existing
+Android eligibility probe. A separate [Android C API run 53139827049](https://github.com/lwxifer10000/Messenger-/actions/runs/53139827049)
+is testing the corrected source on both ABIs and will attempt a real
+private peer exchange on the Android emulator (native shell processes,
+not the Messenger APK). Do not report its result until it completes.
+
+Latest live-overlay mixed retry:
+[53139200020](https://github.com/lwxifer10000/Messenger-/actions/runs/53139200020).
+Read the actual job conclusions, including any public-route failures,
+rather than treating a started run as evidence.
