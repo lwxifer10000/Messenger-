@@ -238,3 +238,39 @@ peer; native close successful. The ARM64 Android job of
 passed cross-compilation, C ABI symbol and 16 KiB alignment for both
 library and executable. This architecture did **not** run an emulator.
 The x86_64 job separately attempts actual emulator runtime exchange.
+
+
+### Follow-up of the pending jobs
+
+* On 53140910085 Flutter analysis found four issues, all in the new
+  negotiation file: unused import, null-aware map value lint, and two
+  multiline conditional brace lints. They were corrected in
+  `38635468b1e84261741d776e9326caebb2b86056` and
+  `354f5b9a0e5e6287cac99dbab16c3242f3de29ad`. Full fresh CI:
+  [communication 53141411859](https://github.com/lwxifer10000/Messenger-/actions/runs/53141411859),
+  [ARM64 53141411949](https://github.com/lwxifer10000/Messenger-/actions/runs/53141411949),
+  [emulator regressions 53141412030](https://github.com/lwxifer10000/Messenger-/actions/runs/53141412030),
+  [native SMP/XFTP 53141411815](https://github.com/lwxifer10000/Messenger-/actions/runs/53141411815),
+  [Lokinet eligibility 53141411783](https://github.com/lwxifer10000/Messenger-/actions/runs/53141411783).
+  These are not completed results yet.
+* Android C API x86_64 on 53139827049 built and started both isolated
+  embedded contexts, but neither established signed public path readiness
+  within the existing 180-second deadline. Android runtime is **not**
+  verified. ARM64 cross-compilation is green, not a runtime test. Added
+  bounded network readiness diagnostics, bootstrap format reporting and
+  emulator-only log capture in `f5942ab2c8e3d044d92228cb28683a7eada379a4`;
+  [rerun 53141479910](https://github.com/lwxifer10000/Messenger-/actions/runs/53141479910).
+  No changes to routing trust or direct fallback.
+* 53140566297: Veilid standalone passed again. Lokinet standalone did not
+  resolve the remote .loki address in the bounded window. Mixed text and
+  receipts passed again, and both XFTP transfers reached the byte check
+  and delivered receipt in the same authenticated pairing. The final
+  duplicate-count test mistakenly counted both the old outgoing file and
+  new incoming file on the original sender. Independently counted private
+  bytes: Veilid SMP 970434/1027420, XFTP 773911/776162;
+  Lokinet SMP 838548/866572, XFTP 757065/758201. Overall mixed test still
+  failed; corrected its duplicate count to only incoming XFTP records
+  (`28dc32a0e315dd76dbb135fac45c477916f22dd9`), without changing the exact
+  byte/receipt assertions. [Rerun 53141551786](https://github.com/lwxifer10000/Messenger-/actions/runs/53141551786).
+  Runtime route reliability and production gateway availability remain
+  activation blockers.
