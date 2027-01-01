@@ -4,6 +4,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/simplex/video_window.dart';
 
 void main() {
+  test('240 byte accounting stays exact across receipt, duplicate, discard and reset', () {
+    var time = 0;
+    final w = VideoWindow(clock: () => time)..codecMode = true;
+    final a = Uint8List(500)..last = 1, b = Uint8List(800)..last = 2;
+    expect(w.admit(a), isTrue);
+    expect(w.admit(b), isTrue);
+    expect(w.admit(a), isFalse);
+    expect(w.diagnostics['torVideoPendingBytes'], 1300);
+    time += 200;
+    final ack = Uint8List(17)..first = 5..last = 1;
+    w.receipt(ack);
+    w.receipt(ack);
+    expect(w.diagnostics['torVideoPendingBytes'], 800);
+    w.discard(b);
+    w.discard(b);
+    expect(w.diagnostics['torVideoPendingBytes'], 0);
+    expect(w.admit(a), isTrue);
+    w.reset();
+    expect(w.diagnostics['torVideoPendingBytes'], 0);
+  });
   test('239 hardware window caps bytes and preserves voice priority', () {
     var time = 0;
     final w = VideoWindow(clock: () => time)..codecMode = true;

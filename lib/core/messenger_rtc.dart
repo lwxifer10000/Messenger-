@@ -34,7 +34,7 @@ class _RtcSession {
   bool enhanced = false, visualReady = false;
   bool codec239 = false;
   int localCodecMask = 0;
-  bool localCodecKnown = false;
+  bool localCodecKnown = false, peerCodecFeedback = false;
   int? peerCodecMask;
   int get negotiatedCodecs => codec239 && visualReady
       ? localCodecMask & (peerCodecMask ?? 0) : 0;

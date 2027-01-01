@@ -211,6 +211,7 @@ class Calls {
     this.reserveHeight,
     this.reserveCodecMask,
     this.reserveCodecWaiting,
+    this.reserveCodecFeedback,
     this.reserveVideoExhausted,
     this.videoRtt,
     this.previewOnly,
@@ -227,7 +228,7 @@ class Calls {
   }) : _t = {..._defaultTiming, ...timing};
 
   final int Function()? reserveHeight, videoRtt, reserveCodecMask;
-  final bool Function()? reserveCodecWaiting;
+  final bool Function()? reserveCodecWaiting, reserveCodecFeedback;
   final bool Function()? reserveVideoExhausted;
   final bool Function()? previewOnly;
   final Future<void> Function(int)? reserveSlotChanged;
@@ -658,6 +659,7 @@ class Calls {
         reserveHeight: adaptive ? height : null,
         reserveCodecMask: adaptive ? reserveCodecMask : null,
         reserveCodecWaiting: adaptive ? reserveCodecWaiting : null,
+        reserveCodecFeedback: adaptive ? reserveCodecFeedback : null,
         reserveVideoExhausted: adaptive ? reserveVideoExhausted : null,
         videoRtt: adaptive ? videoRtt : null,
         previewOnly: adaptive ? previewOnly : null,
@@ -1540,7 +1542,7 @@ class Calls {
           3 - c.role,
           Uint8List.sublistView(bytes, 1),
         );
-        if (c.live && active?.call() != false) {
+        if (identical(_cur, c) && !c.done && c.live && active?.call() != false) {
           if (image.plain.isNotEmpty && image.plain.first == directTag) {
             if (c.media?.receive(image.seq, image.plain) == true) {
               if (c.nativeMedia) c.lastRx = _elapsed;

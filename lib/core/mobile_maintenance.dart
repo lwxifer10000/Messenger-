@@ -263,7 +263,9 @@ extension _MobileMaintenance on MobileFallback {
     _interval = interval;
     _nextTick = clock + interval;
     void wake() {
-      _nextTick = 0;
+      // A periodic timer still has a scheduled next wake. Retaining its
+      // deadline prevents needless rearming when a network rebind arrives.
+      _nextTick = cooling ? 0 : _retryClock.elapsedMilliseconds + interval;
       _timerWakes++;
       _observeWake();
       _extraPages = 0;

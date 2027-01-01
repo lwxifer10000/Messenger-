@@ -30,6 +30,7 @@ internal class VideoCamera(
     private val inFlight = AtomicInteger()
     private var detached = false
     private var reserveEpoch = 0
+    private var codecEpoch = 0
 
     fun inbound(packet: ByteArray) {
         if (inFlight.incrementAndGet() > 10) {
@@ -61,22 +62,39 @@ internal class VideoCamera(
                         }.start()
                     }
                     "codecStart" -> {
-                        if (detached || activity == null || !granted(activity) || !activity.hasWindowFocus()) {
-                            result.success(null)
-                        } else {
-                            reserveEpoch++
-                            if (reserve.isInitialized()) reserve.value.stop()
-                            codec.value.start(activity, call.argument<Boolean>("front") == true,
-                                call.argument<Int>("codec") ?: 0, call.argument<Int>("height") ?: 0,
-                                call.argument<Int>("kbps") ?: 0, call.argument<Int>("fps") ?: 0, result)
+                        val epoch = ++codecEpoch
+                        val front = call.argument<Boolean>("front") == true
+                        val choice = call.argument<Int>("codec") ?: 0
+                        val height = call.argument<Int>("height") ?: 0
+                        val kbps = call.argument<Int>("kbps") ?: 0
+                        val fps = call.argument<Int>("fps") ?: 0
+                        fun start(remaining: Int) {
+                            if (detached || codecEpoch != epoch || activity == null ||
+                                host() !== activity || !granted(activity)) {
+                                result.success(null); return
+                            }
+                            if (!activity.hasWindowFocus()) {
+                                if (remaining > 0) main.postDelayed({ start(remaining - 1) }, 100)
+                                else result.success(null)
+                                return
+                            }
+                            try {
+                                reserveEpoch++
+                                if (reserve.isInitialized()) reserve.value.stop()
+                                codec.value.start(activity, front, choice, height, kbps, fps, result)
+                            } catch (_: Exception) { result.success(null) }
                         }
+                        start(8)
                     }
                     "codecNext" -> if (codec.isInitialized() && activity != null && granted(activity)) {
                         codec.value.next(call.argument<Int>("kbps") ?: 0,
                             call.argument<Boolean>("key") == true, result)
                     } else result.success(null)
                     "codecSync" -> { if (codec.isInitialized()) codec.value.requestSync(); result.success(null) }
-                    "codecStop" -> if (codec.isInitialized()) codec.value.stopEncoder(result) else result.success(null)
+                    "codecStop" -> {
+                        codecEpoch++
+                        if (codec.isInitialized()) codec.value.stopEncoder(result) else result.success(null)
+                    }
                     "codecDecode" -> {
                         // Only the Dart call manager supplies decrypted authenticated frames.
                         if (detached || activity == null) result.error("codec", null, null)
@@ -92,6 +110,7 @@ internal class VideoCamera(
                         val front = (args as? Map<*, *>)?.get("front") == true || args == true
                         val smaller = (args as? Map<*, *>)?.get("smaller") == true
                         val epoch = ++reserveEpoch
+                        codecEpoch++
                         // A permission sheet/lock-screen transition can briefly
                         // steal focus. Wait only for this same foreground host.
                         fun start(remaining: Int) {
@@ -182,7 +201,7 @@ internal class VideoCamera(
         return true
     }
 
-    fun pauseGroup() { reserveEpoch++; if (codec.isInitialized()) { codec.value.stopEncoder(); codec.value.stopDecoder() }; if (reserve.isInitialized()) reserve.value.stop(); if (group.isInitialized() && !VoiceService.keepsCamera()) group.value.stop() }
+    fun pauseGroup() { reserveEpoch++; codecEpoch++; if (codec.isInitialized()) { codec.value.stopEncoder(); codec.value.stopDecoder() }; if (reserve.isInitialized()) reserve.value.stop(); if (group.isInitialized() && !VoiceService.keepsCamera()) group.value.stop() }
 
     fun resume() {
         if (grantPending) permissionResult(REQUEST, intArrayOf(PackageManager.PERMISSION_GRANTED))
@@ -190,6 +209,7 @@ internal class VideoCamera(
 
     fun detach() {
         detached = true
+        codecEpoch++
         reserveEpoch++
         if (reserve.isInitialized()) reserve.value.close()
         if (group.isInitialized()) group.value.close()

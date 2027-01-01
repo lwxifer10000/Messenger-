@@ -33,6 +33,14 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
             4 -> MediaFormat.MIMETYPE_VIDEO_HEVC
             else -> null
         }
+        fun shouldUpdateBitrate(current: Int, requested: Int): Boolean =
+            requested < current || requested - current >= maxOf(8, current / 10)
+
+        fun visibleSizeMatches(w: Int, h: Int, rawW: Int, rawH: Int,
+                               left: Int, top: Int, right: Int, bottom: Int): Boolean =
+            validSize(rawW, rawH) && left >= 0 && top >= 0 && right >= left && bottom >= top &&
+                right < rawW && bottom < rawH && right - left + 1 == w && bottom - top + 1 == h
+
         private fun hardware(codec: Int, encoder: Boolean): List<MediaCodecInfo> {
             val type = mime(codec) ?: return emptyList()
             return runCatching {
@@ -185,8 +193,9 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
                     validSize(it.width, it.height) && it.height <= limit && it in previewSizes
                 }.sortedByDescending { it.width * it.height }
                 val type = mime(codec)!!
+                val encoders = hardware(codec, true)
                 val choice = sizes.firstNotNullOfOrNull { size ->
-                    hardware(codec, true).firstOrNull {
+                    encoders.firstOrNull {
                         runCatching { it.getCapabilitiesForType(type).videoCapabilities
                             ?.areSizeAndRateSupported(size.width, size.height, fps.toDouble()) == true }.getOrDefault(false)
                     }?.let { size to it }
@@ -287,11 +296,12 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
             }
             // Do not keep HD running after thermal pressure; Dart can restart
             // the encoder at a smaller size or return to bounded JPEG.
-            if (state.height > CameraDemand.heightLimit(state.power.currentThermalStatus, state.power.isPowerSaveMode)) {
-                finish(null); return@post
+            val limit = CameraDemand.heightLimit(state.power.currentThermalStatus, state.power.isPowerSaveMode)
+            if (state.height > limit) {
+                finish(mapOf("limitedHeight" to limit)); return@post
             }
             try {
-                if (state.currentRate != bitrate) {
+                if (shouldUpdateBitrate(state.currentRate, bitrate)) {
                     state.encoder.setParameters(Bundle().apply {
                         putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bitrate * 1000)
                     })
@@ -334,8 +344,10 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
                             if (packet == null) {
                                 // Dependent frames cannot survive a dropped AU.
                                 // Caller will request a fresh capture and key.
+                                val oversize = info.size > MAX_FRAME ||
+                                    (bytes != null && (!state.needKey || key))
                                 sync(state)
-                                finish(mapOf("dropped" to true))
+                                finish(mapOf("dropped" to true, "oversize" to oversize))
                                 return
                             }
                             if (key) { state.needKey = false; state.lastKey = SystemClock.elapsedRealtime() }
@@ -344,7 +356,8 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
                         }
                         if (SystemClock.elapsedRealtime() - start > 1000) {
                             sync(state); finish(null)
-                        } else txHandler.postDelayed({ poll() }, 5)
+                        } else txHandler.postDelayed({ poll() },
+                            if (SystemClock.elapsedRealtime() - start < 80) 5 else 12)
                     } catch (_: Exception) { finish(null) }
                 }
                 poll()
@@ -417,19 +430,24 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
                 buffer.put(data)
                 decoder.queueInputBuffer(index, 0, data.size, SystemClock.elapsedRealtimeNanos() / 1000, 0)
                 val info = MediaCodec.BufferInfo()
-                var rendered = false
+                var latest = -1
                 for (i in 0..7) {
                     val out = decoder.dequeueOutputBuffer(info, if (i == 0) 30000 else 0)
                     if (out == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         val f = decoder.outputFormat
-                        check(validSize(f.getInteger(MediaFormat.KEY_WIDTH), f.getInteger(MediaFormat.KEY_HEIGHT)))
+                        val rawW = f.getInteger(MediaFormat.KEY_WIDTH)
+                        val rawH = f.getInteger(MediaFormat.KEY_HEIGHT)
+                        fun value(k: String, default: Int) = if (f.containsKey(k)) f.getInteger(k) else default
+                        check(visibleSizeMatches(w, h, rawW, rawH, value("crop-left", 0),
+                            value("crop-top", 0), value("crop-right", rawW - 1), value("crop-bottom", rawH - 1)))
                         continue
                     }
                     if (out < 0) break
-                    decoder.releaseOutputBuffer(out, true)
-                    rendered = true
+                    if (latest >= 0) decoder.releaseOutputBuffer(latest, false)
+                    latest = out
                 }
-                finish(mapOf("texture" to entry.id(), "rendered" to rendered))
+                if (latest >= 0) decoder.releaseOutputBuffer(latest, true)
+                finish(mapOf("texture" to entry.id(), "rendered" to (latest >= 0)))
             } catch (_: Exception) {
                 runCatching { pendingDecoder?.release() }; pendingSurface?.release()
                 releaseRx(); finish(null, true)

@@ -37,9 +37,10 @@ class VideoWindow {
 
   bool _probing = false;
   bool codecMode = false;
-  int get _pendingBytes => _inFlight.values.fold(0, (sum, x) => sum + x.bytes);
+  int _pendingBytes = 0;
   void reset({bool preserveAudio = false}) {
     _inFlight.clear();
+    _pendingBytes = 0;
     codecMode = false;
     _stalled.clear();
     _probing = false;
@@ -194,6 +195,7 @@ class VideoWindow {
       // One low-rate probe after feedback loss, never a backlog of frames.
       if (now - _inFlight.values.first.sent < _probeDelay) return false;
       _inFlight.clear();
+      _pendingBytes = 0;
       _stalled.clear();
       _probing = true;
       _good = 0;
@@ -207,12 +209,15 @@ class VideoWindow {
     final tag = _tag(frame);
     if (_inFlight.containsKey(tag)) return false;
     _inFlight[tag] = (sent: now, bytes: frame.length);
+    _pendingBytes += frame.length;
     return true;
   }
 
   void discard(Uint8List frame) {
     final tag = _tag(frame);
-    if (_inFlight.remove(tag) != null) {
+    final removed = _inFlight.remove(tag);
+    if (removed != null) {
+      _pendingBytes -= removed.bytes;
       if (!_stalled.remove(tag)) congested();
       _changed();
     }
@@ -225,6 +230,7 @@ class VideoWindow {
     _markStall(_now());
     final start = _inFlight.remove(tag);
     if (start == null) return;
+    _pendingBytes -= start.bytes;
     _probing = false;
     _changed();
     final now = _now();

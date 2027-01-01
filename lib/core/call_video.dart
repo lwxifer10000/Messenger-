@@ -313,16 +313,8 @@ class AndroidCallCamera implements CallCamera {
   }
 
   static const _channel = MethodChannel('messenger/callVideo');
-  static Future<int>? _probe;
-  static Future<int> codecCapabilities() => _probe ??= _probeCodecs();
-  static Future<int> _probeCodecs() async {
-    try {
-      return validatedCodecMask(await _channel.invokeMethod<int>('codecCapabilities')
-          .timeout(const Duration(seconds: 2)));
-    } catch (_) {
-      return 0;
-    }
-  }
+  static final _probe = OnionCodecProbe(() => _channel.invokeMethod<int>('codecCapabilities'));
+  static Future<int> codecCapabilities() => _probe.get();
 
 
   static Future<void> checkVideoPath(
@@ -383,6 +375,7 @@ class CallVideo {
     this.reserveHeight,
     this.reserveCodecMask,
     this.reserveCodecWaiting,
+    this.reserveCodecFeedback,
     this.reserveVideoExhausted,
     this.videoRtt,
     this.previewOnly,
@@ -424,6 +417,7 @@ class CallVideo {
         current![1] == frame[1] &&
         current[2] == frame[2] &&
         surfaceTurns(current) == surfaceTurns(frame) &&
+        textureAspect(current) == textureAspect(frame) &&
         ByteData.sublistView(current).getUint64(3) ==
             ByteData.sublistView(frame).getUint64(3)) {
       return;
@@ -483,7 +477,7 @@ class CallVideo {
   final String? Function()? internet;
   final int Function()? rttMs;
   final int Function()? reserveHeight, videoRtt, reserveCodecMask;
-  final bool Function()? reserveCodecWaiting;
+  final bool Function()? reserveCodecWaiting, reserveCodecFeedback;
   final bool Function()? reserveVideoExhausted;
   final bool Function()? previewOnly;
   final Future<void> Function(int)? reserveSlotChanged;
@@ -637,6 +631,10 @@ class CallVideo {
         final source = camera;
         update({'videoStats': {
           'codec': onionCodecName(_sendingCodec != 0 ? _sendingCodec : _rxCodec),
+          if (_encoderRecoveries > 0) 'codecRecoveries': _encoderRecoveries,
+          if (_codecRate.limited) 'decoderLimited': true,
+          if (_rxWidth > 0 && receivedFps > 0) 'rxWidth': _rxWidth,
+          if (_rxHeight > 0 && receivedFps > 0) 'rxHeight': _rxHeight,
           if (_sendingCodec != 0 && _codecKbps > 0) 'targetKbps': _codecKbps,
           if (_rxCodec != 0) 'rxCodec': onionCodecName(_rxCodec),
           if (_txTarget > 0 && sentFps > 0) ...{
@@ -693,6 +691,9 @@ class CallVideo {
     } else if (plain.length == 1 && plain.first == onionCodecSync &&
         (reserveCodecMask?.call() ?? 0) != 0) {
       _needCodecSync = true;
+    } else if (plain.length == 1 && plain.first == onionCodecPressure &&
+        reserveCodecFeedback?.call() == true && _sendingCodec != 0) {
+      _codecRate.pressure();
     } else if (plain.length == 1 && plain.first == onionCodecFallback &&
         (reserveCodecMask?.call() ?? 0) != 0) {
       _forceJpeg = true;
@@ -805,6 +806,8 @@ class CallVideo {
 
   static const _codecChannel = MethodChannel('messenger/callVideo');
   int _sendingCodec = 0, _rxCodec = 0, _codecKbps = 0;
+  int _encoderRecoveries = 0, _rxWidth = 0, _rxHeight = 0;
+  final _codecRate = OnionCodecRate();
   int get sendingCodec => _sendingCodec;
   bool _needCodecSync = true, _forceJpeg = false;
   final _decodeSequence = OnionDecodeSequence();
@@ -812,7 +815,8 @@ class CallVideo {
   int _decodeEpoch = 0, _decodeFailures = 0, _decodeSilent = 0;
   bool _decodeBusy = false, _decoderActive = false;
   final _codecFeedback = Stopwatch()..start();
-  int _lastCodecFeedback = -2000;
+  int _lastCodecFeedback = -2000, _lastFallback = -2000, _lastPressure = -2000;
+  int _fallbackEpoch = 0;
 
   Future<void> _stopCodec() async {
     try {
@@ -829,7 +833,8 @@ class CallVideo {
     _decodeEpoch++;
     _decodeQueue.clear();
     _decodeSequence.reset();
-    _rxCodec = 0;
+    _rxCodec = _rxWidth = _rxHeight = 0;
+    _fallbackEpoch++;
     _decodeFailures = _decodeSilent = 0;
     unawaited(_stopDecoder());
   }
@@ -843,15 +848,40 @@ class CallVideo {
 
   void _codecFeedbackToPeer({bool fallback = false}) {
     final now = _codecFeedback.elapsedMilliseconds;
+    if (fallback) {
+      // Key requests must never suppress a more important fallback. Retry
+      // once, only while the same decoder epoch still needs recovery.
+      if (now - _lastFallback < 1500) return;
+      _lastFallback = now;
+      final epoch = ++_fallbackEpoch, decodeEpoch = _decodeEpoch;
+      unawaited(() async {
+        for (var attempt = 0; attempt < 2; attempt++) {
+          if (_closed || _audioOnly || epoch != _fallbackEpoch ||
+              decodeEpoch != _decodeEpoch || _decodeFailures < 2) return;
+          try {
+            if (await send(Uint8List.fromList([onionCodecFallback]), generation)) return;
+          } catch (_) {}
+          if (attempt == 0) await Future<void>.delayed(const Duration(milliseconds: 800));
+        }
+      }());
+      return;
+    }
     if (now - _lastCodecFeedback < 750) return;
     _lastCodecFeedback = now;
-    js.fire(send(Uint8List.fromList([
-      fallback ? onionCodecFallback : onionCodecSync,
-    ]), generation));
+    js.fire(send(Uint8List.fromList([onionCodecSync]), generation));
+  }
+
+  void _decoderPressure() {
+    if (reserveCodecFeedback?.call() != true) return;
+    final now = _codecFeedback.elapsedMilliseconds;
+    if (now - _lastPressure < 1500) return;
+    _lastPressure = now;
+    js.fire(send(Uint8List.fromList([onionCodecPressure]), generation));
   }
 
   void _queueCodec(OnionCodecFrame frame) {
     if (_decodeQueue.length >= 2) {
+      _decoderPressure();
       _decodeQueue.clear();
       _decodeSequence.dropped();
     }
@@ -882,6 +912,8 @@ class CallVideo {
           _rxCodec = frame.codec;
           if (result?['rendered'] == true) {
             _decodeFailures = _decodeSilent = 0;
+            _fallbackEpoch++;
+            _rxWidth = frame.width; _rxHeight = frame.height;
             usedVideo = true;
             _framesIn++;
             _present(remote, textureFrame(id, level, frame.turns,
@@ -890,9 +922,12 @@ class CallVideo {
             // Some drivers accept inputs but never produce a displayed frame.
             // Recover at a keyframe instead of acknowledging a black stream.
             throw StateError('no decoded output');
+          } else if (_decodeSilent >= 3) {
+            _decoderPressure();
           }
         } catch (_) {
           if (epoch != _decodeEpoch || _closed) continue;
+          _decoderPressure();
           _decodeFailures++;
           _decodeSilent = 0;
           remote.value = null;
@@ -918,12 +953,15 @@ class CallVideo {
     for (final codec in onionCodecOrder(mask, mask)) {
       if (!current()) return true;
       if (_forceJpeg) break;
+      final recovery = OnionEncoderRecovery();
       var restart = true;
       while (restart && current() && !_forceJpeg) {
         restart = false;
-        final height = reserveHeight?.call() ?? 0;
+        var failed = false, smaller = false;
+        int? thermalCap;
+        final height = recovery.height(reserveHeight?.call() ?? 0);
         if (height < 144) break;
-        final target = onionCodecTarget(height,
+        final target = _codecRate.target(height,
             reserveDiagnostics?.call()['torVideoAckKbps'] ?? 0, videoRtt?.call() ?? 0);
         _sendingCodec = codec;
         try {
@@ -934,7 +972,7 @@ class CallVideo {
           if (!current()) return true;
           final id = data?['texture'], w = data?['width'], h = data?['height'], turns = data?['turns'];
           if (id is! int || id < 0 || w is! int || h is! int || turns is! int ||
-              w < 144 || w > 1280 || h < 144 || h > 720 || turns < 0 || turns > 3) {
+              w < 144 || w > 1280 || h < 144 || h > 720 || w.isOdd || h.isOdd || turns < 0 || turns > 3) {
             throw StateError('encoder');
           }
           _present(local, textureFrame(id, level, turns, width: w, height: h));
@@ -948,10 +986,14 @@ class CallVideo {
               continue;
             }
             if ((reserveCodecMask!.call() & codec) == 0) break;
-            final nextHeight = reserveHeight?.call() ?? 0;
+            final nextHeight = recovery.height(reserveHeight?.call() ?? 0);
             if (nextHeight == 0 || _previewOnly) {
               if (nextHeight == 0 || _withholdVideo) _needCodecSync = true;
-              await _delay(120);
+              if (nextHeight > 0 && !_withholdVideo && reserveSlotChanged != null) {
+                await Future.any<void>([_delay(200), reserveSlotChanged!(200)]);
+              } else {
+                await _delay(200);
+              }
               continue;
             }
             if (nextHeight != height && (nextHeight < height || running.elapsedMilliseconds > 3000)) {
@@ -959,7 +1001,7 @@ class CallVideo {
               break;
             }
             final epoch = _streamEpoch;
-            final rate = onionCodecTarget(nextHeight,
+            final rate = _codecRate.target(nextHeight,
                 reserveDiagnostics?.call()['torVideoAckKbps'] ?? 0, videoRtt?.call() ?? 0);
             final clock = Stopwatch()..start();
             final result = await _codecChannel.invokeMapMethod<String, dynamic>('codecNext', {
@@ -969,12 +1011,22 @@ class CallVideo {
             final bytes = result?['bytes'];
             if (bytes is! Uint8List) {
               _needCodecSync = true;
-              if (result?['dropped'] != true || ++dropped >= 3) break;
+              final limit = result?['limitedHeight'];
+              if (limit is int && limit >= 144 && limit < height) {
+                failed = true; thermalCap = limit; break;
+              }
+              if (result?['dropped'] != true || ++dropped >= 3) {
+                failed = true;
+                smaller = result?['oversize'] == true;
+                break;
+              }
               await _delay(100);
               continue;
             }
             final frame = OnionCodecFrame.parse(bytes);
-            if (frame == null || frame.codec != codec) break;
+            if (frame == null || frame.codec != codec || frame.width != w || frame.height != h) {
+              failed = true; smaller = true; break;
+            }
             dropped = 0;
             if (epoch != _streamEpoch || _previewOnly || _forceJpeg) {
               _needCodecSync = true;
@@ -1003,14 +1055,20 @@ class CallVideo {
             await _delay((interval - clock.elapsedMilliseconds).clamp(0, interval));
           }
         } catch (_) {
-          // Driver, camera size, firmware or permissions may reject a codec.
-          // Try the next mutual hardware codec, then the original JPEG path.
+          // Try a bounded smaller hardware size before switching codecs.
+          failed = true; smaller = true;
+        }
+        if (failed && current() && !_forceJpeg &&
+            recovery.recover(height, smaller: smaller, thermalCap: thermalCap)) {
+          _encoderRecoveries++;
+          restart = true;
         }
         if (!current()) return true;
         await _stopCodec();
         if (!current()) return true;
         _sendingCodec = 0;
         local.value = null;
+        if (restart && failed) await _delay(100);
       }
     }
     return !current();
@@ -1064,6 +1122,8 @@ class CallVideo {
         }
         if (token != generation) return;
         _forceJpeg = false;
+        _encoderRecoveries = 0;
+        _codecRate.reset();
         if (reserveCodecMask!.call() != 0) {
           triedHardware = true;
           if (await _runHardware(token, firstFrame)) return;
@@ -1207,7 +1267,8 @@ class CallVideo {
     _waitingForPath = null;
     _requested = false;
     _framesOut = sentFps = 0;
-    _txWidth = _txHeight = _txTarget = _txJpegQuality = 0;
+    _txWidth = _txHeight = _txTarget = _txJpegQuality = _codecKbps = 0;
+    _codecRate.reset();
     if (_sendingCodec != 0) {
       _sendingCodec = 0;
       unawaited(_stopCodec());

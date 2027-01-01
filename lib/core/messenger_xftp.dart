@@ -329,10 +329,20 @@ class XftpTransfers {
   }
 
   void _cancelCheck(String id) {
-    _timers.remove(id);
+    final removed = _timers.remove(id);
     if (_timers.isEmpty) {
       _wake?.cancel();
       _wake = null;
+    } else if (!_draining && _wake != null && removed?.$1 == _nextWake) {
+      // Do not wake the radio for a removed earliest poll. Other transfers
+      // retain their original deadlines; receipt and explicit actions still
+      // bypass the low-power/call polling budget.
+      final next = _timers.values.map((entry) => entry.$1).reduce(min);
+      if (next != _nextWake) {
+        _wake?.cancel();
+        _wake = null;
+        _arm(next);
+      }
     }
   }
   final _failures = <String, int>{};

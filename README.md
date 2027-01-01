@@ -1,4 +1,13 @@
-# Messenger 0.66.239 · Android ARM64
+# Messenger 0.66.240 · Android ARM64
+
+Pachetul este `org.meshchat.messenger.stable` (6840). Candidatul de verificare este nesemnat.
+
+- **Recuperare hardware:** verificarea temporar indisponibilă a capabilităților se reîncearcă și nu devine un rezultat permanent; numărul reîncercărilor encoderului este limitat. Dimensiunea scade înainte de schimbarea codecului, inclusiv la presiune termică. JPEG și interoperabilitatea cu 0.66.239 rămân.
+- **Ritm și latență:** pe dispozitive compatibile 240, un control autentificat negociat semnalează presiunea decoderului fără date personale. Scade temporar bitrate-ul și FPS-ul; expiră automat. Prioritatea audio, limitele de coadă și transportul SimpleX + Tor rămân.
+- **Robustețe:** geometrie vizibilă verificată la ieșirea decoderului, cadre întârziate invalidate la schimbarea apelului, solicitări de fallback independente de intervalul cheilor, pornirea camerei anulabilă la pierderea gazdei și oprire.
+- **Diagnostic local:** codecul, dimensiunile RX/TX, recuperările encoderului și limitarea de la decoder sunt afișate fără telemetrie. Emulatorul nu dovedește funcționarea hardware pe telefoane reale; verificarea latenței, autonomiei și traficului real rămâne necesară.
+
+## Istoric 0.66.239
 
 Pachetul este `org.meshchat.messenger.stable` (6839). Candidatul de verificare este nesemnat.
 

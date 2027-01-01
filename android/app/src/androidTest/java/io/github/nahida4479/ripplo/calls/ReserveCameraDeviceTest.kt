@@ -16,6 +16,12 @@ class ReserveCameraDeviceTest {
     @Test fun onionCodecHardwareDiscoveryAndBoundedEnvelope() {
         val mask = OnionVideoCodec.capabilities()
         assertTrue(mask in 0..7)
+        assertTrue(OnionVideoCodec.shouldUpdateBitrate(100, 85))
+        assertFalse(OnionVideoCodec.shouldUpdateBitrate(100, 105))
+        assertTrue(OnionVideoCodec.shouldUpdateBitrate(100, 110))
+        assertTrue(OnionVideoCodec.visibleSizeMatches(320, 240, 320, 256, 0, 0, 319, 239))
+        assertFalse(OnionVideoCodec.visibleSizeMatches(320, 240, 320, 256, 0, 0, 319, 255))
+        assertFalse(OnionVideoCodec.visibleSizeMatches(320, 240, 320, 256, -1, 0, 318, 239))
         android.util.Log.i("MessengerCodecTest", "Hardware codec mask=$mask (zero means JPEG fallback)")
         val data = byteArrayOf(42)
         val packet = requireNotNull(OnionVideoCodec.packet(1, true, 1, 320, 240, 1, 0,

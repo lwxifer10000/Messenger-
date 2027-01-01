@@ -63,6 +63,7 @@ extension _ReserveVideo on SimplexCalls {
     s.visual = null;
     s.visualReady = false;
     s.peerCodecMask = null;
+    s.peerCodecFeedback = false;
     s.localCodecKnown = false;
     s.localCodecMask = 0;
     s.visualReceive = Future<void>.value();
@@ -253,7 +254,7 @@ extension _ReserveVideo on SimplexCalls {
       if (s.visualRevision != revision || s.attempt != attempt) return;
       await _post(s.peer, {
         'id': s.id, 'k': 'video193', 'attempt': attempt,
-        'videoRev': revision, 'codecCaps239': mask,
+        'videoRev': revision, 'codecCaps239': mask, 'codecPressure240': 1,
       }, needed: current);
       if (i < 2) await Future<void>.delayed(const Duration(milliseconds: 650));
     }
@@ -350,6 +351,7 @@ extension _ReserveVideo on SimplexCalls {
             msg['videoRev'] == s.visualRevision && mask is int &&
             mask >= 0 && mask <= 7 && s.peerCodecMask == null) {
           s.peerCodecMask = mask;
+          s.peerCodecFeedback = msg['codecPressure240'] == 1;
         }
         return;
       }

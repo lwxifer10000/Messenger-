@@ -508,6 +508,10 @@ abstract class _Base {
         final s = rtc._session;
         return s != null && s.codec239 && s.visualReady && (s.peerCodecMask == null || !s.localCodecKnown);
       },
+      reserveCodecFeedback: () {
+        final s = rtc._session;
+        return s != null && s.negotiatedCodecs != 0 && s.peerCodecFeedback;
+      },
       previewOnly: () {
         final s = rtc._session;
         if (s != null) {

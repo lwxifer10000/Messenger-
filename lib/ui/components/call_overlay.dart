@@ -1196,6 +1196,10 @@ class _VideoStatusState extends State<_VideoStatus> {
                       Text("TX target ${stats['targetKbps']} kbps", style: rateStyle),
                     if (stats['rxCodec'] is String)
                       Text("RX ${stats['rxCodec']}", style: rateStyle),
+                    if (stats['decoderLimited'] == true)
+                      Text('RX → TX ↓', style: rateStyle),
+                    if (stats['codecRecoveries'] is int)
+                      Text("Codec ↻ ${stats['codecRecoveries']}", style: rateStyle),
                     if (stats['torVideoAckKbps'] is int)
                       Text("ACK ${stats['torVideoAckKbps']} kbps · ${stats['torVideoPending'] ?? 0}/${stats['torVideoWindowLimit'] ?? 3}",
                           style: rateStyle),

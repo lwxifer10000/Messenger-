@@ -4,6 +4,77 @@ import 'dart:typed_data';
 /// The old JPEG envelope and its 60,000-byte limit remain unchanged.
 const onionCodecTag = 246;
 const onionCodecSync = 252, onionCodecFallback = 251;
+// Optional, explicitly advertised 240 control inside the same authenticated
+// one-byte video envelope. It never requests more data or new transport.
+const onionCodecPressure = 250;
+
+/// Cache a definitive hardware mask (including zero), not a transient
+/// platform failure. Share the in-flight probe across simultaneous calls.
+class OnionCodecProbe {
+  OnionCodecProbe(this.read);
+  final Future<Object?> Function() read;
+  int? _known;
+  Future<int>? _pending;
+  Future<int> get() async {
+    if (_known != null) return _known!;
+    return _pending ??= _run().whenComplete(() { _pending = null; });
+  }
+  Future<int> _run() async {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final raw = await read().timeout(const Duration(milliseconds: 1200));
+        if (raw is int && raw >= 0 && raw <= onionCodecMask) {
+          return _known = raw;
+        }
+      } catch (_) {
+        // Missing/temporarily busy bridge is not proof of absent hardware.
+      }
+      if (attempt == 0) await Future<void>.delayed(const Duration(milliseconds: 120));
+    }
+    return 0;
+  }
+}
+
+/// Per-codec recovery budget. A lower cap survives route promotions, so a
+/// failing high resolution is not reopened repeatedly within one request.
+class OnionEncoderRecovery {
+  static const tiers = [144, 240, 360, 480, 720];
+  int _cap = 720, _recoveries = 0;
+  int get recoveries => _recoveries;
+  int height(int requested) => requested < _cap ? requested : _cap;
+  bool recover(int attempted, {int? thermalCap, bool smaller = false}) {
+    if (_recoveries >= 2) return false;
+    final current = height(attempted);
+    if (thermalCap != null && thermalCap >= 144 && thermalCap < current) {
+      _cap = tiers.lastWhere((h) => h <= thermalCap);
+    } else if (smaller || _recoveries > 0) {
+      if (current <= tiers.first) return false;
+      _cap = tiers.lastWhere((h) => h < current);
+    }
+    _recoveries++;
+    return true;
+  }
+}
+
+/// Peer decoder pressure has a short lifetime and can only reduce the target.
+/// No telemetry or decoder/device identifiers travel in this control.
+class OnionCodecRate {
+  OnionCodecRate({int Function()? clock}) : _now = clock ?? _monotonic();
+  static int Function() _monotonic() {
+    final watch = Stopwatch()..start();
+    return () => watch.elapsedMilliseconds;
+  }
+  final int Function() _now;
+  int _until = -1;
+  bool get limited => _now() < _until;
+  void pressure() => _until = _now() + 4000;
+  void reset() => _until = -1;
+  ({int kbps, int fps}) target(int height, int ackKbps, int rtt) {
+    final base = onionCodecTarget(height, ackKbps, rtt);
+    return !limited ? base : (kbps: (base.kbps * 0.7).round().clamp(32, 800),
+        fps: (base.fps * 0.65).floor().clamp(6, 24));
+  }
+}
 const onionCodecAvc = 1, onionCodecAv1 = 2, onionCodecHevc = 4;
 const onionCodecMask = 7;
 
@@ -41,7 +112,7 @@ class OnionCodecFrame {
     final stream = d.getUint32(9), index = d.getUint32(13);
     final count = bytes[17];
     if (width < 144 || width > 1280 || height < 144 || height > 720 ||
-        width.isOdd || height.isOdd || stream == 0 || stream > 0x7fffffff || count > 3 ||
+        width.isOdd || height.isOdd || stream == 0 || stream > 0x7fffffff || index > 0x7fffffff || count > 3 ||
         (bytes[3] == 0 && count != 0)) {
       return null;
     }

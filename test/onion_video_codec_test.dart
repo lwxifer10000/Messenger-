@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show MethodChannel, PlatformException;
@@ -57,10 +58,125 @@ void main() {
       video.tick(2);
       video.toggle();
       expect(await sent.future.timeout(const Duration(seconds: 3)), jpeg);
-      expect(starts, [1, 2, 4]);
+      expect(starts, [1, 1, 2, 2, 4, 4]);
       expect(video.sendingCodec, 0);
     } finally {
       video.close();
+    }
+  });
+
+  test('240 probe retries temporary errors and caches legitimate zero', () async {
+    var calls = 0;
+    final probe = OnionCodecProbe(() async {
+      calls++;
+      if (calls == 1) throw StateError('temporary');
+      return 0;
+    });
+    expect(await Future.wait([probe.get(), probe.get()]), [0, 0]);
+    expect(await probe.get(), 0);
+    expect(calls, 2);
+    var failures = 0;
+    final retry = OnionCodecProbe(() async {
+      if (++failures <= 2) throw StateError('temporary');
+      return 1;
+    });
+    expect(await retry.get(), 0);
+    expect(await retry.get(), 1);
+    expect(failures, 3);
+  });
+
+  test('240 bounded recovery and peer pressure never raise the network rate', () {
+    final recovery = OnionEncoderRecovery();
+    expect(recovery.recover(720, thermalCap: 240), isTrue);
+    expect(recovery.height(720), 240);
+    expect(recovery.recover(240, smaller: true), isTrue);
+    expect(recovery.height(720), 144);
+    expect(recovery.recover(144), isFalse);
+    var time = 0;
+    final rate = OnionCodecRate(clock: () => time);
+    final baseline = rate.target(480, 300, 412);
+    rate.pressure();
+    final limited = rate.target(480, 300, 412);
+    expect(limited.kbps, lessThan(baseline.kbps));
+    expect(limited.fps, lessThan(baseline.fps));
+    expect(rate.target(144, 0, 800), (kbps: 32, fps: 6));
+    time = 4000;
+    expect(rate.target(480, 300, 412), baseline);
+  });
+
+  test('240 thermal downsizing keeps the negotiated encoder, not JPEG', () async {
+    final heights = <int>[];
+    final sent = Completer<Uint8List>();
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'codecStart':
+          expect((call.arguments as Map)['codec'], 1);
+          final height = (call.arguments as Map)['height'] as int;
+          heights.add(height);
+          return {'texture': heights.length, 'width': height == 144 ? 256 : 320,
+            'height': height, 'turns': 1};
+        case 'codecNext':
+          if (heights.length == 1) return {'limitedHeight': 144};
+          return {'bytes': packet(width: 256, height: 144)};
+        case 'codecStop':
+        case 'reserveStop':
+          return null;
+      }
+      throw PlatformException(code: 'unexpected');
+    });
+    final video = CallVideo(ReserveCamera(_Granted(), () => 240, constrained: true),
+      (_) {}, (bytes, _) async {
+        if (OnionCodecFrame.parse(bytes) != null && !sent.isCompleted) sent.complete(bytes);
+        return true;
+      }, () => 2, hd: true, speed: () => 360, reserveHeight: () => 240,
+      reserveCodecMask: () => 1);
+    try {
+      video.tick(2);
+      video.toggle();
+      expect(OnionCodecFrame.parse(await sent.future.timeout(const Duration(seconds: 3)))!.height, 144);
+      expect(heights, [240, 144]);
+      expect(video.sendingCodec, 1);
+    } finally { video.close(); }
+  });
+
+  test('240 fallback is not suppressed by a recent sync request', () async {
+    final controls = <int>[];
+    final sync = Completer<void>(), fallback = Completer<void>();
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'codecDecode') throw PlatformException(code: 'codec');
+      if (call.method == 'codecDecodeStop') return null;
+      throw PlatformException(code: 'unexpected');
+    });
+    final video = CallVideo(ReserveCamera(_Granted(), () => 240), (_) {}, (bytes, _) async {
+      if (bytes.length == 1) {
+        controls.add(bytes.first);
+        if (bytes.first == onionCodecSync && !sync.isCompleted) sync.complete();
+        if (bytes.first == onionCodecFallback && !fallback.isCompleted) fallback.complete();
+      }
+      return true;
+    }, () => 2, hd: true, speed: () => 360, reserveHeight: () => 240,
+      reserveCodecMask: () => 1, reserveCodecFeedback: () => true);
+    try {
+      video.tick(2);
+      expect(video.receive(0, packet()), isTrue);
+      await sync.future.timeout(const Duration(seconds: 2));
+      expect(video.receive(1, packet(index: 1)), isTrue);
+      await fallback.future.timeout(const Duration(seconds: 2));
+      expect(controls, containsAllInOrder([onionCodecPressure, onionCodecSync, onionCodecFallback]));
+    } finally { video.close(); }
+  });
+
+  test('240 invalid codec data is bounded under deterministic mutations', () {
+    final random = Random(240);
+    for (var i = 0; i < 1000; i++) {
+      final wire = packet();
+      wire[random.nextInt(wire.length)] = random.nextInt(256);
+      final frame = OnionCodecFrame.parse(wire);
+      if (frame != null) {
+        expect(frame.payload, isNotEmpty);
+        expect(frame.index, lessThanOrEqualTo(0x7fffffff));
+        expect(frame.config.fold<int>(0, (n, b) => n + b.length), lessThanOrEqualTo(8192));
+      }
     }
   });
 
@@ -121,7 +237,7 @@ void main() {
     expect(f.payload, [42]);
     for (final invalid in [
       packet(codec: 3), packet(width: 1282), packet(height: 721),
-      packet(width: 319), packet(stream: 0), packet(stream: 0x80000000),
+      packet(width: 319), packet(stream: 0), packet(stream: 0x80000000), packet(index: 0x80000000),
       packet()..[1] = 2, packet()..[3] = 2, packet()..[4] = 4,
       packet()..[17] = 4, packet()..[17] = 1,
       Uint8List(60001), Uint8List(18),

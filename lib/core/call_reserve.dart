@@ -36,6 +36,7 @@ extension _ReserveCalls on SimplexCalls {
     s.localCodecMask = 0;
     s.localCodecKnown = false;
     s.peerCodecMask = null;
+    s.peerCodecFeedback = false;
     s.visualRevision = 0;
     s.visualExhausted = false;
     s.manualVideo = false;
