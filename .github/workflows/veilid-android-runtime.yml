@@ -54,7 +54,15 @@ jobs:
           export AR_x86_64_linux_android="$bin/llvm-ar"
           export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$CC_x86_64_linux_android"
           export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
-          cargo +1.95.0 build --target x86_64-linux-android
+          cargo +1.95.0 fetch --target x86_64-linux-android
+          keyring=$(find "$HOME/.cargo/registry/src" -maxdepth 2 -name keyring-manager-0.10.0 -type d -print -quit)
+          test -d "$keyring"
+          patched="$RUNNER_TEMP/veilid-keyring-manager"
+          python3 patch_keyring.py "$keyring" "$patched"
+          patch_config="patch.crates-io.keyring-manager.path=\"$patched\""
+          cargo +1.95.0 tree --config "$patch_config" --target x86_64-linux-android -i keyring-manager | tee "$RUNNER_TEMP/keyring-tree"
+          grep -F "$patched" "$RUNNER_TEMP/keyring-tree"
+          cargo +1.95.0 build --config "$patch_config" --target x86_64-linux-android
           lib="target/x86_64-linux-android/debug/libmessenger_veilid_android_runtime_lab.so"
           test -s "$lib"
           readelf -Ws "$lib" | grep 'Java_org_meshchat_veilidlab_RuntimeProbe'
