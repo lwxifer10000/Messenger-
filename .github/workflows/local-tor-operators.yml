@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 9a5bc08c4a3e7c2c4505295ac78697c510ceb91b
+          ref: 17257cddc7ce04603d950e398203b1b6079f8741
           path: .app
           sparse-checkout: lib/simplex
           persist-credentials: false
