@@ -137,3 +137,24 @@ failed because zstd's nested CMake configuration selected Linux host GNU
 now passes the pinned NDK toolchain, ABI, platform, PIC and flexible page-size
 settings explicitly to zstd. It checks every zstd archive object's ELF machine
 before linking the full probe. This does not activate Lokinet in the APK.
+
+### Offline Android native loader eligibility
+
+The PIC + Android-zstd x86_64 probe passed all ELF/link/alignment checks in
+run `53079685738`. An isolated instrumentation APK now tests Bionic's loader
+and a pure JNI marker in a disposable x86_64 Android 35 emulator. The lab APK
+has no declared permissions (also checked after installation), no activities,
+no account, no VPN, and uses an ephemeral lab key. It is not Messenger, has no
+release or artifact upload step, and never invokes the Lokinet context or
+network APIs. The emulator's radios are disabled. The ARM64 build still needs
+a physical-device/ARM64 loader check; x86_64 loading is not ARM64 runtime proof.
+
+Source review of the pinned embedded session confirms that incoming UDP from
+an unknown remote source port or unmapped pseudo destination port is dropped
+(`llarp/session/session.cpp`, `handle_udp_from_remote`). The state for a return
+flow is created by a locally initiated `setup_udp_mapping`. The client contact
+for an embedded session does not advertise full IP/exit support
+(`llarp/handlers/session.cpp`, `SessionEndpoint` constructor). Thus proving
+Android loading does not prove a two-phone incoming media endpoint or a
+SimpleX exit. Continue to require a fully authenticated bidirectional private
+runtime, actual exit compatibility and leak validation before enabling Lokinet.

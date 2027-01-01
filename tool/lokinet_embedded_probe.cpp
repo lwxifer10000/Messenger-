@@ -1,6 +1,8 @@
 // Build/link-only probe for upstream's experimental embedded C++ API.
-// This library is never packaged in Messenger and must not be loaded or run
-// by the app. In particular, callback registration is not route verification.
+// This library is never packaged or loaded by Messenger. Only a separate
+// no-INTERNET laboratory APK may load it for an Android linker smoke test.
+// The link probe below is never invoked; it would start a network context.
+#include <jni.h>
 #include <lokinet.hpp>
 #include <string>
 
@@ -18,4 +20,11 @@ messenger_lokinet_probe_link(const char* config, const char* peer) {
   } catch (...) {
     return -1;
   }
+}
+
+// Deliberately pure: no session, socket, daemon, VPN, configuration or key.
+// The laboratory instrumentation calls only this after System.loadLibrary.
+extern "C" JNIEXPORT jint JNICALL
+Java_org_meshchat_lokinetprobe_LoadCheck_nativeMarker(JNIEnv*, jclass) {
+  return 241;
 }

@@ -6,12 +6,14 @@ on:
     paths:
       - '.github/workflows/lokinet-embedded-probe.yml'
       - 'tool/lokinet_embedded_probe.cpp'
+      - 'tool/lokinet_loader_lab/**'
+      - 'tool/test_lokinet_loader.sh'
 permissions:
   contents: read
 jobs:
   embedded:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -133,4 +135,10 @@ jobs:
           loads = [line.split() for line in phdr.splitlines() if line.strip().startswith('LOAD ')]
           assert loads and all(int(row[-1], 16) >= 16384 and int(row[1], 16) % 16384 == int(row[2], 16) % 16384 for row in loads), '16 KiB ELF alignment required'
           PY
-          echo 'Experimental embedded UDP API link probe only. No APK, no VPN, no live route, no production eligibility.'
+          readelf --dyn-syms -W "$binary" | grep -E 'GLOBAL.*DEFAULT.*Java_org_meshchat_lokinetprobe_LoadCheck_nativeMarker$'
+          echo 'Experimental embedded UDP API link probe only. No VPN, no live route, no production eligibility.'
+      - name: Load JNI library in offline disposable Android app (x86_64 only)
+        if: matrix.abi == 'x86_64'
+        timeout-minutes: 20
+        run: |
+          bash tool/test_lokinet_loader.sh "$RUNNER_TEMP/lokinet-embedded-build/libmessenger_lokinet_probe.so"
