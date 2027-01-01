@@ -82,7 +82,7 @@ jobs:
           for phase in 1 2 3; do
             adb shell am force-stop "$p"
             adb shell am instrument -w -r -e phase "$phase" "$p/.RuntimeProbe" | tr -d '\r' | tee "$RUNNER_TEMP/veilid-phase-$phase.log"
-            grep -Fx "PASS_VEILID_SECURE_PHASE=$phase" "$RUNNER_TEMP/veilid-phase-$phase.log"
+            grep -Fx "INSTRUMENTATION_RESULT: stream=PASS_VEILID_SECURE_PHASE=$phase" "$RUNNER_TEMP/veilid-phase-$phase.log"
             grep -Fx 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/veilid-phase-$phase.log"
             ! grep -E 'FAIL_VEILID|INSTRUMENTATION_FAILED' "$RUNNER_TEMP/veilid-phase-$phase.log"
           done

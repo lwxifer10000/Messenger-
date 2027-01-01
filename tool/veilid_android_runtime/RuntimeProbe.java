@@ -7,7 +7,7 @@ import java.io.File;
 public final class RuntimeProbe extends Instrumentation {
     static { System.loadLibrary("messenger_veilid_android_runtime_lab"); }
     private static native void setup(Context application);
-    private static native int check(String path, int phase);
+    private static native String check(String path, int phase);
     private int phase;
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
@@ -22,8 +22,8 @@ public final class RuntimeProbe extends Instrumentation {
             File dir = new File(c.getFilesDir(), "veilid-runtime");
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IllegalStateException("private dir unavailable");
             setup(c);
-            int code = check(dir.getAbsolutePath(), phase);
-            if (code != 0) throw new IllegalStateException("native stage " + code);
+            String status = check(dir.getAbsolutePath(), phase);
+            if (!"ok".equals(status)) throw new IllegalStateException(status);
             result.putString("stream", "PASS_VEILID_SECURE_PHASE=" + phase + "\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable t) {

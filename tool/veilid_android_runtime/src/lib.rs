@@ -53,19 +53,20 @@ async fn check(dir: &str, phase: jint) -> Result<(), Box<dyn std::error::Error +
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_meshchat_veilidlab_RuntimeProbe_check(
-    mut env: EnvUnowned, _class: JClass, dir: JString, phase: jint,
-) -> jint {
-    env.with_env(|env| -> jni::errors::Result<jint> {
+pub extern "system" fn Java_org_meshchat_veilidlab_RuntimeProbe_check<'local>(
+    mut env: EnvUnowned<'local>, _class: JClass<'local>, dir: JString<'local>, phase: jint,
+) -> JString<'local> {
+    env.with_env(|env| -> jni::errors::Result<JString> {
         let path = dir.try_to_string(env)?;
         let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
             Ok(runtime) => runtime,
-            Err(_) => return Ok(1),
+            Err(e) => return JString::from_str(env, format!("runtime creation: {e}")),
         };
-        // Log only a failure class, never the secret or application data.
-        Ok(match runtime.block_on(check(&path, phase)) {
-            Ok(()) => 0,
-            Err(_) => 2,
-        })
+        // Disposable fixture contains no user data. Report exact failure for diagnosis.
+        let status = match runtime.block_on(check(&path, phase)) {
+            Ok(()) => "ok".to_string(),
+            Err(e) => format!("native secure lifecycle: {e}"),
+        };
+        JString::from_str(env, status)
     }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
