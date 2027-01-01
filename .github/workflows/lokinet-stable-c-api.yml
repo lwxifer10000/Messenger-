@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 43e07cb8e95eb0f50b6465b35a737a2d9ba9e292
+          ref: e135c9e7dcbcfad5cc0f1ae22d84589e2c067680
           path: netstack-src
           persist-credentials: false
       - name: Fetch pinned Lokinet v0.9.14 sources
@@ -109,7 +109,7 @@ jobs:
           GOPROXY: https://proxy.golang.org
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "43e07cb8e95eb0f50b6465b35a737a2d9ba9e292"
+          test "$(git rev-parse HEAD)" = "e135c9e7dcbcfad5cc0f1ae22d84589e2c067680"
           go version
           go mod download
           go mod verify
