@@ -74,8 +74,18 @@ int main(int argc,char** argv){
         // Callback storage outlives native context and guaranteed close attempt.
         PeerGate gate;
         CallbackLease lease{gate,1};
-        std::unique_ptr<lokinet_context, ContextDelete> ctx{lokinet_context_new()};
-        require(bool(ctx),"context allocation");
+        // The pinned C API used process-wide current_path(), not HOME.
+        // Test the additive explicit-directory constructor while both CI
+        // processes still start in the same repository working directory.
+        const auto privateDir = dir / (sender ? "home1" : "home2");
+        require(fs::is_directory(privateDir) && privateDir.is_absolute(), "private data directory");
+        require(lokinet_context_new_in_dir(nullptr)==nullptr, "missing private directory accepted");
+        require(lokinet_context_new_in_dir("relative")==nullptr, "relative private directory accepted");
+        const auto cwd = fs::current_path();
+        std::unique_ptr<lokinet_context, ContextDelete> ctx{
+            lokinet_context_new_in_dir(privateDir.c_str())};
+        require(bool(ctx) && fs::current_path()==cwd,"explicit private context allocation");
+        std::cerr<<"explicit isolated native data directory selected; process cwd unchanged\n";
         // Refresh from the same authorized official signed bootstrap used by
         // the successful private TCP experiment. The C API verifies every
         // router signature itself; an invalid refresh is never accepted.
@@ -87,7 +97,7 @@ int main(int argc,char** argv){
                 "signed bootstrap verification");
             std::cerr<<"verified official bootstrap refresh\n";
         } else std::cerr<<"using built-in signed bootstrap\n";
-        // Default config/data paths are isolated to each fresh private HOME.
+        // The explicit C API owns each fresh private directory; HOME is not relied on.
         std::cerr<<"starting embedded context\n";
         require(lokinet_context_start(ctx.get())==0,"context startup");
         std::cerr<<"context started\n";

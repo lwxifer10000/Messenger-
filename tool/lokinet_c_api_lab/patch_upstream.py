@@ -15,6 +15,47 @@ def replace_once(old, new):
         raise SystemExit("Unexpected pinned upstream source; refusing patch")
     source = source.replace(old, new, 1)
 
+# Add an explicit app-owned data directory to the C ABI. The upstream
+# default derives Config::m_DataDir from process-wide current_path(), so
+# HOME alone cannot isolate two identities in an embedding process.
+replace_once(
+    "  std::shared_ptr<llarp::Config> config = llarp::Config::EmbeddedConfig();",
+    """  std::shared_ptr<llarp::Config> config = llarp::Config::EmbeddedConfig();
+
+  lokinet_context() = default;
+  explicit lokinet_context(std::shared_ptr<llarp::Config> cfg) : config{std::move(cfg)} {}""",
+)
+replace_once(
+    "  void EXPORT\n  lokinet_context_free(struct lokinet_context* ctx)",
+    """  struct lokinet_context* EXPORT
+  lokinet_context_new_in_dir(const char* directory)
+  {
+    if (directory == nullptr || *directory == '\\0')
+      return nullptr;
+    try
+    {
+      const fs::path requested{directory};
+      if (!requested.is_absolute() || !fs::is_directory(requested))
+        return nullptr;
+      const auto isolated = fs::canonical(requested);
+      // This constructor is for the embedding app's private data, not a
+      // file of manual operator overrides or arbitrary native configuration.
+      if (fs::exists(isolated / "conf.d"))
+        return nullptr;
+      auto cfg = llarp::Config::EmbeddedConfig(isolated);
+      if (fs::canonical(cfg->router.m_dataDir) != isolated)
+        return nullptr;
+      return new lokinet_context{std::move(cfg)};
+    }
+    catch (...)
+    {
+      return nullptr;
+    }
+  }
+
+  void EXPORT
+  lokinet_context_free(struct lokinet_context* ctx)""",
+)
 replace_once(
     "      if (auto maybe = pkt.L4Data())",
     """      // A cached flow is keyed by peer address, not source port.
@@ -89,4 +130,24 @@ patch_file("llarp/handlers/tun.cpp", [
      "        SetupDNS();\n"
      "        Loop()->call_soon([this]() { m_router->routePoker()->SetDNSMode(false); });\n"
      "      }"),
+])
+
+# Keep stock EmbeddedConfig() and the original C ABI unchanged.
+patch_file("llarp/config/config.hpp", [
+    ("    EmbeddedConfig();",
+     "    EmbeddedConfig();\n    static std::shared_ptr<Config>\n    EmbeddedConfig(std::optional<fs::path> datadir);"),
+])
+patch_file("llarp/config/config.cpp", [
+    ("  Config::EmbeddedConfig()\n  {\n    auto config = std::make_shared<Config>();\n    config->Load();",
+     "  Config::EmbeddedConfig()\n  {\n    return EmbeddedConfig(std::nullopt);\n  }\n\n"
+     "  std::shared_ptr<Config>\n  Config::EmbeddedConfig(std::optional<fs::path> datadir)\n  {\n"
+     "    auto config = std::make_shared<Config>(std::move(datadir));\n"
+     "    if (!config->Load())\n      throw std::runtime_error{\"embedded config load failed\"};"),
+])
+patch_file("include/lokinet/lokinet_context.h", [
+    ("  lokinet_context_new();",
+     "  lokinet_context_new();\n\n"
+     "  /// Create an isolated context in an existing app-private absolute directory.\n"
+     "  /// Does not change the process current directory or expose manual overrides.\n"
+     "  struct lokinet_context* EXPORT\n  lokinet_context_new_in_dir(const char* directory);"),
 ])

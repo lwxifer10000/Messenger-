@@ -40,6 +40,7 @@ jobs:
           cmake --build "$build" --target lokinet-shared --parallel 3
           so=$(find "$build" -name liblokinet.so -print -quit)
           test -s "$so"
+          readelf -Ws "$so" | grep lokinet_context_new_in_dir
           lib=$(dirname "$so")
           g++ -std=c++17 -Wall -Wextra -Werror -pthread             -I "$src/include" tool/lokinet_c_api_live/peer.cpp             -L "$lib" -llokinet -Wl,-rpath,"$lib" -o "$RUNNER_TEMP/lokinet-peer"
           echo "LIBDIR=$lib" >> "$GITHUB_ENV"
