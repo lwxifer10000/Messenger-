@@ -1,4 +1,4 @@
-name: Veilid Android runtime API probe
+name: Veilid Android secure runtime lifecycle
 on:
   workflow_dispatch:
   push:
@@ -9,24 +9,86 @@ on:
 permissions:
   contents: read
 jobs:
-  source:
+  emulator:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Verify the exact Android JNI and protected store contract
-        working-directory: tool/overlay_live_lab/veilid
+      - name: Provision exact NDK, emulator and Rust
         run: |
           set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends capnproto build-essential pkg-config clang cmake ninja-build
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-35;google_apis;x86_64"
+          "$tools/sdkmanager" --install platform-tools emulator "$image" "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd="$ANDROID_AVD_HOME/veilid-runtime.avd"
+          echo no | "$tools/avdmanager" create avd --name veilid-runtime -k "$image" -p "$avd" --device pixel_6 --force
+          test -s "$avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avd" > "$ANDROID_AVD_HOME/veilid-runtime.ini"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
           rustup toolchain install 1.95.0 --profile minimal
-          cargo +1.95.0 fetch --target x86_64-linux-android
-          core=$(find "$HOME/.cargo/registry/src" -maxdepth 2 -name veilid-core-0.6.0 -type d -print -quit)
-          test -d "$core"
-          echo "Exact Android setup API"
-          grep -R -n -A 42 'pub fn veilid_core_setup_android' "$core/src"
-          grep -n -A 5 'dependencies.jni\]' "$core/Cargo.toml"
-          echo "Android secure storage contract"
-          find "$core/src" -iname '*android*' -o -iname '*protected_store*' | head -30
-          grep -R -n -E 'AndroidKeyStore|Keyring|keyring|android_keystore' "$core/src/protected_store" | head -40 || true
+          rustup target add --toolchain 1.95.0 x86_64-linux-android
+      - name: Build JNI setup and secure lifecycle test
+        working-directory: tool/veilid_android_runtime
+        run: |
+          set -euo pipefail
+          bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export PATH="$bin:$PATH"
+          export CC_x86_64_linux_android="$bin/x86_64-linux-android26-clang"
+          export CXX_x86_64_linux_android="$bin/x86_64-linux-android26-clang++"
+          export AR_x86_64_linux_android="$bin/llvm-ar"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$CC_x86_64_linux_android"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
+          cargo +1.95.0 build --target x86_64-linux-android
+          lib="target/x86_64-linux-android/debug/libmessenger_veilid_android_runtime_lab.so"
+          test -s "$lib"
+          readelf -Ws "$lib" | grep 'Java_org_meshchat_veilidlab_RuntimeProbe'
+          bash package.sh "$RUNNER_TEMP/veilid-lab" "$lib"
+      - name: Boot Android with no accounts and disabled connectivity
+        timeout-minutes: 7
+        run: |
+          set -euo pipefail
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd veilid-runtime -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072 -cores 2 > "$RUNNER_TEMP/veilid-avd.log" 2>&1 </dev/null &
+          pid=$!
+          for attempt in {1..120}; do
+            if ! kill -0 "$pid"; then tail -40 "$RUNNER_TEMP/veilid-avd.log"; exit 1; fi
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | tr -d '\r' | grep -Fx 1
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc data disable
+          adb shell svc wifi disable
+          adb shell input keyevent 82
+      - name: Verify genuine protected-store write, process restart, and durable removal
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          adb install -t "$RUNNER_TEMP/veilid-lab/lab.apk"
+          p=org.meshchat.veilidlab
+          adb shell pm clear "$p"
+          for phase in 1 2 3; do
+            adb shell am force-stop "$p"
+            adb shell am instrument -w -r -e phase "$phase" "$p/.RuntimeProbe" | tr -d '\r' | tee "$RUNNER_TEMP/veilid-phase-$phase.log"
+            grep -Fx "PASS_VEILID_SECURE_PHASE=$phase" "$RUNNER_TEMP/veilid-phase-$phase.log"
+            grep -Fx 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/veilid-phase-$phase.log"
+            ! grep -E 'FAIL_VEILID|INSTRUMENTATION_FAILED' "$RUNNER_TEMP/veilid-phase-$phase.log"
+          done
+          adb shell run-as "$p" find files -iname '*insecure_keyring*' | tr -d '\r' | tee "$RUNNER_TEMP/insecure-files"
+          test ! -s "$RUNNER_TEMP/insecure-files"
+          echo "PASS: actual Android context and secure store lifecycle, no insecure fallback. No network readiness claim."
+      - name: Stop disposable emulator
+        if: always()
+        run: adb emu kill || true
