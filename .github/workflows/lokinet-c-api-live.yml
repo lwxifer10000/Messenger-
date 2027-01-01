@@ -1,0 +1,48 @@
+name: Lokinet embedded C API public peer test
+on:
+  workflow_dispatch:
+  push:
+    branches: ['lab/messenger-241-lokinet-live']
+    paths:
+      - '.github/workflows/lokinet-c-api-live.yml'
+      - 'tool/lokinet_c_api_live/**'
+permissions:
+  contents: read
+jobs:
+  public-peer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Fetch pinned Lokinet and signed built-in bootstraps
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/lokinet-capi"
+          commit=90f2fde60009691cfe58eb5b8d90fc4a71c18347
+          git init "$src"
+          git -C "$src" remote add origin https://github.com/oxen-io/lokinet.git
+          git -C "$src" fetch --depth=1 origin "$commit"
+          git -C "$src" checkout --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = "$commit"
+          git -C "$src" submodule update --init --recursive
+          python3 tool/lokinet_c_api_lab/patch_upstream.py "$src"
+          git -C "$src" diff --check
+      - name: Compile the real embedded C ABI and peer worker
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential cmake autoconf automake libtool pkg-config libuv1-dev libsodium-dev libunbound-dev libssl-dev libsqlite3-dev libzstd-dev libsystemd-dev libgmp-dev iproute2 iptables ninja-build
+          src="$RUNNER_TEMP/lokinet-capi"
+          build="$RUNNER_TEMP/lokinet-build"
+          cmake -S "$src" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_DAEMON=OFF -DBUILD_LIBLOKINET=ON -DWITH_TESTS=OFF -DWITH_BOOTSTRAP=OFF -DBUILD_PACKAGE=OFF -DWITH_SYSTEMD=OFF -DNATIVE_BUILD=OFF -DUSE_JEMALLOC=OFF
+          cmake --build "$build" --target lokinet-shared --parallel 3
+          so=$(find "$build" -name liblokinet.so -print -quit)
+          test -s "$so"
+          lib=$(dirname "$so")
+          g++ -std=c++17 -Wall -Wextra -Werror -pthread             -I "$src/include" tool/lokinet_c_api_live/peer.cpp             -L "$lib" -llokinet -Wl,-rpath,"$lib" -o "$RUNNER_TEMP/lokinet-peer"
+          echo "LIBDIR=$lib" >> "$GITHUB_ENV"
+      - name: Start two actual embedded contexts over signed public paths
+        run: |
+          bash tool/lokinet_c_api_live/run.sh "$RUNNER_TEMP/lokinet-peer" "$LIBDIR"
