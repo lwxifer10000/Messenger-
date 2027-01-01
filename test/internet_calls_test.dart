@@ -12,6 +12,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart' show MethodCall, MethodChannel;
 import 'package:ripplo/core/app_state.dart' show Msg, SecurityProfile;
 import 'package:ripplo/simplex/tor.dart' show TorGateway;
+import 'package:ripplo/simplex/overlay_call_negotiation.dart';
+import 'package:ripplo/simplex/overlay_media_link.dart';
+import 'package:ripplo/simplex/transport_policy.dart';
+import 'overlay_call_media_test.dart' show PeerWire;
 import 'automatic_routes_test.dart' show torCallHarness;
 import 'package:ripplo/core/direct_document.dart';
 import 'package:image/image.dart' as img;
@@ -31,6 +35,56 @@ import 'package:ripplo/simplex/chat.dart';
 import 'simplex_test.dart' show MailboxGateway, Mailbox, DualMailbox, LocalEngine;
 import 'support/retired/native_simplex.dart';
 import 'package:ripplo/util/byte_encoding.dart' show random, hex;
+
+// In-memory *native-provider contract* fixture. The app still performs actual
+// authenticated SMP signaling, call owner, inner AEAD, outer proof, media
+// frame transport, playback, camera and the separate working Tor reserve.
+class _OverlayFixture {
+  final leases = <String, _OverlayReservation>{};
+  final allocations = <int>[0, 0];
+  _OverlayProvider provider(int side) => _OverlayProvider(this, side);
+  void blackhole() {
+    for (final lease in leases.values) { lease.wire.blackhole = true; }
+  }
+}
+
+class _OverlayProvider implements OverlayCallProvider {
+  _OverlayProvider(this.fixture, this.side);
+  final _OverlayFixture fixture;
+  final int side;
+  @override bool ready(PrivateTransport transport) =>
+      transport == PrivateTransport.lokinet || transport == PrivateTransport.veilid;
+  @override Future<OverlayCallReservation?> reserve(PrivateTransport route, {
+    required String callId, required String peer, required String generation,
+  }) async {
+    fixture.allocations[side]++;
+    final endpoint = OverlayCallEndpoint.parse(route == PrivateTransport.lokinet
+        ? {'route':route.name, 'endpoint':'${side == 0 ? 'b' : 'd'}${List.filled(50, 'y').join()}o.loki', 'port':24201 + side}
+        : {'route':route.name, 'endpoint':convert.base64Url.encode(Uint8List.fromList(List.filled(24, side + 1)))})!;
+    final lease = _OverlayReservation(fixture, endpoint, callId, generation);
+    fixture.leases[endpoint.value] = lease;
+    return lease;
+  }
+}
+class _OverlayReservation implements OverlayCallReservation {
+  _OverlayReservation(this.fixture, this.endpoint, this.callId, this.generation)
+      : wire = PeerWire(endpoint.transport);
+  final _OverlayFixture fixture;
+  final String callId, generation;
+  @override final OverlayCallEndpoint endpoint;
+  final PeerWire wire;
+  @override bool get live => wire.live;
+  @override Future<OverlayMediaDatagrams?> connect(OverlayCallEndpoint remote) async {
+    final other = fixture.leases[remote.value];
+    if (!live || other == null || !other.live || identical(other, this) ||
+        other.callId != callId || other.generation != generation ||
+        other.endpoint.transport != endpoint.transport || other.endpoint.port != remote.port) { return null; }
+    wire.peer = other.wire;
+    other.wire.peer = wire;
+    return wire;
+  }
+  @override void revoke() { wire.revoke(); }
+}
 
 class _LoopRtc implements RtcLink {
   late _LoopRtc other;
@@ -263,6 +317,7 @@ void main() {
     TorGateway? gateway,
     bool verified = false,
     bool strict = false,
+    OverlayCallProvider? overlayProvider,
     RelayDial? callDial,
   }) async {
     final mesh = verified ? _VerifiedAlertMesh() : _AlertMesh();
@@ -275,6 +330,7 @@ void main() {
       legacyRouteAdapters: !strict && callDial == null,
       mobileFactory: client == null ? null : () async => client,
       rtcFactory: rtc,
+      overlayCallProvider: overlayProvider,
       torGateway: gateway ?? (client is Mailbox ? MailboxGateway() : null),
       camera: camera,
       audio: CoreAudio(
@@ -875,6 +931,88 @@ void main() {
       proxy.expectHangup();
       a.core.hangUp();
       await waitFor(() => b.state.call == null || b.state.call?.status == 'ended');
+    }, timeout: const Timeout(Duration(seconds: 65)));
+  }
+
+  for (final (profile, expected) in [
+    (SecurityProfile.performance, PrivateTransport.veilid),
+    (SecurityProfile.balanced, PrivateTransport.lokinet),
+  ]) {
+    test('241 authenticated overlay media integration and Tor failover: ${expected.name}', () async {
+      final x = torCallHarness(), y = torCallHarness();
+      final left = _LoopRtc(), right = _LoopRtc();
+      left.other = right; right.other = left;
+      final fixture = _OverlayFixture();
+      a = await make('Ada', voiceA, cameraA, client: x.client,
+          rtc: () => left, gateway: x.gateway, strict: true, overlayProvider: fixture.provider(0));
+      b = await make('Mar', voiceB, cameraB, client: y.client,
+          rtc: () => right, gateway: y.gateway, strict: true, overlayProvider: fixture.provider(1));
+      connect(a.mesh, b.mesh);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      await waitFor(() => a.state.outbox.isEmpty);
+      final proxy = AudioProxy();
+      await proxy.start();
+      addTearDown(proxy.close);
+      for (final (u, other, side, remote, selected) in [
+        (a, b, x, y, SecurityProfile.performance), (b, a, y, x, profile),
+      ]) {
+        u.mesh.offline = true;
+        u.mesh.emit('neighbor', {'node': other.mesh.node, 'up': false});
+        network(u, 'mobile', 2);
+        side.box..linked = true..other = remote.box;
+        await u.core.db.put('kv', 'smpFallback/${u.id}/${other.id}', {'conn':1});
+        u.core.rtc.audioControl = proxy;
+        await u.core.changeSecurityProfile(selected);
+        await u.core.mobile.enable(await u.core.mobile.policy());
+        await waitFor(() => u.core.mobile.torReady && u.core.mobile.available(other.id));
+      }
+      await a.core.startCall(b.id);
+      await waitFor(() => b.state.call?.status == 'ringing', 5000);
+      await b.core.acceptCall();
+      await waitFor(() => a.state.call?.status == 'active' && b.state.call?.status == 'active', 12000);
+      final session = a.state.call!.id;
+      await waitFor(() => a.core.rtc.torReport?['verifiedOverlayMedia'] == expected.name &&
+          b.core.rtc.torReport?['verifiedOverlayMedia'] == expected.name, 15000);
+      expect(left.started || right.started, false);
+      expect(cameraA.starts + cameraB.starts, 0);
+      voiceA.say(71); voiceB.say(72);
+      await waitFor(() => voiceB.played.contains(71) && voiceA.played.contains(72));
+      int count(User u, String name) => u.core.rtc.torReport?[name] as int? ?? 0;
+      expect(count(a,'overlayTxAudio'), greaterThan(0));
+      expect(count(b,'overlayTxAudio'), greaterThan(0));
+      expect(count(a,'overlayRxAudio'), greaterThan(0));
+      expect(count(b,'overlayRxAudio'), greaterThan(0));
+      await waitFor(() => a.state.call?['reserveRoute'] == 'Tor · Onion Video' &&
+          b.state.call?['reserveRoute'] == 'Tor · Onion Video', 8000);
+      a.core.calls.video!.toggle();
+      await waitFor(() => b.core.calls.video!.remote.value != null, 8000);
+      b.core.calls.video!.toggle();
+      await waitFor(() => a.core.calls.video!.remote.value != null, 8000);
+      expect(count(a,'overlayTxVideo'), greaterThan(0));
+      expect(count(b,'overlayTxVideo'), greaterThan(0));
+      expect(count(a,'overlayRxVideo'), greaterThan(0));
+      expect(count(b,'overlayRxVideo'), greaterThan(0));
+      fixture.blackhole();
+      final speech = Timer.periodic(const Duration(milliseconds: 150), (_) {
+        voiceA.say(81); voiceB.say(82);
+      });
+      try {
+        await waitFor(() => a.core.rtc.torReport?['verifiedOverlayMedia'] == null &&
+            b.core.rtc.torReport?['verifiedOverlayMedia'] == null, 10000);
+        await waitFor(() => voiceB.played.contains(81) && voiceA.played.contains(82), 5000);
+      } finally { speech.cancel(); }
+      expect(a.state.call?.id, session); expect(b.state.call?.id, session);
+      expect(left.started || right.started, false);
+      expect(a.state.call?['reconnecting'], isNot(true));
+      expect(b.state.call?['reconnecting'], isNot(true));
+      final msg = await a.core.sendText(b.id, 'Protected after media fallback');
+      await waitFor(() => msg.status == 'delivered', 10000);
+      expect(msg['deliveredViaTor'], true);
+      proxy.expectHangup();
+      a.core.hangUp();
+      await waitFor(() => b.state.call == null || b.state.call?.status == 'ended');
+      expect(fixture.leases.values.every((lease) => !lease.live), true);
     }, timeout: const Timeout(Duration(seconds: 65)));
   }
 

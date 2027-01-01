@@ -1,0 +1,40 @@
+name: Messenger gated private media call integration
+on:
+  workflow_dispatch:
+  push:
+    branches: ['lab/messenger-241-call-media']
+permissions:
+  contents: read
+jobs:
+  call-media:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    container: debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Prepare Linux test environment
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils zip libglu1-mesa libgtk-3-0t64 clang llvm lld cmake ninja-build pkg-config build-essential libopus0 fonts-noto-mono python3-pil zstd file procps util-linux tzdata jq wget debianutils
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Resolve locked packages
+        run: |
+          git config --global --add safe.directory "$FLUTTER_ROOT"
+          flutter pub get --enforce-lockfile
+      - name: Analyze application and tests
+        run: flutter analyze --no-pub
+      - name: Prove reciprocal media challenge and bounded fallback
+        run: flutter test --no-pub -j 1 --reporter expanded test/overlay_call_media_test.dart test/overlay_call_negotiation_test.dart test/overlay_media_link_test.dart
+      - name: Actual call-manager flow with native-provider contract fixtures
+        run: flutter test --no-pub -j 1 --reporter expanded test/internet_calls_test.dart --plain-name '241 authenticated overlay media integration and Tor failover'
