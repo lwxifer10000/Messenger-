@@ -266,19 +266,24 @@ class OverlaySdkRouting {
       // The embedded Tor client is the local bridge for existing operators.
       // A stale readback must never grant authorization to a later generation.
       await engine.configureProxy(torPort);
-      if (!valid() || engine.configuredProxyTransport != PrivateTransport.tor) {
-        engine.revokeProxy();
+      // Private pools have their own transport contract. Only the public
+      // operator engine is required to read back the Tor fallback here.
+      final public = engine.operatorTerms != null;
+      bool authorized() => valid() &&
+          (!public || engine.configuredProxyTransport == PrivateTransport.tor);
+      if (!authorized()) {
+        if (public) engine.revokeProxy();
         return;
       }
       starting();
       try {
         await engine.start();
-        if (!valid() || engine.configuredProxyTransport != PrivateTransport.tor) {
+        if (public && !authorized()) {
           engine.revokeProxy();
           _retired = true;
         }
       } catch (_) {
-        engine.revokeProxy();
+        if (public) engine.revokeProxy();
         rethrow;
       }
     } finally {
