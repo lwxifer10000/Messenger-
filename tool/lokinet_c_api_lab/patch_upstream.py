@@ -69,7 +69,15 @@ replace_once(
     "      flow.m_Recv = m_Recv;\n      if (firstPacket)",
     "      flow.m_Recv = m_Recv;\n      flow.MarkActive();\n      if (firstPacket)",
 )
+# A bounded heap-owned completion for the asynchronous C API path lookup.
+replace_once("#include <chrono>", '#include <chrono>\n#include "messenger_bounded_result.hpp"')
+replace_once(
+    "      std::promise<bool> gotten;\n      ctx->impl->router->loop()->call([addr = *maybe, ep, &gotten]() {\n        ep->MarkAddressOutbound(addr);\n        auto res = ep->EnsurePathTo(\n            addr, [&gotten](auto result) { gotten.set_value(result.has_value()); }, 5s);\n        if (not res)\n        {\n          gotten.set_value(false);\n        }\n      });\n      if (gotten.get_future().get())",
+    "      if (!ep)\n        return EHOSTUNREACH;\n      // EnsurePathTo can queue an unresolved lookup without delivering a\n      // callback (e.g. not enough published introduction paths). A stack\n      // promise with an unbounded get() can hang the caller forever, and\n      // simply adding wait_for() would leave a dangling callback reference.\n      auto gotten = std::make_shared<messenger::lokinet_lab::BoundedResult<bool>>();\n      auto result = gotten->future();\n      try\n      {\n        ctx->impl->router->loop()->call([addr = *maybe, ep, gotten]() {\n          if (gotten->settled())\n            return;\n          try\n          {\n            ep->MarkAddressOutbound(addr);\n            auto res = ep->EnsurePathTo(\n                addr, [gotten](auto path) { gotten->finish(path.has_value()); }, 5s);\n            if (not res)\n              gotten->finish(false);\n          }\n          catch (...)\n          {\n            gotten->finish(false);\n          }\n        });\n      }\n      catch (...)\n      {\n        gotten->finish(false);\n      }\n      // Never create a UDP flow on a late or duplicate callback. Allow the\n      // upstream lookup grace without changing path count or anonymity.\n      if (result.wait_for(12s) != std::future_status::ready)\n      {\n        gotten->finish(false);\n        return ETIMEDOUT;\n      }\n      if (result.get())",
+)
 lab = Path(__file__).parent
+(src.parent / "messenger_bounded_result.hpp").write_text(
+    (lab / "bounded_result.hpp").read_text())
 # Copy the lab-only platform adapter next to the pinned source file.
 (src.parent / "messenger_packet_channel.hpp").write_text(
     (lab / "packet_channel.hpp").read_text())

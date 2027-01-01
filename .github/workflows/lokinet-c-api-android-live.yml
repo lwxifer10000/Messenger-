@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/lokinet-c-api-android-live.yml'
       - 'tool/lokinet_c_api_live/android-peer.sh'
+      - 'tool/lokinet_c_api_lab/**'
 permissions:
   contents: read
 jobs:
@@ -23,6 +24,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Verify native callback deadline and single completion
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror -pthread tool/lokinet_c_api_lab/bounded_result_test.cpp -o "$RUNNER_TEMP/bounded-result-test"
+          "$RUNNER_TEMP/bounded-result-test"
       - name: Fetch and verify exact Lokinet source and C API isolation fix
         run: |
           set -euo pipefail

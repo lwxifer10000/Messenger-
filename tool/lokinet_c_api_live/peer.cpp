@@ -151,6 +151,7 @@ int main(int argc,char** argv){
                 if(!established) {
                     const int rc=lokinet_udp_establish(kCreate,&lease,&peer,ctx.get());
                     established=rc==0||rc==EADDRINUSE;
+                    if(!established) std::cerr<<"private path establish did not complete; rc="<<rc<<"\n";
                     if(established)std::cerr<<"outbound private path established (awaiting authenticated reply)\n";
                 }
                 if(established) {
