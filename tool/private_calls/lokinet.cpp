@@ -17,6 +17,7 @@
 namespace {
 using namespace messenger::lokinet_lab;
 using namespace std::chrono_literals;
+constexpr auto startupLimit = 150s;
 struct Session {
     uint64_t id;
     PeerGate gate;
@@ -33,11 +34,18 @@ struct Session {
         std::unique_ptr<lokinet_context, decltype(release)> ctx(
             lokinet_context_new_in_dir(path.c_str()), release);
         if (!ctx || stop || lokinet_context_start(ctx.get())) return;
-        auto until = std::chrono::steady_clock::now()+90s;
-        while (!stop && lokinet_wait_for_ready(100,ctx.get())) {
-            if (std::chrono::steady_clock::now()>until) return;
+        const auto until = std::chrono::steady_clock::now()+startupLimit;
+        // Publication can lapse between the two upstream readiness checks.
+        // Retry only transient path loss, never a stopped or stalled router.
+        while (!stop) {
+            if (std::chrono::steady_clock::now() >= until) return;
+            if (lokinet_wait_for_ready(100,ctx.get())) continue;
+            const auto status = lokinet_status(ctx.get());
+            if (!status) break;
+            if (status != -1) return;
+            std::this_thread::sleep_for(20ms);
         }
-        if (stop || lokinet_status(ctx.get())) return;
+        if (stop || std::chrono::steady_clock::now() >= until) return;
         std::unique_ptr<char, decltype(&std::free)> addr(lokinet_address(ctx.get()),&std::free);
         if (!addr || !canonicalPeer(addr.get())) return;
         lokinet_udp_bind_result socket{};

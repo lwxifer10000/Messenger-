@@ -81,6 +81,18 @@ class OverlayCallNegotiation {
   OverlayCallNegotiation({required this.provider, required this.profile,
     required this.callId, required this.peer, required this.caller,
     required this.current, this.timeout = const Duration(seconds: 8)});
+  static const nativeReservation = Duration(seconds: 154);
+  static Duration startupBudget(PrivateTransport route) =>
+      route == PrivateTransport.lokinet ? const Duration(seconds: 150)
+          : const Duration(seconds: 90);
+
+  // The caller starts first. Each side reserves its permitted transports
+  // concurrently. Allow sequential binds on the answerer and one caller bind.
+  static Duration negotiationBudget({required bool caller}) =>
+      nativeReservation * (caller ? 2 : 1) +
+      bindBudget(PrivateTransport.lokinet) * (caller ? 2 : 1) +
+      bindBudget(PrivateTransport.veilid) + const Duration(seconds: 15);
+
   // A Lokinet lookup can consume 12s before the 250ms retry delay.
   // Keep the accepted call on Tor while the private path is being built.
   static Duration bindBudget(PrivateTransport route) =>
@@ -120,13 +132,17 @@ class OverlayCallNegotiation {
       value.length == 32 && RegExp(r'^[0-9a-f]{32}$').hasMatch(value) &&
       value != List.filled(32, '0').join();
   Future<OverlayCallReservation?> _reserve(PrivateTransport route) async {
-    if (!_valid || !_allowed.contains(route) || !provider.ready(route)) return null;
-    final future = provider.reserve(route, callId: callId, peer: peer,
-        generation: _generation!);
+    if (!_valid || !_allowed.contains(route)) return null;
+    final Future<OverlayCallReservation?> future;
+    try {
+      if (!provider.ready(route)) return null;
+      future = provider.reserve(route, callId: callId, peer: peer,
+          generation: _generation!);
+    } catch (_) { return null; }
     try {
       final local = await future.timeout(timeout);
       if (local == null) return null;
-      if (!_valid || !local.live || local.endpoint.transport != route ||
+      if (!_valid || _wire != null || !local.live || local.endpoint.transport != route ||
           OverlayCallEndpoint.parse(local.endpoint.frame) == null) {
         local.revoke();
         return null;
@@ -169,6 +185,10 @@ class OverlayCallNegotiation {
         wire.revoke(); return false;
       }
       _wire = wire;
+      final pending = provider;
+      if (pending is PendingCallProvider) {
+        try { pending.cancelPending(callId, peer, _generation!); } catch (_) {}
+      }
       for (final entry in _local.entries.toList()) {
         if (entry.key != remote.transport) {
           entry.value.revoke(); _local.remove(entry.key);
@@ -196,10 +216,20 @@ class OverlayCallNegotiation {
     _started = true;
     _generation = generation as String;
     try {
+      // Start only authenticated common routes. A slow backup must not
+      // delay the preferred answer. Retire a late backup after selection.
+      final pending = <PrivateTransport, Future<OverlayCallReservation?>>{};
+      if (provider is PendingCallProvider) {
+        for (final route in _allowed) {
+          if (remote.containsKey(route)) {
+            pending[route] = _reserve(route);
+          }
+        }
+      }
       for (final route in _allowed) {
         final endpoint = remote[route];
         if (endpoint == null || !_valid) continue;
-        final local = await _reserve(route);
+        final local = await (pending[route] ?? _reserve(route));
         if (local == null) continue;
         if (await _bind(local, endpoint)) {
           return {'generation': generation, 'selected': local.endpoint.frame};

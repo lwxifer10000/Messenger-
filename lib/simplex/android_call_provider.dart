@@ -110,7 +110,7 @@ class _Session implements OverlayCallReservation, OverlayMediaDatagrams, VideoAd
 
   Future<int> _wait(int op) async {
     final elapsed = Stopwatch()..start();
-    final limit = op == 1 ? const Duration(seconds: 90)
+    final limit = op == 1 ? OverlayCallNegotiation.startupBudget(transport)
         : OverlayCallNegotiation.bindBudget(transport);
     while (live && elapsed.elapsed < limit) {
       final result = _op(op);

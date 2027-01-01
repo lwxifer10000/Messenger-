@@ -63,7 +63,59 @@ class Pending extends Provider implements PendingCallProvider {
   }
 }
 
+class DelayedBackup extends Pending {
+  final backup = Completer<OverlayCallReservation?>();
+  final requested = <PrivateTransport>[];
+
+  @override
+  Future<OverlayCallReservation?> reserve(PrivateTransport transport, {
+    required String callId, required String peer, required String generation,
+  }) async {
+    requested.add(transport);
+    if (transport == PrivateTransport.lokinet) return backup.future;
+    return Reservation(veil);
+  }
+}
+
 void main() {
+  test('two cold starts and both Lokinet binds fit the caller guard', () {
+    final startup = OverlayCallNegotiation.startupBudget(PrivateTransport.lokinet);
+    final bind = OverlayCallNegotiation.bindBudget(PrivateTransport.lokinet);
+    expect(startup, const Duration(seconds: 150));
+    expect(OverlayCallNegotiation.startupBudget(PrivateTransport.veilid),
+        const Duration(seconds: 90));
+    expect(OverlayCallNegotiation.nativeReservation, greaterThan(startup));
+    expect(OverlayCallNegotiation.negotiationBudget(caller: true),
+        greaterThan((startup + bind) * 2));
+    expect(OverlayCallNegotiation.negotiationBudget(caller: false),
+        greaterThan(startup + bind));
+  });
+
+  test('preferred answer cancels parallel backup and revokes late result', () async {
+    final p = DelayedBackup();
+    final n = negotiation(p, TransportProfile.performance, false);
+    final answer = await n.answer({'generation': generation, 'routes': [veil.frame, lok.frame]});
+    expect(answer?['selected'], veil.frame);
+    expect(p.requested, [PrivateTransport.veilid, PrivateTransport.lokinet]);
+    expect(p.cancelled, ['call/peer/$generation']);
+    final late = Reservation(lok);
+    p.backup.complete(late);
+    await Future<void>.delayed(Duration.zero);
+    expect(late.live, isFalse);
+    expect(n.boundTransport, PrivateTransport.veilid);
+    n.close();
+  });
+
+  test('Balanced reserves only a common Lokinet route', () async {
+    final p = DelayedBackup();
+    final n = negotiation(p, TransportProfile.balanced, false);
+    p.backup.complete(Reservation(lok));
+    final answer = await n.answer({'generation': generation, 'routes': [veil.frame, lok.frame]});
+    expect(answer?['selected'], lok.frame);
+    expect(p.requested, [PrivateTransport.lokinet]);
+    n.close();
+  });
+
   test('Lokinet allows three bounded lookups while Tor remains available', () {
     const route = PrivateTransport.lokinet;
     final limit = OverlayCallNegotiation.bindBudget(route);

@@ -3,9 +3,12 @@
 int main(){
  uint8_t b[3072]="/tmp";
  auto cmd=[&](int op,int n=3072){return messenger_io(1,op,b,n,24001);};
+ // A ready signal followed by a transient loss must not retire the call.
+ transient_status=-1;
  assert(cmd(0,4)==1); assert(cmd(0,4)<0);
  assert(messenger_io(2,5,b,0,0)<0);
  for(int i=0;i<100 && cmd(1)==0;i++)std::this_thread::sleep_for(2ms);
+ assert(transient_status==0);
  assert(cmd(1)==57);assert(cmd(2,57)<0);
  assert(cmd(2,12)<0); b[0]='d';assert(cmd(2,57)==1);
  for(int i=0;i<100 && cmd(6)==0;i++)std::this_thread::sleep_for(2ms);

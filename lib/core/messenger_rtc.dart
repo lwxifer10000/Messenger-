@@ -1199,13 +1199,15 @@ class SimplexCalls {
     final candidate = OverlayCallNegotiation(
       provider: _core.overlayCallProvider!,
       timeout: _core.overlayCallProvider is PendingCallProvider
-          ? const Duration(seconds: 94) : const Duration(seconds: 8),
+          ? OverlayCallNegotiation.nativeReservation : const Duration(seconds: 8),
       profile: _core.onlineTransportPolicy.profile,
       callId: s.id, peer: s.peer, caller: s.caller,
       current: () => _overlayCurrent(s),
     );
     s.overlay = candidate;
-    final maxTicks = candidate.provider is PendingCallProvider ? 235 : 35;
+    final maxTicks = candidate.provider is PendingCallProvider
+        ? OverlayCallNegotiation.negotiationBudget(caller: s.caller).inSeconds + 1
+        : 35;
     var ticks = 0;
     s.overlayGuard = Timer.periodic(const Duration(seconds: 1), (_) {
       // Once the media owner starts the proof, its own bounded challenge
