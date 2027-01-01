@@ -179,3 +179,23 @@ patch_file("llarp/router/router.cpp", [
      "    if (strictConnect > 0 && connectToNum > strictConnect)"),
 ])
 
+
+# Reuse a live return path for this exact remote service during simultaneous
+# opens. Never displace a ready path with a missing one. UDP admission,
+# address checks, call ownership and reciprocal media proof remain mandatory.
+patch_file("llarp/service/endpoint.cpp", [
+    ("              if (path == nullptr)\n              {\n                ret = tag;\n                continue;",
+     "              if (path == nullptr)\n              {\n                if (!ret) ret = tag;\n                continue;"),
+    ("        return EnsurePathToService(\n            *ptr,",
+     "        for (const auto& [tag, session] : Sessions())\n"
+     "        {\n"
+     "          if (!session.inbound || tag.IsZero() || !(session.remote.Addr() == *ptr)) continue;\n"
+     "          auto inbound = GetPathByRouter(session.replyIntro.router);\n"
+     "          if (inbound && inbound->IsReady() && !session.replyIntro.ExpiresSoon(Now()))\n"
+     "          {\n"
+     "            hook(tag);\n"
+     "            return true;\n"
+     "          }\n"
+     "        }\n"
+     "        return EnsurePathToService(\n            *ptr,"),
+])
