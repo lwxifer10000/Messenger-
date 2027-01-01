@@ -149,7 +149,8 @@ internal class GroupMedia {
                 val selected = size.first { it.width == preferred.first && it.height == preferred.second }
                 captureHeight = selected.height
                 deviceLimit = 720
-                val turns = ((props[CameraCharacteristics.SENSOR_ORIENTATION]!! + (if (front) rotation else -rotation) + 360) % 360) / 90
+                val sensor = props[CameraCharacteristics.SENSOR_ORIENTATION]!!
+                val turns = OnionVideoCodec.cameraTurns(sensor, rotation, front)
                 val images = ImageReader.newInstance(selected.width, selected.height, ImageFormat.JPEG, 2)
                 reader = images
                 var capturedAt = 0L
@@ -161,7 +162,9 @@ internal class GroupMedia {
                             val n = buf.remaining()
                             if (n in 4..(if (adaptive) 2097152 else 59999)) {
                                 val data = ByteArray(n + 1)
-                                data[0] = turns.toByte()
+                                val currentTurns = if (adaptive) OnionVideoCodec.cameraTurns(sensor,
+                                    (activity.display?.rotation ?: Surface.ROTATION_0) * 90, front) else turns
+                                data[0] = currentTurns.toByte()
                                 buf.get(data, 1, n)
                                 capturedAt = android.os.SystemClock.elapsedRealtime()
                                 latest.set(data)
@@ -183,6 +186,7 @@ internal class GroupMedia {
                                     try {
                                         val request = cam.createCaptureRequest(if (adaptive) CameraDevice.TEMPLATE_STILL_CAPTURE else CameraDevice.TEMPLATE_PREVIEW).apply {
                                             addTarget(images.surface)
+                                            if (adaptive) OnionVideoCodec.rawCameraRequest(props, this)
                                             set(CaptureRequest.JPEG_QUALITY, CameraDemand.sourceQuality(adaptive).toByte())
                                         }.build()
                                         val power = activity.applicationContext.getSystemService(

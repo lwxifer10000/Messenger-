@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
+import android.view.Surface
 import androidx.core.app.ActivityCompat
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
@@ -88,7 +89,11 @@ internal class VideoCamera(
                     }
                     "codecNext" -> if (codec.isInitialized() && activity != null && granted(activity)) {
                         codec.value.next(call.argument<Int>("kbps") ?: 0,
-                            call.argument<Boolean>("key") == true, result)
+                            call.argument<Boolean>("key") == true,
+                            (activity.display?.rotation ?: Surface.ROTATION_0) * 90, result)
+                    } else result.success(null)
+                    "codecPose" -> if (!detached && codec.isInitialized() && activity != null && granted(activity)) {
+                        codec.value.previewPose((activity.display?.rotation ?: Surface.ROTATION_0) * 90, result)
                     } else result.success(null)
                     "codecSync" -> { if (codec.isInitialized()) codec.value.requestSync(); result.success(null) }
                     "codecStop" -> {
@@ -101,6 +106,7 @@ internal class VideoCamera(
                         else codec.value.decode(call.argument<Int>("codec") ?: 0,
                             call.argument<Int>("width") ?: 0, call.argument<Int>("height") ?: 0,
                             call.argument<Int>("stream") ?: 0, call.argument<Boolean>("key") == true,
+                            call.argument<Int>("turns") ?: 0,
                             call.argument<List<ByteArray>>("config") ?: emptyList(),
                             call.argument<ByteArray>("bytes") ?: byteArrayOf(), result)
                     }

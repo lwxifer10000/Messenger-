@@ -1201,7 +1201,7 @@ class _VideoStatusState extends State<_VideoStatus> {
                     if (stats['codecRecoveries'] is int)
                       Text("Codec ↻ ${stats['codecRecoveries']}", style: rateStyle),
                     if (stats['torVideoAckKbps'] is int)
-                      Text("ACK ${stats['torVideoAckKbps']} kbps · ${stats['torVideoPending'] ?? 0}/${stats['torVideoWindowLimit'] ?? 3}",
+                      Text("ACK ${stats['torVideoAckKnown'] == 0 ? '—' : '${stats['torVideoAckKbps']} kbps'} · ${stats['torVideoPending'] ?? 0}/${stats['torVideoWindowLimit'] ?? 3}",
                           style: rateStyle),
                     if (stats['videoRtt'] != null || call['relayRttMs'] != null)
                       Text("RTT ${stats['videoRtt'] ?? call['relayRttMs']} ms", style: rateStyle),
@@ -1347,11 +1347,14 @@ class _FrameState extends State<_Frame> {
           )
         : Center(
             child: AspectRatio(
-              aspectRatio: orientation.isOdd ? 1 / textureAspect(surface) : textureAspect(surface),
+              aspectRatio: textureUprightAspect(surface),
               child: RotatedBox(
-                quarterTurns: (orientation - surfaceTurns(surface)) % 4,
-                child: Texture(
-                  textureId: ByteData.sublistView(surface).getUint64(3),
+                quarterTurns: textureQuarterTurns(surface),
+                child: Transform.flip(
+                  flipX: surfaceMirrored(surface),
+                  child: Texture(
+                    textureId: ByteData.sublistView(surface).getUint64(3),
+                  ),
                 ),
               ),
             ),

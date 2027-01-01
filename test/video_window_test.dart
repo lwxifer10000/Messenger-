@@ -4,6 +4,82 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/simplex/video_window.dart';
 
 void main() {
+  test('240 stable 680ms hardware route recovers from 144p with measured ACK', () {
+    var now = 0, tag = 0;
+    final w = VideoWindow(clock: () => now)..codecMode = true;
+    void deliver(int bytes, int latency) {
+      final id = ++tag;
+      expect(w.admit(Uint8List(bytes)..last = id), isTrue);
+      now += latency;
+      w.receipt(Uint8List(17)..first = 5..last = id);
+    }
+    w.congested(audio: true);
+    expect(w.height, 144);
+    now = 1801;
+    for (var i = 0; i < 13; i++) {
+      deliver(2700, 680 + i % 3 * 8);
+    }
+    expect(w.height, 240);
+    expect(w.ackKbps, inInclusiveRange(28, 35));
+    expect(w.diagnostics['torVideoAckKnown'], 1);
+    expect(w.diagnostics['torVideoStable'], 1);
+    expect(w.diagnostics['torVideoWindowLimit'], 3);
+    for (var i = 0; i < 18; i++) {
+      deliver(5500, 680);
+    }
+    expect(w.height, 360);
+    expect(w.ackKbps, inInclusiveRange(58, 68));
+    for (var i = 0; i < 24; i++) {
+      deliver(5500, 680);
+    }
+    expect(w.height, 360, reason: 'insufficient verified throughput for HD');
+    expect(w.diagnostics['torVideoDemotions'], 1);
+    expect(w.admit(Uint8List(30000)..last = ++tag), isTrue);
+    expect(w.admit(Uint8List(30000)..last = ++tag), isTrue);
+    expect(w.admit(Uint8List(1000)..last = ++tag), isFalse);
+    expect(w.previewOnly, isTrue);
+    w.audioSample(900);
+    w.audioSample(950);
+    expect(w.height, 144);
+    expect(w.ackKbps, 0);
+    expect(w.admit(Uint8List(500)..last = ++tag), isFalse);
+    expect(w.admit(Uint8List(31)), isTrue);
+  });
+
+  test('240 relative delay growth penalizes hardware video, not ACK history', () {
+    var now = 0, tag = 0;
+    final w = VideoWindow(clock: () => now)..codecMode = true;
+    void deliver(int latency) {
+      final id = ++tag;
+      expect(w.admit(Uint8List(7000)..last = id), isTrue);
+      now += latency;
+      final receipt = Uint8List(17)..first = 5..last = id;
+      w.receipt(receipt);
+      w.receipt(receipt);
+    }
+    for (var i = 0; i < 20; i++) {
+      deliver(680);
+    }
+    expect(w.height, 360);
+    expect(w.ackKbps, greaterThan(0));
+    deliver(850);
+    deliver(870);
+    expect(w.height, 240);
+    expect(w.diagnostics['torVideoStable'], 0);
+    expect(w.diagnostics['torVideoRateLimited'], 1);
+    expect(w.diagnostics['torVideoAckKnown'], 1);
+    expect(w.ackKbps, greaterThan(0));
+    deliver(1100);
+    expect(w.height, 144);
+    expect(w.diagnostics['torVideoWindowLimit'], 1);
+    now += 4001;
+    expect(w.ackKbps, 0);
+    expect(w.diagnostics['torVideoAckKnown'], 0);
+    w.reset();
+    expect(w.diagnostics['torVideoRateLimited'], 0);
+    expect(w.diagnostics['torVideoAckKnown'], 0);
+  });
+
   test('240 byte accounting stays exact across receipt, duplicate, discard and reset', () {
     var time = 0;
     final w = VideoWindow(clock: () => time)..codecMode = true;

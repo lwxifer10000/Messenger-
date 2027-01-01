@@ -8,12 +8,14 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.view.OrientationEventListener
 import android.view.Surface
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.view.TextureRegistry
@@ -22,10 +24,70 @@ import java.io.DataOutputStream
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 
 /** MediaCodec and Camera2 stay local. Only authenticated Dart packets cross Tor. */
 internal class OnionVideoCodec(private val textures: TextureRegistry) {
+    data class SurfacePose(val applied: Int = 0, val mirrored: Boolean = false)
+
     companion object {
+        // Camera2 produces sensor-space pixels. Display.rotation is opposite
+        // to the physical OrientationEventListener angle. A single clockwise
+        // correction is sent in the already authenticated packet metadata.
+        fun cameraTurns(sensor: Int, displayDegrees: Int, front: Boolean): Int =
+            Math.floorMod(sensor + (if (front) displayDegrees else -displayDegrees), 360) / 90
+
+        fun physicalDisplayDegrees(previous: Int?, physical: Int): Int? {
+            if (physical !in 0..359) return previous
+            val display = (360 - physical) % 360
+            val next = ((display + 45) / 90 * 90) % 360
+            if (previous != null && abs(Math.floorMod(display - previous + 180, 360) - 180) <= 55) return previous
+            return next
+        }
+
+        // The GLConsumer matrix maps rendered coordinates to source lookup
+        // coordinates. Remove the standard vertical GL flip, then decompose
+        // the inverse sampling transform into a rotation and a possible X
+        // reflection. Crop scales do not affect this discrete orientation.
+        // Flutter already samples with this matrix (including Impeller).
+        fun surfacePose(m: FloatArray): SurfacePose? {
+            if (m.size != 16 || m.any { !it.isFinite() }) return null
+            var x = m[0]; var y = -m[1]
+            val u = m[4]; val v = -m[5]
+            val determinant = x * v - y * u
+            if (abs(determinant) < 0.0001f) return null
+            val axisAligned = (abs(x) > abs(y) * 4f && abs(v) > abs(u) * 4f) ||
+                (abs(y) > abs(x) * 4f && abs(u) > abs(v) * 4f)
+            if (!axisAligned) return null
+            val mirrored = determinant < 0f
+            if (mirrored) { x = -x; y = -y }
+            val inverse = if (abs(x) > abs(y)) { if (x > 0) 0 else 2 }
+                else { if (y > 0) 1 else 3 }
+            return SurfacePose((4 - inverse) % 4, mirrored)
+        }
+
+        fun readPose(entry: TextureRegistry.SurfaceTextureEntry?): SurfacePose? = runCatching {
+            val texture = entry?.surfaceTexture() ?: return@runCatching null
+            // Do not call updateTexImage: the Flutter renderer owns it.
+            if (texture.timestamp <= 0L) return@runCatching null
+            val matrix = FloatArray(16)
+            texture.getTransformMatrix(matrix)
+            surfacePose(matrix)
+        }.getOrNull()
+
+        // Do not let Android's compatibility rotate-and-crop pipeline rotate
+        // pixels on top of our protocol metadata. Only set an advertised key.
+        fun rawCameraRequest(props: CameraCharacteristics, builder: CaptureRequest.Builder) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                props.get(CameraCharacteristics.SCALER_AVAILABLE_ROTATE_AND_CROP_MODES)
+                    ?.contains(CaptureRequest.SCALER_ROTATE_AND_CROP_NONE) == true &&
+                props.availableCaptureRequestKeys?.contains(CaptureRequest.SCALER_ROTATE_AND_CROP) == true) {
+                builder.set(CaptureRequest.SCALER_ROTATE_AND_CROP, CaptureRequest.SCALER_ROTATE_AND_CROP_NONE)
+            }
+        }
+
+        fun periodicKeyMs(bitrate: Int): Long = if (bitrate <= 85) 4500L else 3000L
+
         const val MAX_FRAME = 60000
         fun mime(codec: Int): String? = when (codec) {
             1 -> MediaFormat.MIMETYPE_VIDEO_AVC
@@ -34,7 +96,7 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
             else -> null
         }
         fun shouldUpdateBitrate(current: Int, requested: Int): Boolean =
-            requested < current || requested - current >= maxOf(8, current / 10)
+            requested < current || requested - current >= maxOf(if (current < 85) 3 else 8, current / 10)
 
         fun visibleSizeMatches(w: Int, h: Int, rawW: Int, rawH: Int,
                                left: Int, top: Int, right: Int, bottom: Int): Boolean =
@@ -96,9 +158,11 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
     private var rxTexture: TextureRegistry.SurfaceTextureEntry? = null
     private var rxKey: List<Int>? = null
     @Volatile private var closed = false
+    @Volatile private var physicalDisplay: Int? = null
+    private var orientationListener: OrientationEventListener? = null // main-owned
 
     private class Tx(val codec: Int, val stream: Int, val width: Int, val height: Int,
-                     val turns: Int, val encoder: MediaCodec, val input: Surface,
+                     val sensor: Int, val front: Boolean, val encoder: MediaCodec, val input: Surface,
                      val preview: Surface, val texture: Long, val bitrate: Int,
                      val power: PowerManager) {
         var device: CameraDevice? = null
@@ -109,6 +173,7 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
         var needKey = true
         var lastKey = 0L
         var currentRate = bitrate
+        var pose = SurfacePose()
         fun release() {
             runCatching { session?.close() }; runCatching { device?.close() }
             runCatching { encoder.stop() }; runCatching { encoder.release() }
@@ -117,6 +182,10 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
     }
 
     private class Rx(val decoder: MediaCodec, val surface: Surface) {
+        var pose = SurfacePose()
+        var lastPts = 0L
+        // Bounded presentation metadata for delayed decoder output.
+        val pendingTurns = linkedMapOf<Long, Int>()
         fun release() {
             runCatching { decoder.stop() }; runCatching { decoder.release() }
             surface.release()
@@ -131,6 +200,7 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
 
     fun stopEncoder(result: MethodChannel.Result? = null) {
         txEpoch.incrementAndGet()
+        orientationListener?.disable(); orientationListener = null; physicalDisplay = null
         val entry = txTexture; txTexture = null
         txHandler.post {
             releaseTx(); txBusy.set(false); releaseEntry(entry)
@@ -161,6 +231,17 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
         val entry = textures.createSurfaceTexture()
         txTexture = entry
         val rotation = (activity.display?.rotation ?: Surface.ROTATION_0) * 90
+        // Track the actual handset orientation while the requested camera is
+        // open, even when Android auto-rotate is locked. Stop on teardown.
+        orientationListener = runCatching {
+            object : OrientationEventListener(activity.applicationContext) {
+                override fun onOrientationChanged(orientation: Int) {
+                    if (!closed && txEpoch.get() == token) {
+                        physicalDisplay = physicalDisplayDegrees(physicalDisplay, orientation)
+                    }
+                }
+            }.also { if (it.canDetectOrientation()) it.enable() }
+        }.getOrNull()
         val manager = activity.getSystemService(CameraManager::class.java)
         val power = activity.getSystemService(PowerManager::class.java)
         val answered = AtomicBoolean()
@@ -206,7 +287,9 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
                     setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                     setInteger(MediaFormat.KEY_BIT_RATE, bitrate * 1000)
                     setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                    // Avoid sending a large IDR on nearly every slow Tor frame.
+                    // Explicit recovery requests still force an immediate key.
+                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 3)
                     setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
                     if (codec == 1) setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
                     val caps = info.getCapabilitiesForType(type).encoderCapabilities
@@ -222,9 +305,8 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
                 entry.surfaceTexture().setDefaultBufferSize(w, h)
                 val prevSurface = Surface(entry.surfaceTexture())
                 preview = prevSurface
-                val turns = ((props[CameraCharacteristics.SENSOR_ORIENTATION]!! +
-                    (if (front) rotation else -rotation) + 360) % 360) / 90
-                val state = Tx(codec, serial.incrementAndGet(), w, h, turns, enc,
+                val sensor = props[CameraCharacteristics.SENSOR_ORIENTATION]!!
+                val state = Tx(codec, serial.incrementAndGet(), w, h, sensor, front, enc,
                     encSurface, prevSurface, entry.id(), bitrate, power)
                 tx = state
                 encoder = null; input = null; preview = null
@@ -243,12 +325,15 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
                                             .minByOrNull { it.upper }
                                         fun request(encode: Boolean) = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
                                             addTarget(prevSurface)
+                                            rawCameraRequest(props, this)
                                             if (encode) addTarget(encSurface)
                                             if (range != null) set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, range)
                                         }.build()
                                         state.request = request(true)
                                         session.setRepeatingRequest(request(false), null, txHandler)
-                                        complete(mapOf("texture" to entry.id(), "width" to w, "height" to h, "turns" to turns))
+                                        complete(mapOf("texture" to entry.id(), "width" to w, "height" to h,
+                                            "turns" to cameraTurns(sensor, physicalDisplay ?: rotation, front),
+                                            "applied" to 0, "mirrored" to false))
                                     } catch (_: Exception) { fail() }
                                 }
                                 override fun onConfigureFailed(session: CameraCaptureSession) { session.close(); fail() }
@@ -279,11 +364,28 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
     }
     fun requestSync() { txHandler.post { tx?.let { sync(it) } } }
 
-    fun next(bitrate: Int, forceKey: Boolean, result: MethodChannel.Result) {
+    // Local preview orientation is independent of send admission. A query
+    // only reads the current texture/camera pose; it never triggers capture.
+    fun previewPose(displayDegrees: Int, result: MethodChannel.Result) {
+        val entry = txTexture
+        val token = txEpoch.get()
+        txHandler.post {
+            val state = tx
+            val value = if (state != null && !closed && token == txEpoch.get()) {
+                readPose(entry)?.let { state.pose = it }
+                mapOf("turns" to cameraTurns(state.sensor, physicalDisplay ?: displayDegrees, state.front),
+                    "applied" to state.pose.applied, "mirrored" to state.pose.mirrored)
+            } else null
+            main.post { result.success(if (token == txEpoch.get()) value else null) }
+        }
+    }
+
+    fun next(bitrate: Int, forceKey: Boolean, displayDegrees: Int, result: MethodChannel.Result) {
         if (closed || bitrate !in 32..800 || !txBusy.compareAndSet(false, true)) {
             result.success(null); return
         }
         val token = txEpoch.get()
+        val entry = txTexture
         txHandler.post {
             val state = tx
             fun current() = !closed && token == txEpoch.get() && state != null && tx === state
@@ -307,7 +409,9 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
                     })
                     state.currentRate = bitrate
                 }
-                if (forceKey || state.needKey || SystemClock.elapsedRealtime() - state.lastKey >= 1800) sync(state)
+                if (forceKey || state.needKey || SystemClock.elapsedRealtime() - state.lastKey >= periodicKeyMs(state.currentRate)) sync(state)
+                val turns = cameraTurns(state.sensor, physicalDisplay ?: displayDegrees, state.front)
+                readPose(entry)?.let { state.pose = it }
                 // Exactly one new frame is submitted when the network admits it.
                 state.session!!.capture(state.request!!, null, txHandler)
                 val start = SystemClock.elapsedRealtime()
@@ -338,7 +442,7 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
                             } finally { state.encoder.releaseOutputBuffer(n, false) }
                             val index = state.frame++
                             val packet = if (bytes != null && (!state.needKey || key))
-                                packet(state.codec, key, state.turns, state.width, state.height,
+                                packet(state.codec, key, turns, state.width, state.height,
                                     state.stream, index, if (key) state.config else emptyList(), bytes)
                                 else null
                             if (packet == null) {
@@ -351,7 +455,8 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
                                 return
                             }
                             if (key) { state.needKey = false; state.lastKey = SystemClock.elapsedRealtime() }
-                            finish(mapOf("bytes" to packet))
+                            finish(mapOf("bytes" to packet, "turns" to turns,
+                                "applied" to state.pose.applied, "mirrored" to state.pose.mirrored))
                             return
                         }
                         if (SystemClock.elapsedRealtime() - start > 1000) {
@@ -365,12 +470,12 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
         }
     }
 
-    fun decode(codec: Int, w: Int, h: Int, stream: Int, key: Boolean,
+    fun decode(codec: Int, w: Int, h: Int, stream: Int, key: Boolean, turns: Int,
                config: List<ByteArray>, data: ByteArray, result: MethodChannel.Result) {
         if (closed || mime(codec) == null || !validSize(w, h) || stream <= 0 ||
             data.isEmpty() || data.size > MAX_FRAME || config.size > 3 ||
             config.any { it.isEmpty() } || config.sumOf { it.size } > 8192 ||
-            (!key && config.isNotEmpty()) || !rxBusy.compareAndSet(false, true)) {
+            turns !in 0..3 || (!key && config.isNotEmpty()) || !rxBusy.compareAndSet(false, true)) {
             result.error("codec", null, null); return
         }
         val identity = listOf(codec, w, h, stream)
@@ -410,6 +515,7 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
                     val decoder = MediaCodec.createByCodecName(info.name)
                     pendingDecoder = decoder
                     val format = MediaFormat.createVideoFormat(type, w, h).apply {
+                        setInteger(MediaFormat.KEY_ROTATION, 0)
                         for ((i, bytes) in config.withIndex()) setByteBuffer("csd-$i", ByteBuffer.wrap(bytes))
                         setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, MAX_FRAME)
                         setInteger(MediaFormat.KEY_MAX_WIDTH, w)
@@ -422,15 +528,21 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
                     decoder.start()
                     rx = Rx(decoder, surface); pendingDecoder = null; pendingSurface = null
                 }
-                val decoder = rx?.decoder ?: error("Decoder closed")
+                val state = rx ?: error("Decoder closed")
+                val decoder = state.decoder
                 val index = decoder.dequeueInputBuffer(30000)
                 check(index >= 0)
                 val buffer = decoder.getInputBuffer(index) ?: error("No input")
                 buffer.clear(); check(buffer.remaining() >= data.size)
                 buffer.put(data)
-                decoder.queueInputBuffer(index, 0, data.size, SystemClock.elapsedRealtimeNanos() / 1000, 0)
+                val pts = maxOf(state.lastPts + 1, SystemClock.elapsedRealtimeNanos() / 1000)
+                state.lastPts = pts
+                state.pendingTurns[pts] = turns.coerceIn(0, 3)
+                while (state.pendingTurns.size > 32) state.pendingTurns.remove(state.pendingTurns.keys.first())
+                decoder.queueInputBuffer(index, 0, data.size, pts, 0)
                 val info = MediaCodec.BufferInfo()
                 var latest = -1
+                var latestTurns = turns.coerceIn(0, 3)
                 for (i in 0..7) {
                     val out = decoder.dequeueOutputBuffer(info, if (i == 0) 30000 else 0)
                     if (out == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
@@ -445,9 +557,12 @@ internal class OnionVideoCodec(private val textures: TextureRegistry) {
                     if (out < 0) break
                     if (latest >= 0) decoder.releaseOutputBuffer(latest, false)
                     latest = out
+                    latestTurns = state.pendingTurns.remove(info.presentationTimeUs) ?: latestTurns
                 }
                 if (latest >= 0) decoder.releaseOutputBuffer(latest, true)
-                finish(mapOf("texture" to entry.id(), "rendered" to (latest >= 0)))
+                readPose(entry)?.let { state.pose = it }
+                finish(mapOf("texture" to entry.id(), "rendered" to (latest >= 0),
+                    "turns" to latestTurns, "applied" to state.pose.applied, "mirrored" to state.pose.mirrored))
             } catch (_: Exception) {
                 runCatching { pendingDecoder?.release() }; pendingSurface?.release()
                 releaseRx(); finish(null, true)

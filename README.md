@@ -2,6 +2,9 @@
 
 Pachetul este `org.meshchat.messenger.stable` (6840). Candidatul de verificare este nesemnat.
 
+- **Revizie din testul real 0.66.239:** pe traseele stabile H.264/AV1/H.265 de 650–1000 ms, latența nu mai șterge debitul ACK la fiecare confirmare. Se mențin prioritizarea audio, limitele de cadre și 60.030 bytes în zbor, plafonul de debit și recuperarea la pierdere. Creșterea rezoluției depinde de debitul livrat; un ACK necunoscut nu este afișat drept zero. Cadrele-cheie periodice sunt mai rare, cu recuperare imediată la pierdere.
+- **Orientare video:** Camera2 captează fără rotate-and-crop automat unde este disponibil, cu metadate actualizate după poziția telefonului. Preview-ul și decoderul folosesc rotația/reflexia deja aplicată de textura nativă; oglindirea utilizatorului rămâne independentă. Se actualizează și când fereastra Tor blochează trimiterea, fără a captura cadre noi. JPEG-ul adaptiv actualizează rotația ecranului. Wire format-ul H.264 existent rămâne intact; verificarea efectivă a orientării pe telefoane reale rămâne necesară.
+
 - **Recuperare hardware:** verificarea temporar indisponibilă a capabilităților se reîncearcă și nu devine un rezultat permanent; numărul reîncercărilor encoderului este limitat. Dimensiunea scade înainte de schimbarea codecului, inclusiv la presiune termică. JPEG și interoperabilitatea cu 0.66.239 rămân.
 - **Ritm și latență:** pe dispozitive compatibile 240, un control autentificat negociat semnalează presiunea decoderului fără date personale. Scade temporar bitrate-ul și FPS-ul; expiră automat. Prioritatea audio, limitele de coadă și transportul SimpleX + Tor rămân.
 - **Robustețe:** geometrie vizibilă verificată la ieșirea decoderului, cadre întârziate invalidate la schimbarea apelului, solicitări de fallback independente de intervalul cheilor, pornirea camerei anulabilă la pierderea gazdei și oprire.

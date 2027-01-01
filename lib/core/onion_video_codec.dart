@@ -69,8 +69,9 @@ class OnionCodecRate {
   bool get limited => _now() < _until;
   void pressure() => _until = _now() + 4000;
   void reset() => _until = -1;
-  ({int kbps, int fps}) target(int height, int ackKbps, int rtt) {
-    final base = onionCodecTarget(height, ackKbps, rtt);
+  ({int kbps, int fps}) target(int height, int ackKbps, int rtt,
+      {bool stable = false, bool congested = false}) {
+    final base = onionCodecTarget(height, ackKbps, rtt, stable: stable, congested: congested);
     return !limited ? base : (kbps: (base.kbps * 0.7).round().clamp(32, 800),
         fps: (base.fps * 0.65).floor().clamp(6, 24));
   }
@@ -157,17 +158,24 @@ class OnionDecodeSequence {
 
 /// Conservative video-only target, in kbps. Tor receipts describe delivered
 /// bytes, not nominal link speed. Probe slowly above measured goodput.
-({int kbps, int fps}) onionCodecTarget(int height, int ackKbps, int rtt) {
+({int kbps, int fps}) onionCodecTarget(int height, int ackKbps, int rtt,
+    {bool stable = false, bool congested = false}) {
   final cap = switch (height) {
     <= 144 => 85, <= 240 => 140, <= 360 => 260, <= 480 => 450, _ => 800,
   };
   final floor = switch (height) {
     <= 144 => 32, <= 240 => 55, <= 360 => 90, <= 480 => 150, _ => 250,
   };
-  final measured = ackKbps > 0 ? (ackKbps * 1.15).round() : floor;
-  final kbps = measured.clamp(floor, cap);
+  // On a proven high-latency path use a small additive probe in addition
+  // to delivered goodput, not an unconditional bitrate or HD increase.
+  final probe = stable && !congested && rtt > 650 && rtt <= 1000 ? 6 : 0;
+  final measured = ackKbps > 0 ? (ackKbps * 1.15).round() + probe : floor;
+  final kbps = (congested ? (measured * 0.75).round() : measured)
+      .clamp(congested ? 32 : floor, cap);
   final fps = switch (height) {
     <= 144 => 8, <= 240 => 12, <= 360 => 16, <= 480 => 20, _ => 24,
   };
-  return (kbps: kbps, fps: rtt > 650 ? 6 : rtt > 500 ? fps.clamp(6, 12) : fps);
+  final maxFps = congested || rtt > 1000 || (rtt > 650 && !stable)
+      ? 6 : rtt > 500 ? fps.clamp(6, 12) : fps;
+  return (kbps: kbps, fps: maxFps);
 }

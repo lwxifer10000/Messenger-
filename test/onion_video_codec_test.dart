@@ -9,10 +9,10 @@ import 'package:ripplo/core/onion_video_codec.dart';
 import 'package:ripplo/core/call_video.dart';
 
 Uint8List packet({int codec = 1, bool key = true, int index = 0, int stream = 1,
-    int width = 320, int height = 240}) {
+    int width = 320, int height = 240, int turns = 1}) {
   final b = Uint8List(19)
     ..[0] = onionCodecTag..[1] = 1..[2] = codec..[3] = key ? 1 : 0
-    ..[4] = 1..[18] = 42;
+    ..[4] = turns..[18] = 42;
   ByteData.sublistView(b)..setUint16(5, width)..setUint16(7, height)
     ..setUint32(9, stream)..setUint32(13, index);
   return b;
@@ -102,6 +102,112 @@ void main() {
     expect(rate.target(144, 0, 800), (kbps: 32, fps: 6));
     time = 4000;
     expect(rate.target(480, 300, 412), baseline);
+  });
+
+  test('240 proven 680ms path gets a bounded video probe and higher FPS', () {
+    expect(onionCodecTarget(144, 29, 680), (kbps: 33, fps: 6));
+    expect(onionCodecTarget(144, 29, 680, stable: true), (kbps: 39, fps: 8));
+    expect(onionCodecTarget(240, 60, 680, stable: true), (kbps: 75, fps: 12));
+    expect(onionCodecTarget(144, 29, 680, stable: true, congested: true),
+        (kbps: 32, fps: 6));
+    expect(onionCodecTarget(240, 120, 1100, stable: true).fps, 6);
+    final rate = OnionCodecRate();
+    rate.pressure();
+    expect(rate.target(240, 60, 680, stable: true).kbps, lessThan(75));
+  });
+
+  test('240 texture orientation separates desired, applied and reflected axes', () {
+    for (var turns = 0; turns < 4; turns++) {
+      for (var applied = 0; applied < 4; applied++) {
+        final frame = codecTextureFrame(7, 2, turns, 320, 240,
+            {'turns': turns, 'applied': applied, 'mirrored': true});
+        expect(isTexture(frame), isTrue);
+        expect(surfaceTurns(frame), applied);
+        expect(surfaceMirrored(frame), isTrue);
+        expect(textureQuarterTurns(frame), (turns - applied) % 4);
+        expect(textureUprightAspect(frame), turns.isOdd ? 3 / 4 : 4 / 3);
+      }
+    }
+    final fallback = codecTextureFrame(7, 2, 1, 320, 240,
+        {'turns': 99, 'applied': -1});
+    expect(textureQuarterTurns(fallback), 1);
+    expect(surfaceMirrored(fallback), isFalse);
+    final direct = textureFrame(7, 3, 1, applied: 1);
+    expect(textureQuarterTurns(direct), 0);
+    expect(surfaceMirrored(direct), isFalse);
+  });
+
+  test('240 local pose changes while frame admission is blocked', () async {
+    final sent = Completer<void>(), poseRead = Completer<void>();
+    var capture = 0, blocked = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'codecStart':
+          return {'texture': 1, 'width': 320, 'height': 240, 'turns': 1,
+            'applied': 1, 'mirrored': true};
+        case 'codecNext':
+          capture++;
+          return {'bytes': packet(), 'turns': 1, 'applied': 1, 'mirrored': true};
+        case 'codecPose':
+          if (!poseRead.isCompleted) poseRead.complete();
+          return {'turns': 3, 'applied': 3, 'mirrored': false};
+        case 'codecStop':
+        case 'reserveStop':
+          return null;
+      }
+      throw PlatformException(code: 'unexpected');
+    });
+    final video = CallVideo(ReserveCamera(_Granted(), () => 240, constrained: true),
+      (_) {}, (bytes, _) async {
+        if (OnionCodecFrame.parse(bytes) != null && !sent.isCompleted) {
+          sent.complete();
+          blocked = true;
+        }
+        return true;
+      }, () => 2, hd: true, speed: () => 360, reserveHeight: () => 240,
+      reserveCodecMask: () => 1, previewOnly: () => blocked);
+    try {
+      video.tick(2);
+      video.toggle();
+      await sent.future.timeout(const Duration(seconds: 3));
+      expect(textureQuarterTurns(video.local.value!), 0);
+      expect(surfaceMirrored(video.local.value!), isTrue);
+      await poseRead.future.timeout(const Duration(seconds: 2));
+      // Allow the platform result to complete after the mock callback.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(video.local.value![2], 3);
+      expect(textureQuarterTurns(video.local.value!), 0);
+      expect(surfaceMirrored(video.local.value!), isFalse);
+      expect(capture, 1);
+    } finally { video.close(); }
+  });
+
+  test('240 decoder presents the actual output pose, not the next input', () async {
+    final rendered = Completer<void>();
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'codecDecode') {
+        expect((call.arguments as Map)['turns'], 3);
+        return {'texture': 4, 'rendered': true, 'turns': 2,
+          'applied': 1, 'mirrored': true};
+      }
+      if (call.method == 'codecDecodeStop') return null;
+      throw PlatformException(code: 'unexpected');
+    });
+    final video = CallVideo(ReserveCamera(_Granted(), () => 240), (_) {},
+      (_, _) async => true, () => 2, hd: true, speed: () => 360,
+      reserveHeight: () => 240, reserveCodecMask: () => 1);
+    try {
+      video.remote.addListener(() {
+        if (video.remote.value != null && !rendered.isCompleted) rendered.complete();
+      });
+      video.tick(2);
+      expect(video.receive(0, packet(turns: 3)), isTrue);
+      await rendered.future.timeout(const Duration(seconds: 2));
+      expect(video.remote.value![2], 2);
+      expect(textureQuarterTurns(video.remote.value!), 1);
+      expect(surfaceMirrored(video.remote.value!), isTrue);
+      expect(textureUprightAspect(video.remote.value!), 4 / 3);
+    } finally { video.close(); }
   });
 
   test('240 thermal downsizing keeps the negotiated encoder, not JPEG', () async {

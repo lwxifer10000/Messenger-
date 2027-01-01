@@ -11,14 +11,15 @@ import 'onion_video_codec.dart';
 const _texture = 247;
 
 /// A local reference, never accepted as a wire format.
-Uint8List textureFrame(int id, int level, int turns, {int applied = 0, int width = 0, int height = 0}) {
+Uint8List textureFrame(int id, int level, int turns, {int applied = 0,
+    bool mirrored = false, int width = 0, int height = 0}) {
   final geometry = width > 0 && height > 0;
-  final b = Uint8List(geometry ? 16 : applied == 0 ? 11 : 12)
+  final b = Uint8List(geometry ? 16 : applied == 0 && !mirrored ? 11 : 12)
     ..[0] = _texture
     ..[1] = level
     ..[2] = turns;
   ByteData.sublistView(b).setUint64(3, id);
-  if (b.length >= 12) b[11] = applied;
+  if (b.length >= 12) b[11] = (applied & 3) | (mirrored ? 4 : 0);
   if (geometry) {
     ByteData.sublistView(b)..setUint16(12, width)..setUint16(14, height);
   }
@@ -30,7 +31,22 @@ bool isTexture(Uint8List? bytes) =>
     (bytes.length == 11 || bytes.length == 12 || bytes.length == 16) &&
     bytes.first == _texture;
 
-int surfaceTurns(Uint8List bytes) => bytes.length >= 12 ? bytes[11] : 0;
+// These flags are local texture metadata, never serialized onto the wire.
+int surfaceTurns(Uint8List bytes) => bytes.length >= 12 ? bytes[11] & 3 : 0;
+bool surfaceMirrored(Uint8List bytes) => bytes.length >= 12 && (bytes[11] & 4) != 0;
+int textureQuarterTurns(Uint8List bytes) => (bytes[2] - surfaceTurns(bytes)) % 4;
+double textureUprightAspect(Uint8List bytes) =>
+    bytes[2].isOdd ? 1 / textureAspect(bytes) : textureAspect(bytes);
+
+/// Android has already applied the SurfaceTexture matrix. Render only the
+/// unapplied rotation and undo a baked mirror before the user's mirror option.
+Uint8List codecTextureFrame(int id, int level, int turns, int w, int h, Map? pose) {
+  final wanted = pose?['turns'], applied = pose?['applied'];
+  return textureFrame(id, level,
+      wanted is int && wanted >= 0 && wanted <= 3 ? wanted : turns,
+      applied: applied is int && applied >= 0 && applied <= 3 ? applied : 0,
+      mirrored: pose?['mirrored'] == true, width: w, height: h);
+}
 double textureAspect(Uint8List bytes) {
   if (bytes.length == 16) {
     final d = ByteData.sublistView(bytes);
@@ -417,6 +433,7 @@ class CallVideo {
         current![1] == frame[1] &&
         current[2] == frame[2] &&
         surfaceTurns(current) == surfaceTurns(frame) &&
+        surfaceMirrored(current) == surfaceMirrored(frame) &&
         textureAspect(current) == textureAspect(frame) &&
         ByteData.sublistView(current).getUint64(3) ==
             ByteData.sublistView(frame).getUint64(3)) {
@@ -906,6 +923,7 @@ class CallVideo {
           final result = await _codecChannel.invokeMapMethod<String, dynamic>('codecDecode', {
             'codec': frame.codec, 'width': frame.width, 'height': frame.height,
             'stream': frame.stream, 'key': frame.key, 'config': frame.config,
+            'turns': frame.turns,
             'bytes': frame.payload,
           }).timeout(const Duration(seconds: 2));
           if (_closed || epoch != _decodeEpoch) continue;
@@ -918,8 +936,8 @@ class CallVideo {
             _rxWidth = frame.width; _rxHeight = frame.height;
             usedVideo = true;
             _framesIn++;
-            _present(remote, textureFrame(id, level, frame.turns,
-                width: frame.width, height: frame.height));
+            _present(remote, codecTextureFrame(id, level, frame.turns,
+                frame.width, frame.height, result));
           } else if (++_decodeSilent >= 6) {
             // Some drivers accept inputs but never produce a displayed frame.
             // Recover at a keyframe instead of acknowledging a black stream.
@@ -946,6 +964,13 @@ class CallVideo {
     }
   }
 
+  ({int kbps, int fps}) _hardwareTarget(int height) {
+    final stats = reserveDiagnostics?.call() ?? const <String, int>{};
+    return _codecRate.target(height, stats['torVideoAckKbps'] ?? 0,
+        videoRtt?.call() ?? 0, stable: stats['torVideoStable'] == 1,
+        congested: stats['torVideoRateLimited'] == 1);
+  }
+
   // This loop only runs on the negotiated Onion route. All encoded units
   // still pass the original consent, generation, encryption and ACK gates.
   // Never queue a new encoder capture while audio or receipts block video.
@@ -963,8 +988,7 @@ class CallVideo {
         int? thermalCap;
         final height = recovery.height(reserveHeight?.call() ?? 0);
         if (height < 144) break;
-        final target = _codecRate.target(height,
-            reserveDiagnostics?.call()['torVideoAckKbps'] ?? 0, videoRtt?.call() ?? 0);
+        final target = _hardwareTarget(height);
         _sendingCodec = codec;
         try {
           final data = await _codecChannel.invokeMapMethod<String, dynamic>('codecStart', {
@@ -977,10 +1001,17 @@ class CallVideo {
               w < 144 || w > 1280 || h < 144 || h > 720 || w.isOdd || h.isOdd || turns < 0 || turns > 3) {
             throw StateError('encoder');
           }
-          _present(local, textureFrame(id, level, turns, width: w, height: h));
+          var localTurns = turns;
+          void presentPose(Map? pose) {
+            if (pose == null) return;
+            final texture = codecTextureFrame(id, level, localTurns, w, h, pose);
+            localTurns = texture[2];
+            _present(local, texture);
+          }
+          presentPose(data);
           _needCodecSync = true;
           final running = Stopwatch()..start();
-          var ready = false, dropped = 0;
+          var ready = false, dropped = 0, lastPosePoll = -500;
           while (current() && !_forceJpeg) {
             if (_handover != null) {
               await _handover!.future;
@@ -991,6 +1022,19 @@ class CallVideo {
             final nextHeight = recovery.height(reserveHeight?.call() ?? 0);
             if (nextHeight == 0 || _previewOnly) {
               if (nextHeight == 0 || _withholdVideo) _needCodecSync = true;
+              // Orientation changes must still reach the local preview during
+              // congestion/audio priority. This does not capture or send video.
+              if (running.elapsedMilliseconds - lastPosePoll >= 500) {
+                lastPosePoll = running.elapsedMilliseconds;
+                try {
+                  final pose = await _codecChannel.invokeMapMethod<String, dynamic>('codecPose')
+                      .timeout(const Duration(milliseconds: 350));
+                  if (!current()) return true;
+                  presentPose(pose);
+                } catch (_) {
+                  // An older native bridge or a busy camera may omit the pose.
+                }
+              }
               if (nextHeight > 0 && !_withholdVideo && reserveSlotChanged != null) {
                 await Future.any<void>([_delay(200), reserveSlotChanged!(200)]);
               } else {
@@ -1003,13 +1047,13 @@ class CallVideo {
               break;
             }
             final epoch = _streamEpoch;
-            final rate = _codecRate.target(nextHeight,
-                reserveDiagnostics?.call()['torVideoAckKbps'] ?? 0, videoRtt?.call() ?? 0);
+            final rate = _hardwareTarget(nextHeight);
             final clock = Stopwatch()..start();
             final result = await _codecChannel.invokeMapMethod<String, dynamic>('codecNext', {
               'kbps': rate.kbps, 'key': _needCodecSync,
             }).timeout(const Duration(seconds: 2));
             if (!current()) return true;
+            if (result?['turns'] is int) presentPose(result);
             final bytes = result?['bytes'];
             if (bytes is! Uint8List) {
               _needCodecSync = true;

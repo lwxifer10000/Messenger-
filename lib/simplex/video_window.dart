@@ -48,6 +48,7 @@ class VideoWindow {
     _good = _rtt = _promotions = _demotions = 0;
     _clearSamples();
     _probeDelay = 4500;
+    _rateLimitUntil = 0;
     _changed();
     _last = -10000;
     if (preserveAudio) return;
@@ -81,13 +82,23 @@ class VideoWindow {
   final _samples = <int>[];
   int _probeDelay = 4500, _queueGrowth = 0;
   int _bucketAt = -1, _bucketBytes = 0, _ackKbps = 0, _rateAt = -10000;
-  int _promotions = 0, _demotions = 0;
+  int _promotions = 0, _demotions = 0, _rateLimitUntil = 0;
+  bool get _rateLimited => _now() < _rateLimitUntil;
   int get _baseRtt => _samples.isEmpty
       ? 0 : _samples.reduce((a, b) => a < b ? a : b);
-  int get ackKbps => _now() - _rateAt < 4000 ? _ackKbps : 0;
+  bool get _ackKnown => _now() - _rateAt < 4000;
+  int get ackKbps => _ackKnown ? _ackKbps : 0;
+  // H.264/AV1/HEVC can use a stable, intrinsically slow Onion path.
+  // Never confuse propagation with a growing queue or a stale receipt.
+  bool get _codecStable => codecMode && !_probing && !_rateLimited &&
+      !_audioSlow && _now() >= _pause && _samples.length >= 4 &&
+      rtt > 0 && rtt <= 1000 && rtt - _baseRtt <= 125 && _queueGrowth == 0;
   Map<String, int> get diagnostics => {
     'torVideoTargetHeight': height,
     'torVideoAckKbps': ackKbps,
+    'torVideoAckKnown': _ackKnown ? 1 : 0,
+    'torVideoStable': _codecStable ? 1 : 0,
+    'torVideoRateLimited': _rateLimited ? 1 : 0,
     'torVideoBaseRtt': rtt > 0 ? _baseRtt : 0,
     'torVideoPending': _inFlight.length,
     'torVideoPendingBytes': _pendingBytes,
@@ -128,15 +139,21 @@ class VideoWindow {
   int get rtt => _now() - _last < 4000 ? _rtt : 0;
   String _tag(Uint8List frame) => hex(Uint8List.sublistView(frame, frame.length - 16));
 
-  void congested({bool audio = false}) {
+  void congested({bool audio = false, bool keepDelivery = false}) {
     final previous = _tier;
     _tier = audio || _tier == 0 ? 0 : _tier - 1;
     if (_tier < previous) _demotions++;
     _queueGrowth = 0;
     _good = 0;
-    _bucketAt = -1;
-    _bucketBytes = _ackKbps = 0;
-    _rateAt = -10000;
+    // A real stall, route reset or audio emergency invalidates the sample.
+    // For ordinary codec queue pressure retain the measured goodput (with
+    // its original expiry) and separately apply a short send-rate penalty.
+    if (!keepDelivery || audio || !codecMode) {
+      _bucketAt = -1;
+      _bucketBytes = _ackKbps = 0;
+      _rateAt = -10000;
+    }
+    if (codecMode) _rateLimitUntil = _now() + 3000;
     if (audio) _pause = _now() + 1800;
   }
 
@@ -146,6 +163,12 @@ class VideoWindow {
   int get _limit {
     final ms = rtt;
     if (_probing || ms > 1000) return 1;
+    if (_codecStable && ms > 650 && _ackKnown && ackKbps > 0) {
+      // A slow but stable route may pipeline a few small predictive units.
+      // Never enlarge the byte cap; require measured delivered bitrate.
+      final cap = ackKbps < 60 ? 3 : ackKbps < 100 ? 4 : 6;
+      return (ms * 10 / 1000).ceil().clamp(3, cap);
+    }
     // A stable propagation delay is not equivalent to a growing queue.
     // Permit the existing three-frame maximum on a proven 500–650ms
     // path, while a weak or newly measured path keeps two slots.
@@ -156,7 +179,7 @@ class VideoWindow {
     // Predictive units are much smaller than JPEG images. Grow the window
     // only on proven stable, audio-safe paths; keep a hard byte ceiling.
     if (codecMode && ms > 0 && ms <= 650 && _samples.length >= 4 &&
-        ms - _baseRtt <= 100 && _queueGrowth == 0 && !_audioSlow) {
+        ms - _baseRtt <= 100 && _queueGrowth == 0 && !_audioSlow && !_rateLimited) {
       return (ms * 16 / 1000).ceil().clamp(4, 10);
     }
     return 3;
@@ -250,17 +273,30 @@ class VideoWindow {
     final baseline = _baseRtt;
     final growth = _rtt - baseline;
     _queueGrowth = growth > 150 ? _queueGrowth + 1 : 0;
-    if (_rtt > 650 || _queueGrowth >= 2) {
-      congested();
+    // Preserve the original JPEG policy. The hardware route demotes for
+    // severe delay or measured queue growth, not simply RTT > 650ms.
+    final overloaded = codecMode
+        ? _rtt > 1000 || growth >= 350 || _queueGrowth >= 2
+        : _rtt > 650 || _queueGrowth >= 2;
+    if (overloaded) {
+      congested(keepDelivery: codecMode);
       return;
     }
     final audioSlow = _audioSlow;
     // Tor has intrinsic propagation delay. Sustained stable ACKs on a
     // 400–500ms route are healthy, not a reason to remain at 144p.
     // Probe the lower tiers without requiring throughput they cannot offer.
-    final stable = growth <= 125 && _rtt <= 650;
+    final stable = codecMode && _rtt > 650
+        ? _codecStable
+        : growth <= 125 && _rtt <= 650 && (!codecMode || !_rateLimited);
     final fast = _rtt < 300;
-    final eligible = fast || (_tier < 2 || (_tier == 2 && _rtt <= 550 && ackKbps >= 100));
+    // Keep fast/legacy promotion unchanged. On high-RTT hardware paths,
+    // each higher tier requires more real throughput; no blind HD jump.
+    final eligible = codecMode && _rtt > 650
+        ? _ackKnown && (_tier == 0 && ackKbps >= 20 ||
+            _tier == 1 && ackKbps >= 48 ||
+            _tier == 2 && _rtt <= 800 && ackKbps >= 120)
+        : fast || (_tier < 2 || (_tier == 2 && _rtt <= 550 && ackKbps >= 100));
     if (now < _pause || audioSlow || !stable || !eligible) {
       _good = 0;
       return;
