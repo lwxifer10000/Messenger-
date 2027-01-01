@@ -28,6 +28,16 @@ const _defaultTiming = <String, int>{
   'gone': 15000,
 };
 const _quiet = 0.003;
+/// Voice quality increases only after the measured private path is healthy.
+int onionVoiceBitrate({required bool weak, required bool heard,
+    required int rttMs, required int? jitterMs}) {
+  if (weak) return 12000;
+  if (!heard || rttMs <= 0 || jitterMs == null) return 16000;
+  if (rttMs <= 250 && jitterMs <= 35) return 24000;
+  if (rttMs <= 450 && jitterMs <= 65) return 20000;
+  return 16000;
+}
+
 const _idLen = 8;
 const _keyLen = 32;
 
@@ -901,7 +911,10 @@ class Calls {
       final weak = c.reconnecting || c.slowTicks > 0;
       final height = reserveHeight?.call() ?? 240;
       final level = c.severeLoss >= 2 ? 0 : weak || height <= 240 ? 1 : height <= 480 ? 2 : 3;
-      return (bitrate: weak ? 12000 : 16000, level: min(level, c.timing.videoLimit));
+      final rtt = path?.call(c.peer, c.node)?.rttMs ?? 0;
+      final rate = onionVoiceBitrate(weak: weak, heard: c.heard,
+          rttMs: rtt, jitterMs: c.timing.jitterMs);
+      return (bitrate: rate, level: min(level, c.timing.videoLimit));
     }
     if (state.call?['reserveRoute'] == 'Tor · Onion Audio') {
       return (bitrate: c.slowTicks > 0 ? 12000 : 16000, level: 0);
@@ -942,9 +955,11 @@ class Calls {
         'videoProblem': null,
     };
     // Step down immediately. Wait for three healthy samples before stepping up.
+    final degrading = c.bitrate != 0 && q.bitrate < c.bitrate ||
+        (c.video != null && q.level < c.video!.level);
     final improving =
         q.bitrate > c.bitrate || (c.video != null && q.level > c.video!.level);
-    if (c.bitrate != 0 && improving && ++c.stable < 3) {
+    if (c.bitrate != 0 && !degrading && improving && ++c.stable < 3) {
       final video = c.video;
       // Start at the lowest video rate while higher rates wait for stability.
       if (video != null) {

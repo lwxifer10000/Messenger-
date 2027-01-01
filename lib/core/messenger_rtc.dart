@@ -90,6 +90,9 @@ class SimplexCalls {
   RtcOptions? _fileOptions(String peer) => null;
 
   Future<bool> _approve(List<String> peers) async {
+    // Protected profiles do not ask for direct-IP consent: it is forbidden
+    // for their Internet sessions. The existing call acceptance still applies.
+    if (_core.privateOnlineCalls) return _anonymousCapable;
     final direct = peers.where((id) => options(id)?.direct == true).toList();
     if (direct.isEmpty) return true;
     final identity = {for (final id in direct) id: _core.contactOf(id)?.ik};
@@ -260,12 +263,15 @@ class SimplexCalls {
     return value;
   }
 
-  // Maximum keeps signaling on Tor. A configured TLS relay never
-  // silently turns into a direct connection when the relay fails.
+  bool get _anonymousCapable =>
+      _core.torGateway is AndroidTor || audioControl != null;
+
+  // Maximum does not require consent to expose an IP address.
   bool _privacyRoute(String id) {
     final route = options(id);
-    return route != null &&
-        (route.direct ? approveDirectCall != null : !route.plainTurn);
+    return route != null && (_core.privateOnlineCalls
+        ? _anonymousCapable
+        : (route.direct ? approveDirectCall != null : !route.plainTurn));
   }
 
   bool allowed(String id) =>
@@ -282,9 +288,11 @@ class SimplexCalls {
       !_core.mobile.blockedFor(id);
   // Local eligibility only. No ICE, microphone or consent prompt in diagnostics.
   bool directReady(String id) =>
-      available(id) && options(id)?.direct == true && approveDirectCall != null;
-  bool reserveReady(String id) => directReady(id) &&
-      (_core.torGateway is AndroidTor || audioControl != null) &&
+      !_core.privateOnlineCalls && available(id) &&
+      options(id)?.direct == true && approveDirectCall != null;
+  bool reserveReady(String id) => available(id) &&
+      options(id)?.direct == true && _anonymousCapable &&
+      (_core.privateOnlineCalls || approveDirectCall != null) &&
       _core.mobile.torReady;
 
   bool owns(String peer) => _session?.peer == peer;
@@ -293,6 +301,7 @@ class SimplexCalls {
   bool _carriesMedia(String peer) => owns(peer) && !_session!.moving;
 
   bool _allowsWifi(String peer) =>
+      !_core.privateOnlineCalls &&
       options(peer)?.wifiHandover == true &&
       allowed(peer) &&
       _core.mobile.paired(peer);
@@ -468,6 +477,7 @@ class SimplexCalls {
   Future<bool> _send(String peer, Uint8List packet) async {
     final s = _session;
     if (s == null || !s.connected || !active(peer)) return false;
+    if (_core.privateOnlineCalls && !s.reserve) return false;
     if (s.reserve) {
       if (!_eligible(s)) return false;
       final onion = s.onion;
@@ -833,7 +843,7 @@ class SimplexCalls {
     Map<String, Object?> msg, {
     int regather = 1,
   }) async {
-    if (s.torTest) return false;
+    if (s.torTest || _core.privateOnlineCalls) return false;
     if (_core.state.settings.maximum &&
         options(s.peer)?.direct == true &&
         !s.acceptedHere) {
@@ -1076,11 +1086,15 @@ class SimplexCalls {
         return false;
       }
       final outgoing = _RtcSession(peer, id, true)
-        ..torTest = msg['torTest'] == true
+        ..torTest = msg['torTest'] == true || _core.privateOnlineCalls
         ..video = msg['wantVideo'] == 1;
       _session = outgoing;
       _consent(outgoing);
       outgoing.capable = _eligible(outgoing);
+      if (outgoing.torTest && !outgoing.capable) {
+        _finish(peer, id);
+        return false;
+      }
       _core.state.call = {...?_core.state.call, 'simplexCall': true};
     }
     final s = _session;
@@ -1208,7 +1222,7 @@ class SimplexCalls {
     var s = _session;
     if (s == null &&
         (kind == 'resumeRequest' || kind == 'resumeOffer' || kind == 'end')) {
-      if (_core.state.settings.maximum) return;
+      if (_core.state.settings.maximum || _core.privateOnlineCalls) return;
       final role = _core.calls.wifiRole(peer, id);
       if (role == null) return;
       if (kind == 'end') {
@@ -1228,6 +1242,15 @@ class SimplexCalls {
       s = _attach(peer, id, role);
     }
     if (kind == 'offer') {
+      // A regular offer from Performance is accepted only if it can negotiate
+      // the authenticated onion reserve. Reject unsupported peers rather than
+      // gather direct ICE candidates on a protected profile.
+      final private = forced || _core.privateOnlineCalls;
+      if (private && (!_anonymousCapable || msg['reserve192'] != 1 ||
+          msg['enhanced193'] != 1 || msg['hotOnion'] != 1)) {
+        fire(_post(peer, {'k': 'decline', 'id': id, 'r': 'route'}));
+        return;
+      }
       if (_ended.containsKey('$peer/$id')) return;
       if (s != null ||
           (_core.state.call != null && _core.state.call?.status != 'ended')) {
@@ -1243,7 +1266,7 @@ class SimplexCalls {
       }
       _session = _RtcSession(peer, id, false)
         ..replyPath = reply
-        ..torTest = forced
+        ..torTest = private
         ..capable = msg['reserve192'] == 1
         ..hot = msg['hotOnion'] == 1 && msg['enhanced193'] == 1
         ..enhanced = msg['enhanced193'] == 1
@@ -1255,7 +1278,7 @@ class SimplexCalls {
       if (_core.state.call?.id != id || _core.state.call?.status != 'ringing') {
         _finish(peer, id);
       } else {
-        _core.state.call = {...?_core.state.call, 'simplexCall': true, if (forced) 'torTest': true};
+        _core.state.call = {...?_core.state.call, 'simplexCall': true, if (private) 'torTest': true};
       }
       return;
     }

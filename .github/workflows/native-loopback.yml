@@ -2,7 +2,7 @@ name: Native SMP and XFTP loopback
 on:
   workflow_dispatch:
   push:
-    branches: ['build/messenger-smp-stable-*']
+    branches: ['build/messenger-smp-stable-*', 'build/messenger-smp-241-lokinet-lab']
 permissions:
   contents: read
 jobs:
@@ -42,7 +42,7 @@ jobs:
       - name: Tor-only negotiation and automatic fallback
         run: |
           flutter pub get --enforce-lockfile
-          flutter test --no-pub test/internet_calls_test.dart --name 'direct 190.*(forced|onion|hot)'
+          flutter test --no-pub test/internet_calls_test.dart --name 'direct 190.*(forced|onion|hot)|241 protected profiles'
       - name: Offline Tor ADD_ONION and DEL_ONION
         if: always()
         run: |

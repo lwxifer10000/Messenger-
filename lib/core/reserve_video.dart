@@ -413,6 +413,7 @@ extension _ReserveVideo on SimplexCalls {
       fire(visual.dial(msg['onion'], msg['token']));
       return;
     }
+    if (s.torTest || _core.privateOnlineCalls) return;
     final id = msg['trial'], sdp = msg['sdp'];
     if (id is! String || !RegExp(r'^[a-f0-9]{24}$').hasMatch(id) ||
         sdp is! String || !_validSdp(s.peer, sdp) || !_usingReserve(s)) {
@@ -440,7 +441,7 @@ extension _ReserveVideo on SimplexCalls {
 
   // Never tear down a working reserve channel to test a new route.
   void _tryDirect(_RtcSession s, {String? id, String? offer}) {
-    if (s.torTest || !_usingReserve(s) || !available(s.peer) || s.trial != null ||
+    if (s.torTest || _core.privateOnlineCalls || !_usingReserve(s) || !available(s.peer) || s.trial != null ||
         _core.state.call?.status != 'active' || s.caller != (offer != null) ||
         s.trialClock.elapsedMilliseconds - s.lastTrial <
             (s.trialGeneration == _core.internet.generation ? 15000 : 4000)) {

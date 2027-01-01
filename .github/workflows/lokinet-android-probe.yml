@@ -1,0 +1,55 @@
+name: Lokinet Android eligibility probe
+on:
+  workflow_dispatch:
+  push:
+    branches: ['build/messenger-smp-241-lokinet-lab']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    steps:
+      - name: Fetch exact upstream release source
+        run: |
+          set -euo pipefail
+          commit=90f2fde60009691cfe58eb5b8d90fc4a71c18347
+          git init "$RUNNER_TEMP/lokinet"
+          git -C "$RUNNER_TEMP/lokinet" remote add origin https://github.com/oxen-io/lokinet.git
+          git -C "$RUNNER_TEMP/lokinet" fetch --depth=1 origin "$commit"
+          git -C "$RUNNER_TEMP/lokinet" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/lokinet" rev-parse HEAD)" = "$commit"
+          git -C "$RUNNER_TEMP/lokinet" submodule update --init --recursive
+      - name: Compile upstream Android JNI (not included in Messenger)
+        env:
+          ABIS: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential cmake autoconf automake libtool pkg-config libtool-bin ninja-build gettext python3 unzip zip
+          export NDK="${ANDROID_NDK_LATEST_HOME:?Android NDK required}"
+          bash "$RUNNER_TEMP/lokinet/contrib/android-configure.sh" "$RUNNER_TEMP/lokinet" "$RUNNER_TEMP/lokinet-build" -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON
+          make -C "$RUNNER_TEMP/lokinet-build" "$ABIS" -j2
+      - name: Inspect JNI ELF and page alignment
+        env:
+          ABIS: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          binary="$RUNNER_TEMP/lokinet-build/out/$ABIS/liblokinet-android.so"
+          test -s "$binary"
+          sha256sum "$binary"
+          readelf -h "$binary"
+          readelf -d "$binary"
+          readelf -Ws "$binary" | grep -E 'JNI_OnLoad|Java_' > "$RUNNER_TEMP/lokinet-jni.txt"
+          cat "$RUNNER_TEMP/lokinet-jni.txt"
+          python3 - "$binary" <<'PY'
+          import subprocess, sys
+          headers = subprocess.check_output(['readelf', '-lW', sys.argv[1]], text=True)
+          segments = [row.split() for row in headers.splitlines() if row.strip().startswith('LOAD ')]
+          assert segments and all(int(row[-1], 16) >= 16384 for row in segments), '16 KiB ELF alignment required'
+          PY
+          echo 'Native compilation is not evidence of overlay reachability, leak resistance, packaging compatibility or production readiness.'

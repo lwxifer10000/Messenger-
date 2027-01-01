@@ -262,6 +262,7 @@ void main() {
     RtcLink Function()? rtc,
     TorGateway? gateway,
     bool verified = false,
+    bool strict = false,
     RelayDial? callDial,
   }) async {
     final mesh = verified ? _VerifiedAlertMesh() : _AlertMesh();
@@ -271,7 +272,7 @@ void main() {
       notifier: (_) {},
       timing: {...timing, 'callHold': 300, 'callRing': 8000},
       relayAdapter: callDial == null ? null : FixtureAdapter(callDial),
-      legacyRouteAdapters: callDial == null,
+      legacyRouteAdapters: !strict && callDial == null,
       mobileFactory: client == null ? null : () async => client,
       rtcFactory: rtc,
       torGateway: gateway ?? (client is Mailbox ? MailboxGateway() : null),
@@ -727,6 +728,65 @@ void main() {
     await call();
     a.core.hangUp();
   }, timeout: const Timeout(Duration(seconds: 65)));
+
+  for (final profiles in [
+    (SecurityProfile.balanced, SecurityProfile.maximum),
+    (SecurityProfile.maximum, SecurityProfile.balanced),
+  ]) {
+    test('241 protected profiles interoperate without any direct RTC: $profiles', () async {
+      final x = torCallHarness(), y = torCallHarness();
+      final left = _LoopRtc(), right = _LoopRtc();
+      left.other = right;
+      right.other = left;
+      a = await make('Ada', voiceA, cameraA, client: x.client,
+          rtc: () => left, gateway: x.gateway, strict: true);
+      b = await make('Mar', voiceB, cameraB, client: y.client,
+          rtc: () => right, gateway: y.gateway, strict: true);
+      connect(a.mesh, b.mesh);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      await waitFor(() => a.state.outbox.isEmpty);
+      final proxy = AudioProxy();
+      await proxy.start();
+      addTearDown(proxy.close);
+      for (final (u, other, side, remote, profile) in [
+        (a, b, x, y, profiles.$1), (b, a, y, x, profiles.$2),
+      ]) {
+        u.mesh.offline = true;
+        u.mesh.emit('neighbor', {'node': other.mesh.node, 'up': false});
+        network(u, 'mobile', 2);
+        side.box
+          ..linked = true
+          ..other = remote.box;
+        await u.core.db.put('kv', 'smpFallback/${u.id}/${other.id}', {'conn': 1});
+        u.core.rtc.audioControl = proxy;
+        await u.core.changeSecurityProfile(profile);
+        await u.core.mobile.enable(await u.core.mobile.policy());
+        await waitFor(() => u.core.mobile.torReady && u.core.mobile.available(other.id));
+        expect(u.core.privateOnlineCalls, true);
+        expect(u.core.rtc.directReady(other.id), false);
+        expect(u.core.rtc.reserveReady(other.id), true);
+        u.core.rtc.approveDirectCall = (_) async => false;
+      }
+      await a.core.startVideoCall(b.id);
+      await waitFor(() => b.state.call?.status == 'ringing', 5000);
+      await b.core.acceptCall();
+      await waitFor(() => a.state.call?.status == 'active' &&
+          b.state.call?.status == 'active', 12000);
+      expect(left.started || right.started, false);
+      expect(a.state.call?['torTest'], true);
+      expect(b.state.call?['torTest'], true);
+      voiceA.say(7);
+      voiceB.say(8);
+      await waitFor(() => voiceB.played.contains(7) && voiceA.played.contains(8));
+      final message = await a.core.sendText(b.id, 'Protected message');
+      await waitFor(() => message.status == 'delivered', 10000);
+      expect(message['deliveredViaTor'], true);
+      proxy.expectHangup();
+      a.core.hangUp();
+      await waitFor(() => b.state.call == null || b.state.call?.status == 'ended');
+    });
+  }
 
   for (final mode in ['allow', 'decline', 'tls', 'hot', 'hotOneSided', 'onion', 'onionAckLoss', 'forced', '236 lost onion offer', 'forcedOffline', '227 video recovery', '230 delayed video EOF']) {
   test(

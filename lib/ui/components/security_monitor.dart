@@ -159,7 +159,7 @@ class _Monitor extends StatelessWidget {
     final radio = !online || incomplete
         ? 0
         : ids.where(core.recentRadioPeer).length;
-    final directCall = !online || incomplete
+    final directCall = !online || incomplete || core.privateOnlineCalls
         ? 0
         : ids.where((p) => core.rtc.options(p)?.direct == true).length;
     String count(int n) => '$n / ${ids.length}';
@@ -461,7 +461,7 @@ class _ConnectionCheckState extends State<_ConnectionCheck> {
                   m.undelivered?.contains(id) == true).take(5).indexed)
                 '${t("pending213", {"n": index + 1})} · ${t(relay.pendingReason(id, msg))}',
               if (relay.frequentWakes) t('wake213'),
-              if (route == 'pair212' && rtc.options(id)?.direct == true)
+              if (route == 'pair212' && !core.privateOnlineCalls && rtc.options(id)?.direct == true)
                 t('signal214')
               else ...[
                 t(rtc.directReady(id) ? 'd209P2P' : 'rtcOff'),

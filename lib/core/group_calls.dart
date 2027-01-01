@@ -110,6 +110,7 @@ class _Room {
   // An invitation, recording vote or a local Wi-Fi join is not IP consent.
   final directApproved = <String>{};
   final onionPeers = <String>{};
+  final onionOnlyPeers = <String>{};
   bool routeApproved(String peer) =>
       configs[peer]?.direct != true ||
       (online && directApproved.contains(peer));
@@ -126,6 +127,7 @@ class _Room {
     diagnostics.drop(members.indexOf(p));
     directApproved.remove(p);
     onionPeers.remove(p);
+    onionOnlyPeers.remove(p);
     routes.remove(p);
     links.remove(p)?.close();
     peers.remove(p);
@@ -458,6 +460,7 @@ class GroupCalls extends ChangeNotifier {
     final key = r.sent.putIfAbsent(peer, () => random(32));
     fire(_send(r, peer, 'join', {'key': b64(key),
       if (r.online && r.directApproved.contains(peer)) 'onionGroup': 1,
+      if (r.online && _core.privateOnlineCalls) 'onionOnly241': 1,
       if (retry) 'retry': true}));
   }
 
@@ -945,6 +948,7 @@ class GroupCalls extends ChangeNotifier {
         r.received[from] = key;
         if (online && m['onionGroup'] == 1 && r.directApproved.contains(from)) {
           r.onionPeers.add(from);
+          if (m['onionOnly241'] == 1) r.onionOnlyPeers.add(from);
         }
         if (m['move'] == 1 && _canMove(r, from)) {
           r.routes[from] = _GroupRoutes();

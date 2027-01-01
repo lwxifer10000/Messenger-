@@ -1,0 +1,72 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ripplo/simplex/transport_policy.dart';
+import 'package:ripplo/core/call_manager.dart' show onionVoiceBitrate;
+
+void main() {
+  test('241 Maximum Privacy never selects Lokinet or a direct route', () {
+    const policy = OnlineTransportPolicy(TransportProfile.maximum);
+    const ready = LokinetReadiness(
+      nativeVerified: true, exitVerified: true, peerVerified: true,
+    );
+    for (final purpose in TransportPurpose.values) {
+      expect(policy.select(purpose, torVerified: false, lokinet: ready,
+          directConsent: true, directReady: true), isNull);
+      expect(policy.select(purpose, torVerified: true, lokinet: ready,
+          directConsent: true, directReady: true), PrivateTransport.tor);
+    }
+    expect(policy.permitsDirectInternetMedia(directConsent: true), isFalse);
+  });
+
+  test('241 Balanced distinguishes verified exit, media and Tor fallback', () {
+    const policy = OnlineTransportPolicy(TransportProfile.balanced);
+    const exit = LokinetReadiness(
+      nativeVerified: true, exitVerified: true, peerVerified: false,
+    );
+    const call = LokinetReadiness(
+      nativeVerified: true, exitVerified: false, peerVerified: true,
+    );
+    const unverified = LokinetReadiness(
+      nativeVerified: false, exitVerified: true, peerVerified: true,
+    );
+    for (final purpose in TransportPurpose.values) {
+      expect(policy.select(purpose, torVerified: true, lokinet: unverified,
+          directConsent: true, directReady: true), PrivateTransport.tor);
+      expect(policy.select(purpose, torVerified: false, lokinet: unverified,
+          directConsent: true, directReady: true), isNull);
+    }
+    for (final purpose in [TransportPurpose.messaging, TransportPurpose.files]) {
+      expect(policy.select(purpose, torVerified: true, lokinet: exit),
+          PrivateTransport.lokinet);
+      expect(policy.select(purpose, torVerified: false, lokinet: call), isNull);
+    }
+    expect(policy.select(TransportPurpose.media, torVerified: true, lokinet: call),
+        PrivateTransport.lokinet);
+    expect(policy.select(TransportPurpose.media, torVerified: true, lokinet: exit),
+        PrivateTransport.tor);
+    expect(policy.select(TransportPurpose.signaling, torVerified: false, lokinet: exit),
+        isNull);
+  });
+
+  test('241 Performance requires explicit consent for direct Internet media', () {
+    const policy = OnlineTransportPolicy(TransportProfile.performance);
+    expect(policy.select(TransportPurpose.media, torVerified: true,
+        directReady: true), PrivateTransport.tor);
+    expect(policy.select(TransportPurpose.media, torVerified: true,
+        directReady: true, directConsent: true), PrivateTransport.direct);
+    expect(policy.select(TransportPurpose.messaging, torVerified: false,
+        directReady: true, directConsent: true), isNull);
+  });
+
+  test('241 audio bitrate uses evidence and reduces immediately under pressure', () {
+    int rate({bool weak = false, bool heard = true, int rtt = 100, int? jitter = 20}) =>
+        onionVoiceBitrate(weak: weak, heard: heard, rttMs: rtt, jitterMs: jitter);
+    expect(rate(weak: true), 12000);
+    expect(rate(heard: false), 16000);
+    expect(rate(rtt: 0), 16000);
+    expect(rate(jitter: null), 16000);
+    expect(rate(rtt: 680), 16000);
+    expect(rate(rtt: 200, jitter: 90), 16000);
+    expect(rate(rtt: 350, jitter: 50), 20000);
+    expect(rate(), 24000);
+  });
+}

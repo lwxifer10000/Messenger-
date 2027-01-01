@@ -6,6 +6,7 @@ import '../routing/private_routes.dart';
 import '../routing/delivery_speed.dart';
 import '../simplex/onion.dart';
 import '../simplex/tor.dart';
+import '../simplex/transport_policy.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart' show ChangeNotifier, listEquals;
 import 'group_media.dart';
@@ -468,6 +469,10 @@ abstract class _Base {
     final Object alerts = mesh;
     calls = Calls(
       directConfig: (peer, node) {
+        // Native media can negotiate independently of the Dart RTC link.
+        // Never allow it to escape a protected Internet call.
+        if (this.state.call?['torTest'] == true ||
+            (privateOnlineCalls && rtc.owns(peer))) return null;
         final contact = contactOf(peer);
         if (contact == null ||
             !canCall(contact) ||
@@ -763,6 +768,21 @@ abstract class _Base {
 
   // Legacy transport adapters remain injectable for compatibility tests.
   final bool legacyRouteAdapters;
+  OnlineTransportPolicy get onlineTransportPolicy => OnlineTransportPolicy(
+    switch (state.settings.profile) {
+      SecurityProfile.performance => TransportProfile.performance,
+      SecurityProfile.balanced => TransportProfile.balanced,
+      SecurityProfile.maximum => TransportProfile.maximum,
+    },
+  );
+  // The retired desktop adapters are used by historical compatibility tests.
+  // Android, iOS and release builds cannot enable them. All production online
+  // media follows the selected profile, never an old direct-route preference.
+  bool get privateOnlineCalls => !legacyRouteAdapters &&
+      onlineTransportPolicy.requiresPrivateMedia;
+  PrivateTransport? get verifiedMessageTransport =>
+      onlineTransportPolicy.select(TransportPurpose.messaging,
+          torVerified: mobile.torReady);
   final TorGateway? torGateway;
   final Future<SimplexChat> Function()? mobileFactory;
   late MobileFallback mobile;
@@ -2905,8 +2925,12 @@ abstract class _Base {
       throw RipploError('call_busy');
     }
     final test = rtc._consumeTest();
-    if (test && !rtc.available(id)) throw RipploError('call_no_link');
-    return calls.start(id, video: video, torTest: test);
+    final ready = rtc.available(id);
+    // Retain genuine nearby/offline calls in Balanced. A ready internet
+    // session uses only the anonymous path; Maximum may never use LAN.
+    final protected = privateOnlineCalls && (ready || state.settings.maximum);
+    if ((test || protected) && !ready) throw RipploError('call_no_link');
+    return calls.start(id, video: video, torTest: test || protected);
   }
 
   bool _canAnswerLocked(String peer) =>
@@ -2936,7 +2960,9 @@ abstract class _Base {
               current.peer == s.peer && current['relayOffer'] == true &&
               !_suspendTraffic && !_delivery.closed &&
               rtc.allowed(s.peer) && rtc.options(s.peer)?.direct == true
-          : await rtc._approve([s.peer]);
+          : s.torTest && privateOnlineCalls
+              ? rtc._anonymousCapable
+              : await rtc._approve([s.peer]);
       if (!identical(s, rtc._session) ||
           state.call?.id != s.id ||
           state.call?.status != 'ringing') {

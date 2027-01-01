@@ -2,7 +2,7 @@ name: Messenger Android device regressions
 on:
   workflow_dispatch:
   push:
-    branches: ['build/messenger-smp-stable-*']
+    branches: ['build/messenger-smp-stable-*', 'build/messenger-smp-241-lokinet-lab']
 permissions:
   contents: read
 concurrency:

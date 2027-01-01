@@ -1,0 +1,49 @@
+# Messenger 0.66.241: privacy transport candidate
+
+This is a non-release development candidate based on the verified v0.66.240 tag.
+The existing SimpleX/Tor engine, keys, contact associations, durable queues and
+XFTP paths remain unchanged.
+
+## Current effective policy
+
+* Balanced and Maximum Privacy: online individual and group media must use the
+  authenticated Tor reserve while Lokinet is unavailable. Direct ICE is refused.
+  Balanced still permits existing local/offline calls. Maximum never uses LAN
+  for calls. Performance retains the existing explicit direct consent.
+* SimpleX signaling, SMP and XFTP continue through the existing Tor gateway.
+* The transport policy models independent Lokinet native, exit and peer
+  readiness. Maximum never selects Lokinet. An unavailable anonymous route
+  means wait/queue rather than a direct Internet connection.
+* Tor bitrate is stepped up only with measured recent authenticated audio
+  RTT and jitter, and reduced upon congestion. The existing video priority,
+  camera/codec behavior and E2EE frame format are retained.
+
+## Blocking conditions before enabling Lokinet
+
+Upstream stable v0.9.14 at
+90f2fde60009691cfe58eb5b8d90fc4a71c18347 documents Android as unsupported;
+its latest published release asset is for Linux amd64 only. The development
+branch has an embedded API, but the ABI and Android route implementation are
+not validated. No native binary or external provider is bundled by this
+candidate; there is no user-entered port or DNS override that could pretend
+to be Lokinet.
+
+The next implementation stage must pin and build the native runtime, verify
+its transitive licenses/source and 16 KiB alignment, and establish a private
+in-app network interface with a fail-closed socket factory. SMP/XFTP must use
+the same entries/contact database, authenticated loopback proxy and SDK
+readback, with no public DNS or direct socket. Enable private SMP message
+routing only after checking actual server compatibility. Public exit
+availability and credentials must be verified; onion-only servers stay on Tor.
+For real-time calls, authenticate per-session .loki endpoint and transport
+capability inside the existing Signal-encrypted offer; only send media
+through the verified embedded transport. On loss, negotiate Tor on both
+endpoints, never direct, without replaying or resending acknowledged messages.
+No change to the Tor-only profile is permitted.
+
+The Android native build probe is independent of the Messenger APK, does not
+publish an artifact, and cannot authorize the runtime even if it builds.
+Real GrapheneOS/Android 17 Wi-Fi, cellular, CGNAT, IP/DNS leak capture, mixed
+profile/device, background, media quality and battery tests remain required.
+Traffic-shape padding, UDP media, FEC negotiation, new Lokinet codec/bitrate
+targets and automated live failover are not implemented in this candidate.

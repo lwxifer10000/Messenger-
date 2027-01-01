@@ -25,6 +25,9 @@ class _GroupLink {
 }
 
 extension _GroupTransport on GroupCalls {
+  bool _privateGroupRoute(_Room r, String peer) =>
+      _core.privateOnlineCalls || r.onionOnlyPeers.contains(peer);
+
   void _clearProposal(_Room r) {
     r.proposalTimer?.cancel();
     r.candidate = null;
@@ -172,6 +175,10 @@ extension _GroupTransport on GroupCalls {
     if (!r.joined || !r.routeApproved(peer)) return;
     final l = r.links.putIfAbsent(peer, _GroupLink.new);
     final ms = r.clock.elapsedMilliseconds;
+    if (_privateGroupRoute(r, peer) && l.rtc != null) {
+      l.close();
+      stopRecording();
+    }
     if (l.open) {
       if (!r.live) return;
       // Local traffic must not mask a dead standby WebRTC channel.
@@ -188,6 +195,15 @@ extension _GroupTransport on GroupCalls {
       if (ms - l.attempt < 32000) return;
       l.close();
       l.attempts = 0;
+    }
+    if (_privateGroupRoute(r, peer)) {
+      // No direct ICE candidate collection, even when a peer has not
+      // advertised onion support. Wait for the authenticated capability.
+      if (_leader(r, peer) && r.onionPeers.contains(peer) &&
+          ms - l.attempt >= 7000) {
+        _groupOnion(r, peer, l, l.revision + 1);
+      }
+      return;
     }
     if (_leader(r, peer) && r.onionPeers.contains(peer) && l.attempts > 0) {
       if (ms - l.attempt < 7000) return;
@@ -224,6 +240,7 @@ extension _GroupTransport on GroupCalls {
       }
       return;
     }
+    if (_privateGroupRoute(r, peer)) return;
     if (_leader(r, peer)) {
       if (rev != l.revision || l.onion != null) return;
       if (m['retry'] == true) {
@@ -260,7 +277,7 @@ extension _GroupTransport on GroupCalls {
     int rev,
     String? offer,
   ) {
-    if (!_valid(r) ||
+    if (_privateGroupRoute(r, peer) || !_valid(r) ||
         !r.joined ||
         !r.routeApproved(peer) ||
         !_core.rtc.available(peer) ||
@@ -282,6 +299,7 @@ extension _GroupTransport on GroupCalls {
         : _core.rtc._create!();
     bool current() =>
         l.rtc == link &&
+        !_privateGroupRoute(r, peer) &&
         _valid(r) &&
         r.links[peer] == l &&
         (r.online || _adaptive(r, peer));
