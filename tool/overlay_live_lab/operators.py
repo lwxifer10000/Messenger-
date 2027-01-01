@@ -50,14 +50,17 @@ if len(SECRET) != 32:
     raise ValueError("invalid test secret")
 
 
-def ticket(index):
-    return hmac.digest(SECRET, b"public-fixture-v1" + bytes([index]), "sha256")
+def ticket(index, attempt=0):
+    return hmac.digest(SECRET, b"public-fixture-v1" + bytes([index, attempt]), "sha256")
 
 
 def destination(protocol, request):
     for i, (kind, _, _, onion) in enumerate(PRESETS):
-        if kind == protocol and hmac.compare_digest(request, ticket(i)):
-            return i, onion.encode(), 5223 if kind == "smp" else 443
+        if kind != protocol:
+            continue
+        for attempt in range(3):
+            if hmac.compare_digest(request, ticket(i, attempt)):
+                return i, onion.encode(), 5223 if kind == "smp" else 443
     raise ValueError("unknown service")
 
 
@@ -88,9 +91,9 @@ async def gateway():
             async with asyncio.timeout(100):
                 token = await asyncio.wait_for(reader.readexactly(32), 8)
                 index, onion, port = destination(protocol, token)
-                if index in used:
+                if token in used:
                     raise ValueError("duplicate")
-                used.add(index)
+                used.add(token)
                 remote, other = await asyncio.open_unix_connection(ROOT / "tor.sock")
                 await connect_tor(remote, other, onion, port)
                 writer.write(b"\x01")
@@ -127,13 +130,13 @@ def check(s, expected):
         raise ConnectionError("proxy refused")
 
 
-def probe(mode, i):
+def probe(mode, i, attempt):
     from OpenSSL import SSL, crypto
     kind, fingerprint, host, _ = PRESETS[i]
     pin = base64.urlsafe_b64decode(fingerprint)
     start = time.monotonic()
     with socket.socket(socket.AF_UNIX) as sock:
-        sock.settimeout(90)
+        sock.settimeout(24)
         sock.connect(str(ROOT / (mode + ".sock")))
         sock.sendall(b"\x05\x01\x02")
         check(sock, b"\x05\x02")
@@ -145,7 +148,7 @@ def probe(mode, i):
         sock.sendall(b"\x05\x01\x00\x01\x7f\x00\x00\x01" + port.to_bytes(2,"big"))
         check(sock, b"\x05\x00\x00\x01")
         read(sock, 6)
-        sock.sendall(ticket(i))
+        sock.sendall(ticket(i, attempt))
         check(sock, b"\x01")
         # No application data. Independently validate the complete TLS chain
         # against the exact operator CA pin before reporting any success.
@@ -153,10 +156,22 @@ def probe(mode, i):
         ctx.set_min_proto_version(SSL.TLS1_2_VERSION)
         if kind == "xftp":
             ctx.set_alpn_protos([b"h2"])
-        sock.setblocking(True)
+        import select
+        sock.setblocking(False)
         tls = SSL.Connection(ctx, sock)
         tls.set_connect_state()
-        tls.do_handshake()
+        deadline = time.monotonic() + 24
+        while True:
+            try:
+                tls.do_handshake()
+                break
+            except SSL.WantReadError:
+                readers, writers = [sock], []
+            except SSL.WantWriteError:
+                readers, writers = [], [sock]
+            left = deadline - time.monotonic()
+            if left <= 0 or not any(select.select(readers, writers, [], left)):
+                raise TimeoutError("TLS handshake timeout")
         chain = tls.get_peer_cert_chain()
         if not chain or len(chain) < 2:
             raise ValueError("operator CA missing")
@@ -175,6 +190,8 @@ def probe(mode, i):
 def test_policy():
     if len(PRESETS) != 29 or len(set(ticket(i) for i in range(29))) != 29:
         raise ValueError("preset count")
+    if len({ticket(i, a) for i in range(len(PRESETS)) for a in range(3)}) != 87:
+        raise ValueError("ticket reuse")
     for i, (protocol, pin, _, onion) in enumerate(PRESETS):
         if len(onion) != 62 or not onion.endswith(".onion") or len(base64.urlsafe_b64decode(pin)) != 32:
             raise ValueError("invalid preset")
@@ -194,7 +211,18 @@ if __name__ == "__main__":
     if sys.argv[1] == "gateway":
         asyncio.run(gateway())
     elif sys.argv[1] in ("veilid", "lokinet"):
-        probe(sys.argv[1], int(sys.argv[2]))
+        from OpenSSL import SSL
+        index = int(sys.argv[2])
+        for attempt in range(3):
+            try:
+                probe(sys.argv[1], index, attempt)
+                break
+            except (ConnectionError, TimeoutError, SSL.SysCallError) as error:
+                print("transport failure", PRESETS[index][2], attempt + 1,
+                      type(error).__name__, flush=True)
+                if attempt == 2:
+                    raise
+                time.sleep(2 ** (attempt + 1))
     elif sys.argv[1] == "count":
         print(len(PRESETS))
     elif sys.argv[1] != "test":

@@ -163,7 +163,7 @@ if [[ "${OPERATOR_PROBE:-}" == 1 ]]; then
         sudo ip netns exec mlsdk runuser -u "$runner" -- env \
             OVERLAY_LAB_ROOT="$root" OVERLAY_LAB_TOKEN="$OVERLAY_LAB_TOKEN" \
             MESSENGER_LAB_AUTH_USER="$MESSENGER_LAB_AUTH_USER" MESSENGER_LAB_AUTH_PASS="$MESSENGER_LAB_AUTH_PASS" \
-            timeout 105 /usr/bin/python3 "$repo/tool/overlay_live_lab/operators.py" "$mode" "$index" || result=1
+            timeout 175 /usr/bin/python3 "$repo/tool/overlay_live_lab/operators.py" "$mode" "$index" || result=1
     done
     sleep 4
     tail -10 "$root/servers.log"
