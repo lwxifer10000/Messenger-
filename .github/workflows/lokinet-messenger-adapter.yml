@@ -34,6 +34,7 @@ jobs:
       - name: Verify native callback deadline and single completion
         run: |
           set -euo pipefail
+          bash -n tool/lokinet_c_api_live/android-peer.sh
           g++ -std=c++17 -Wall -Wextra -Werror -pthread tool/lokinet_c_api_lab/bounded_result_test.cpp -o "$RUNNER_TEMP/bounded-result-test"
           "$RUNNER_TEMP/bounded-result-test"
       - name: Fetch and verify exact Lokinet source and C API isolation fix
