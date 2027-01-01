@@ -32,9 +32,14 @@ export TEST_SMP_FILE="$root/smp.addr"
 run_case() {
   flutter test --no-pub -j 1 --reporter expanded test/simplex_test.dart --plain-name 'Messenger through native SimpleX'
 }
-python3 tool/simplex/loopback_socks.py &
+if [[ -n "${MESSENGER_LAB_PACKET_PROXY:-}" ]]; then
+  test -x "$MESSENGER_LAB_PACKET_PROXY"
+  "$MESSENGER_LAB_PACKET_PROXY" --isolated-fixture &
+else
+  python3 tool/simplex/loopback_socks.py &
+fi
 proxy=$!
-trap 'kill "$proxy" || true' EXIT
+trap 'kill "$proxy" 2>/dev/null || true; wait "$proxy" 2>/dev/null || true' EXIT
 for _ in {1..50}; do
   if ss -ltn | grep -q ":9150 "; then break; fi
   sleep .1
@@ -53,3 +58,11 @@ echo 'Receipt recovery after restart'
 flutter test --no-pub -j 1 --reporter expanded tool/simplex/receipt_restart_test.dart
 echo 'Native SMP call signaling, synthetic audio and video'
 TEST_CALL_SMP=1 flutter test --no-pub -j 1 --reporter expanded test/internet_calls_test.dart --plain-name 'recent calls with native SMP'
+
+# The alternative fixture must report actual bidirectional virtual TCP bytes
+# for both protocols. Keep the existing default loopback path unchanged.
+if [[ -n "${MESSENGER_LAB_PACKET_PROXY:-}" ]]; then
+  kill -TERM "$proxy"
+  wait "$proxy"
+  trap - EXIT
+fi

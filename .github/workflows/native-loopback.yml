@@ -54,3 +54,43 @@ jobs:
           build/tor/usr/bin/tor --version
           PYTHONPATH=tool/simplex python3 -c 'from check_tor_offline import check;check("build/tor/usr/bin/tor","webtunnel",["webtunnel [2001:db8::1]:443 "+"A"*40+" url=https://example.org/path ver=0.0.1"])'
 
+
+  packet-stack-loopback:
+    if: github.ref == 'refs/heads/build/messenger-smp-241-lokinet-lab'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Fetch pinned userspace TCP/IP stack and compile lab fixture
+        working-directory: tool/lokinet_exit_lab
+        env:
+          GOTOOLCHAIN: local
+          GOSUMDB: sum.golang.org
+          GOPROXY: https://proxy.golang.org
+        run: |
+          set -euo pipefail
+          go version
+          go mod download
+          go mod verify
+          go build -mod=readonly -o "$RUNNER_TEMP/lokinet-packet-proxy" .
+          go test -mod=readonly -c -o "$RUNNER_TEMP/lokinet-packet-test" .
+          git diff --exit-code -- go.mod go.sum
+      - name: Real userspace TCP and public destination rejection, no network namespace routes
+        run: |
+          sudo unshare -n bash -c 'ip link set lo up; test -z "$(ip route)"; exec runuser -u "$1" -- "$2" -test.v -test.timeout=90s' _ "$(id -un)" "$RUNNER_TEMP/lokinet-packet-test"
+      - name: Fetch pinned SimpleX packages and prewarm Flutter
+        run: |
+          mkdir -p "$RUNNER_TEMP/packet-mail"
+          bash tool/simplex/fetch_loopback.sh "$RUNNER_TEMP/packet-mail"
+          flutter pub get --enforce-lockfile
+          flutter test --no-pub test/delivery_plan_test.dart
+      - name: Actual SimpleX SMP and XFTP through the isolated userspace packet path
+        run: |
+          sudo unshare -n bash -c 'ip link set lo up; exec runuser -u "$1" -- env PATH="$2" HOME="$3" FLUTTER_ROOT="$4" CI=true MESSENGER_LAB_PACKET_PROXY="$6" bash tool/simplex/loopback.sh "$5"' _ "$(id -un)" "$PATH" "$HOME" "$FLUTTER_ROOT" "$RUNNER_TEMP/packet-mail" "$RUNNER_TEMP/lokinet-packet-proxy"
