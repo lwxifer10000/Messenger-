@@ -49,6 +49,7 @@ jobs:
           sparse-checkout: tool/lokinet_c_api_lab
       - name: Prepare call-only Rust entry points
         run: |
+          bash tool/private_calls/test/check.sh .native/loki/tool/lokinet_c_api_lab
           mkdir -p "$RUNNER_TEMP/private-jni/$ABIS"
           echo "PRIVATE_JNI=$RUNNER_TEMP/private-jni" >> "$GITHUB_ENV"
           cp tool/private_calls/lib.rs .native/veilid/tool/veilid_android_runtime/src/lib.rs
@@ -109,7 +110,7 @@ jobs:
           git -C "$src" submodule update --init --recursive
           python3 .native/loki/tool/lokinet_c_api_lab/patch_upstream.py "$src"
           git -C "$src" diff --check
-      - name: Build patched embedded C ABI and actual peer fixture for Android
+      - name: Build Lokinet and Messenger call adapter for Android
         run: |
           set -euo pipefail
           unset ABI

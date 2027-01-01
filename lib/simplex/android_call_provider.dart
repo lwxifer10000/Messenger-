@@ -20,7 +20,7 @@ OverlayCallProvider? androidCallProvider() =>
     const bool.fromEnvironment('MESSENGER_PRIVATE_CALLS') && Platform.isAndroid
     ? _AndroidCalls() : null;
 
-class _AndroidCalls implements OverlayCallProvider {
+class _AndroidCalls implements PendingCallProvider {
   final _drivers = <PrivateTransport, _Io>{};
 
   @override
@@ -38,6 +38,18 @@ class _AndroidCalls implements OverlayCallProvider {
     } catch (_) { return false; }
   }
 
+  final _pending = <(String, String, String, PrivateTransport), _Session>{};
+
+  @override
+  void cancelPending(String callId, String peer, String generation) {
+    for (final entry in _pending.entries.toList()) {
+      final key = entry.key;
+      if (key.$1 == callId && key.$2 == peer && key.$3 == generation) {
+        _pending.remove(key)?.revoke();
+      }
+    }
+  }
+
   @override
   Future<OverlayCallReservation?> reserve(PrivateTransport transport, {
     required String callId, required String peer, required String generation,
@@ -46,14 +58,20 @@ class _AndroidCalls implements OverlayCallProvider {
         !OverlayCallNegotiation.validGeneration(generation) || !ready(transport)) {
       return null;
     }
-    final dir = await _channel.invokeMethod<String>('prepare', transport.name)
-        .timeout(const Duration(seconds: 1));
-    if (dir == null || !dir.startsWith('/')) { return null; }
+    final key = (callId, peer, generation, transport);
+    if (_pending.containsKey(key)) { return null; }
     final session = _Session(transport, _drivers[transport]!);
+    _pending[key] = session;
     try {
-      if (await session.start(dir)) { return session; }
+      final dir = await _channel.invokeMethod<String>('prepare', transport.name)
+        .timeout(const Duration(seconds: 1));
+      if (dir != null && dir.startsWith('/') && await session.start(dir)) {
+        return session;
+      }
     } catch (_) {
       // The coordinator keeps Tor active on any native failure.
+    } finally {
+      if (identical(_pending[key], session)) { _pending.remove(key); }
     }
     session.revoke();
     return null;
@@ -92,10 +110,10 @@ class _Session implements OverlayCallReservation, OverlayMediaDatagrams {
 
   Future<int> _wait(int op) async {
     final elapsed = Stopwatch()..start();
-    while (live && elapsed.elapsedMilliseconds < 6500) {
+    while (live && elapsed.elapsedMilliseconds < (op == 1 ? 90000 : 12500)) {
       final result = _op(op);
       if (result != 0) { return result; }
-      await Future<void>.delayed(const Duration(milliseconds: 25));
+      await Future<void>.delayed(Duration(milliseconds: op == 1 ? 200 : 25));
     }
     return -1;
   }

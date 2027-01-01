@@ -55,7 +55,27 @@ OverlayCallNegotiation negotiation(Provider p, TransportProfile profile, bool ca
   OverlayCallNegotiation(provider: p, profile: profile, callId: 'call', peer: 'peer',
     caller: caller, current: current ?? () => true, timeout: timeout);
 
+class Pending extends Provider implements PendingCallProvider {
+  final cancelled = <String>[];
+  @override
+  void cancelPending(String callId, String peer, String generation) {
+    cancelled.add('$callId/$peer/$generation');
+  }
+}
+
 void main() {
+  test('closing during parallel native startup cancels only this call', () async {
+    final p = Pending()..barrier = Completer<OverlayCallReservation?>();
+    final n = negotiation(p, TransportProfile.performance, true);
+    final offer = n.offer(generation);
+    await Future<void>.delayed(Duration.zero);
+    expect(p.reservations, hasLength(2));
+    n.close();
+    n.close();
+    expect(p.cancelled, ['call/peer/$generation']);
+    p.barrier!.complete(null);
+    expect(await offer, isNull);
+  });
   test('private endpoint descriptors reject direct, port and ambiguous forms', () {
     expect(lok.transport, PrivateTransport.lokinet);
     expect(veil.transport, PrivateTransport.veilid);

@@ -66,6 +66,11 @@ abstract interface class OverlayCallProvider {
   });
 }
 
+/// Native startup can outlive a call when a network has no ready paths.
+abstract interface class PendingCallProvider implements OverlayCallProvider {
+  void cancelPending(String callId, String peer, String generation);
+}
+
 /// Caller proposes at most two private endpoints; callee selects the common
 /// profile-compatible transport in canonical preference order. The random
 /// generation is echoed in the answer, and reservations are revoked on any
@@ -129,13 +134,18 @@ class OverlayCallNegotiation {
     _started = true;
     _generation = generation;
     try {
-      for (final route in _allowed) {
-        if (!_valid) break;
-        await _reserve(route);
+      final routes = _allowed;
+      if (provider is PendingCallProvider) {
+        await Future.wait(routes.map(_reserve));
+      } else {
+        for (final route in routes) {
+          if (!_valid) { break; }
+          await _reserve(route);
+        }
       }
       if (!_valid || _local.isEmpty) { close(); return null; }
       return {'generation': generation, 'routes':
-        [for (final local in _local.values) local.endpoint.frame]};
+        [for (final route in routes) if (_local[route] case final local?) local.endpoint.frame]};
     } catch (_) { close(); return null; }
   }
 
@@ -241,6 +251,10 @@ class OverlayCallNegotiation {
   void close() {
     if (_closed) return;
     _closed = true;
+    final pending = provider, generation = _generation;
+    if (pending is PendingCallProvider && generation != null) {
+      try { pending.cancelPending(callId, peer, generation); } catch (_) {}
+    }
     _media?.close();
     _media = null;
     try { _wire?.revoke(); } catch (_) {}

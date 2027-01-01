@@ -31,7 +31,7 @@ struct Session {
         std::unique_ptr<lokinet_context, decltype(release)> ctx(
             lokinet_context_new_in_dir(path.c_str()), release);
         if (!ctx || stop || lokinet_context_start(ctx.get())) return;
-        auto until = std::chrono::steady_clock::now()+15s;
+        auto until = std::chrono::steady_clock::now()+90s;
         while (!stop && lokinet_wait_for_ready(100,ctx.get())) {
             if (std::chrono::steady_clock::now()>until) return;
         }

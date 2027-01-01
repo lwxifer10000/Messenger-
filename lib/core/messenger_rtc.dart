@@ -1198,17 +1198,20 @@ class SimplexCalls {
     s.overlayAttempted = true;
     final candidate = OverlayCallNegotiation(
       provider: _core.overlayCallProvider!,
+      timeout: _core.overlayCallProvider is PendingCallProvider
+          ? const Duration(seconds: 94) : const Duration(seconds: 8),
       profile: _core.onlineTransportPolicy.profile,
       callId: s.id, peer: s.peer, caller: s.caller,
       current: () => _overlayCurrent(s),
     );
     s.overlay = candidate;
+    final maxTicks = candidate.provider is PendingCallProvider ? 235 : 35;
     var ticks = 0;
     s.overlayGuard = Timer.periodic(const Duration(seconds: 1), (_) {
       // Once the media owner starts the proof, its own bounded challenge
       // watchdog owns liveness. Maintain the Tor reserve in either case.
       if (!_overlayCurrent(s) || candidate.retired ||
-          (++ticks >= 35 && !candidate.mediaStarted)) { _retireOverlay(s); }
+          (++ticks >= maxTicks && !candidate.mediaStarted)) { _retireOverlay(s); }
     });
     return candidate;
   }
@@ -1405,7 +1408,11 @@ class SimplexCalls {
     }
     if (s == null || s.peer != peer || s.id != id) return;
     if (kind == 'overlayOffer241' || kind == 'overlayAnswer241') {
-      await _overlaySignal(s, msg);
+      if (_core.overlayCallProvider is PendingCallProvider) {
+        fire(_overlaySignal(s, msg));
+      } else {
+        await _overlaySignal(s, msg);
+      }
       return;
     }
     if (kind == 'answering216') {
