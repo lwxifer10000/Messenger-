@@ -17,8 +17,8 @@ if command -v rustc >/dev/null; then
     sed -n '/^\/\/ Order only waiting packets/,/^struct Session {/ { /^struct Session {/!p; }' "$dir/../session.rs"
   } > "$tmp/outbox.rs"
   rustc --edition=2021 --test "$tmp/outbox.rs" -o "$tmp/outbox"
-  "$tmp/outbox" --exact voice_before_waiting_video | tee "$tmp/result"
-  grep -q '1 passed' "$tmp/result"
+  "$tmp/outbox"  | tee "$tmp/result"
+  grep -q '2 passed' "$tmp/result"
 elif [[ "${GITHUB_ACTIONS:-}" == true ]]; then
   exit 1
 fi

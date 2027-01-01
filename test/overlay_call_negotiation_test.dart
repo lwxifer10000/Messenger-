@@ -26,8 +26,10 @@ class Reservation implements OverlayCallReservation {
   @override final OverlayCallEndpoint endpoint;
   @override bool live = true;
   Wire? wire;
+  int connects = 0;
   Completer<OverlayMediaDatagrams?>? barrier;
   @override Future<OverlayMediaDatagrams?> connect(OverlayCallEndpoint remote) async {
+    connects++;
     if (!live || endpoint.transport != remote.transport) return null;
     if (barrier != null) return barrier!.future;
     return wire = Wire(endpoint.transport);
@@ -78,6 +80,45 @@ class DelayedBackup extends Pending {
 }
 
 void main() {
+  test('parallel bind overlaps native lookup but waits for exact final answer', () async {
+    final p = Pending();
+    final n = negotiation(p, TransportProfile.balanced, true);
+    await n.offer(generation);
+    final r = p.reservations.single;
+    final remote = {...lok.frame, 'endpoint': 'b${lok.value.substring(1)}'};
+    final hint = {'generation': generation, 'selected': remote};
+    n.prepareBind({...hint, 'generation': 'a' * 32});
+    n.prepareBind({'generation': generation, 'selected': veil.frame});
+    expect(r.connects, 0);
+    n.prepareBind(hint);
+    n.prepareBind(hint);
+    await Future<void>.delayed(Duration.zero);
+    expect(r.connects, 1);
+    expect(n.boundTransport, isNull);
+    expect(n.mediaStarted, isFalse);
+    expect(await n.accept({...hint, 'selected': {...remote, 'port': 9999}}), isFalse);
+    expect(await n.accept(hint), isTrue);
+    expect(r.connects, 1);
+    expect(n.boundTransport, PrivateTransport.lokinet);
+    n.close();
+    expect(r.wire!.live, isFalse);
+  });
+
+  test('late parallel bind is revoked when a call ends', () async {
+    final p = Pending();
+    final n = negotiation(p, TransportProfile.balanced, true);
+    await n.offer(generation);
+    final r = p.reservations.single;
+    final barrier = r.barrier = Completer<OverlayMediaDatagrams?>();
+    n.prepareBind({'generation': generation,
+      'selected': {...lok.frame, 'endpoint': 'b${lok.value.substring(1)}'}});
+    n.close();
+    final late = Wire(PrivateTransport.lokinet);
+    barrier.complete(late);
+    await Future<void>.delayed(Duration.zero);
+    expect(late.live, isFalse);
+  });
+
   test('authenticated prepare overlaps publication without binding or duplicating', () async {
     final p = DelayedBackup();
     final n = negotiation(p, TransportProfile.balanced, false);

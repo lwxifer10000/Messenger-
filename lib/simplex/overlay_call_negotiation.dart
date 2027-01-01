@@ -171,13 +171,14 @@ class OverlayCallNegotiation {
         }
       }
       if (!_valid || _local.isEmpty) { close(); return null; }
+      _offered = true;
       return {'generation': generation, 'routes':
         [for (final route in routes) if (_local[route] case final local?) local.endpoint.frame]};
     } catch (_) { close(); return null; }
   }
 
   Future<bool> _bind(OverlayCallReservation local, OverlayCallEndpoint remote) async {
-    final future = local.connect(remote);
+    final future = _dial ?? local.connect(remote);
     try {
       final wire = await future.timeout(timeout);
       if (wire == null) return false;
@@ -214,7 +215,42 @@ class OverlayCallNegotiation {
     _warming = _reserve(PrivateTransport.lokinet);
   }
 
-  Future<Map<String, Object>?> answer(Map<String, dynamic> body) async {
+  // This hint is meaningful only after we offered our own local endpoint.
+  // Cache the native connection privately until the final authenticated
+  // answer confirms exactly the same peer address and port.
+  Future<OverlayMediaDatagrams?>? _dial;
+  OverlayCallEndpoint? _dialTarget;
+  Timer? _dialGuard;
+  bool _offered = false;
+  void prepareBind(Map<String, dynamic> body) {
+    if (!caller || !_offered || _answered || !_valid || _dial != null ||
+        provider is! PendingCallProvider || body['generation'] != _generation) {
+      return;
+    }
+    final endpoint = OverlayCallEndpoint.parse(body['selected']);
+    if (endpoint == null || endpoint.transport != PrivateTransport.lokinet) return;
+    final local = _local[endpoint.transport];
+    if (local == null || !local.live || endpoint.value == local.endpoint.value) return;
+    _dialTarget = endpoint;
+    _dialGuard = Timer(bindBudget(endpoint.transport) + const Duration(seconds: 14), close);
+    _dial = _connectEarly(local, endpoint);
+  }
+
+  Future<OverlayMediaDatagrams?> _connectEarly(
+      OverlayCallReservation local, OverlayCallEndpoint endpoint) async {
+    try {
+      final wire = await local.connect(endpoint);
+      if (!_valid || !local.live || wire?.transport != endpoint.transport) {
+        wire?.revoke();
+        return null;
+      }
+      return wire;
+    } catch (_) { return null; }
+  }
+
+  Future<Map<String, Object>?> answer(Map<String, dynamic> body, {
+    void Function(Map<String, Object>)? binding,
+  }) async {
     final generation = body['generation'], routes = body['routes'];
     if (caller || _started || !_valid || !validGeneration(generation) ||
         (_generation != null && _generation != generation) ||
@@ -246,6 +282,10 @@ class OverlayCallNegotiation {
         if (endpoint == null || !_valid) continue;
         final local = await (pending[route] ?? _reserve(route));
         if (local == null) continue;
+        if (route == PrivateTransport.lokinet && provider is PendingCallProvider &&
+            _valid && local.live && body['parallelBind'] == true) {
+          binding?.call({'generation': _generation!, 'selected': local.endpoint.frame});
+        }
         if (await _bind(local, endpoint)) {
           return {'generation': generation, 'selected': local.endpoint.frame};
         }
@@ -263,7 +303,13 @@ class OverlayCallNegotiation {
     final endpoint = OverlayCallEndpoint.parse(body['selected']);
     final local = endpoint == null ? null : _local[endpoint.transport];
     if (endpoint == null || local == null) return false;
+    final target = _dialTarget;
+    if (target != null && (target.transport != endpoint.transport ||
+        target.value != endpoint.value || target.port != endpoint.port)) {
+      return false;
+    }
     _answered = true;
+    _dialGuard?.cancel();
     try { if (await _bind(local, endpoint)) return true; } catch (_) {}
     close(); return false;
   }
@@ -309,6 +355,11 @@ class OverlayCallNegotiation {
   void close() {
     if (_closed) return;
     _closed = true;
+    _dialGuard?.cancel();
+    final dial = _dial;
+    if (dial != null && _wire == null) {
+      unawaited(dial.then<void>((wire) { wire?.revoke(); }));
+    }
     final pending = provider, generation = _generation;
     if (pending is PendingCallProvider && generation != null) {
       try { pending.cancelPending(callId, peer, generation); } catch (_) {}

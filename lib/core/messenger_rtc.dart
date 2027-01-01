@@ -1232,13 +1232,18 @@ class SimplexCalls {
     if (offer == null || !needed()) return;
     for (var i = 0; i < 3 && needed(); i++) {
       if (candidate.boundTransport != null) return;
-      await _post(s.peer, {'id': s.id, 'k': 'overlayOffer241', ...offer}, needed: needed);
+      await _post(s.peer, {'id': s.id, 'k': 'overlayOffer241',
+        if (candidate.provider is PendingCallProvider) 'parallelBind': true, ...offer}, needed: needed);
       if (i < 2) await Future<void>.delayed(const Duration(seconds: 2));
     }
   }
 
   Future<void> _overlaySignal(_RtcSession s, Map<String, dynamic> msg) async {
     if (!_overlayCurrent(s)) return;
+    if (msg['k'] == 'overlayBind241') {
+      if (s.caller) s.overlay?.prepareBind(msg);
+      return;
+    }
     if (msg['k'] == 'overlayAnswer241') {
       final candidate = s.overlay;
       if (s.caller && candidate != null && await candidate.accept(msg)) {
@@ -1260,7 +1265,11 @@ class SimplexCalls {
     s.overlayReplyPending = true;
     bool needed() => identical(s.overlay, candidate) && _overlayCurrent(s);
     try {
-      final answer = await candidate.answer(msg);
+      final answer = await candidate.answer(msg, binding: (hint) {
+        if (needed()) {
+          fire(_post(s.peer, {'id': s.id, 'k': 'overlayBind241', ...hint}, needed: needed));
+        }
+      });
       if (answer == null || !needed()) return;
       s.overlayAnswer = answer;
       await _post(s.peer, {'id': s.id, 'k': 'overlayAnswer241', ...answer}, needed: needed);
@@ -1329,7 +1338,7 @@ class SimplexCalls {
           'iceFinal',
           'video193', 'direct193', 'reply193',
           'reserve192', 'ack192', 'retry192', 'path192',
-          'overlayPrepare241', 'overlayOffer241', 'overlayAnswer241',
+          'overlayPrepare241', 'overlayOffer241', 'overlayAnswer241', 'overlayBind241',
           'end',
           'decline',
           'resumeRequest',
@@ -1422,7 +1431,7 @@ class SimplexCalls {
       }
       return;
     }
-    if (kind == 'overlayOffer241' || kind == 'overlayAnswer241') {
+    if (kind == 'overlayOffer241' || kind == 'overlayAnswer241' || kind == 'overlayBind241') {
       if (_core.overlayCallProvider is PendingCallProvider) {
         fire(_overlaySignal(s, msg));
       } else {

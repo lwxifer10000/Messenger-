@@ -114,6 +114,25 @@ Future<void> _stop(OverlaySdkRouting route, SimplexChat chat) async {
 }
 
 void main() {
+  test('embedded Tor bridge rejects stale port readback before startup', () async {
+    final backend = _Sdk()..readback = Completer<void>();
+    final engine = await _engine(backend);
+    final route = OverlaySdkRouting();
+    final pending = _start(route, engine, TransportProfile.balanced);
+    for (var i = 0; i < 50 && backend.reads < 2; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(backend.reads, 2);
+    route.invalidate();
+    backend.readback!.complete();
+    await pending;
+    expect(backend.starts, 0);
+    expect(engine.configuredProxyTransport, isNull);
+    await _start(route, engine, TransportProfile.balanced, generation: 2);
+    expect(engine.configuredProxyTransport, PrivateTransport.tor);
+    await _stop(route, engine);
+  });
+
   test('public SDK targets use exact aliases and protocol ports', () {
     expect(publicOperatorRoutes.where((r) => r.file), hasLength(12));
     expect(publicOperatorRoutes.where((r) => !r.file), hasLength(20));

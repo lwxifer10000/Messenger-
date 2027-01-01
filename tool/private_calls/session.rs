@@ -30,6 +30,27 @@ fn voice_before_waiting_video() {
     for i in (8..16).chain(0..8) { assert_eq!(q.pop(), Some(vec![i])); }
     assert!(q.pop().is_none());
 }
+// A failed AppMessage can mean an uncertain delivery. Do not retry
+// ciphertext. Let the existing media proof watchdog decide liveness too.
+#[derive(Default)]
+struct SendHealth(u8);
+impl SendHealth {
+    fn keep(&mut self, permitted: bool, sent: bool) -> bool {
+        if !permitted || self.0 >= 3 { return false; }
+        self.0 = if sent { 0 } else { self.0 + 1 };
+        self.0 < 3
+    }
+}
+#[test]
+fn tolerate_isolated_loss_only() {
+    let mut health = SendHealth::default();
+    for sent in [true,false,false,true,false,false] {
+        assert!(health.keep(true,sent));
+    }
+    assert!(!health.keep(true,false));
+    assert!(!health.keep(true,true));
+    assert!(!SendHealth::default().keep(false,true));
+}
 struct Session {
     id: u64,
     stop: AtomicBool,
@@ -55,6 +76,7 @@ impl Session {
             let (sender,mut receiver)=bind(&api,r.route_id,blob,generation,rx)?;
             self.ready.store(true,Ordering::Release);
             let send_loop=async {
+                let mut health = SendHealth::default();
                 while !self.stop.load(Ordering::Acquire) {
                     let next = self.outbox.lock().unwrap().pop();
                     let Some(bytes) = next else {
@@ -62,8 +84,9 @@ impl Session {
                         self.wake.notified().await;
                         continue;
                     };
-                    if self.stop.load(Ordering::Acquire) ||
-                        !sender.transmit(&generation,bytes,Duration::from_secs(2)).await {break;}
+                    if self.stop.load(Ordering::Acquire) || !sender.scope.permits(&generation) {break;}
+                    let sent = sender.transmit(&generation,bytes,Duration::from_secs(2)).await;
+                    if !health.keep(sender.scope.permits(&generation),sent) {break;}
                 }
             };
             let receive_loop=async {
