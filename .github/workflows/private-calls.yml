@@ -50,7 +50,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          ref: 18941d9098b63efd01989923244b1fc629df5fc5
+          ref: 0539f3b2b1859363d56170e7223476ae99c3aea6
           path: .native/loki
           sparse-checkout: tool/lokinet_c_api_lab
       - name: Prepare call-only Rust entry points

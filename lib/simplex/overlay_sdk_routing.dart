@@ -283,7 +283,10 @@ class OverlaySdkRouting {
           _retired = true;
         }
       } catch (_) {
-        if (public) engine.revokeProxy();
+        if (public) {
+          engine.revokeProxy();
+          _retired = true;
+        }
         rethrow;
       }
     } finally {

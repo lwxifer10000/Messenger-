@@ -18,7 +18,7 @@ if command -v rustc >/dev/null; then
   } > "$tmp/outbox.rs"
   rustc --edition=2021 --test "$tmp/outbox.rs" -o "$tmp/outbox"
   "$tmp/outbox"  | tee "$tmp/result"
-  grep -q '2 passed' "$tmp/result"
+  grep -q '3 passed' "$tmp/result"
 elif [[ "${GITHUB_ACTIONS:-}" == true ]]; then
   exit 1
 fi

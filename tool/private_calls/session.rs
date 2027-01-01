@@ -51,12 +51,37 @@ fn tolerate_isolated_loss_only() {
     assert!(!health.keep(true,true));
     assert!(!SendHealth::default().keep(false,true));
 }
+// Claim exactly one peer, including the interval after take and before ready.
+#[derive(Default)]
+struct RemoteRoute {
+    claimed: bool,
+    blob: Option<Vec<u8>>,
+}
+impl RemoteRoute {
+    fn offer(&mut self, data: &[u8]) -> bool {
+        if self.claimed || data.is_empty() || data.len() > 3072 { return false; }
+        self.claimed = true;
+        self.blob = Some(data.to_vec());
+        true
+    }
+}
+#[test]
+fn one_route_even_during_bind() {
+    let mut r = RemoteRoute::default();
+    assert!(!r.offer(&[]));
+    assert!(!r.offer(&[0;3073]));
+    assert!(r.offer(&[42]));
+    assert!(!r.offer(&[17]));
+    assert_eq!(r.blob.take(), Some(vec![42]));
+    assert!(!r.offer(&[17]));
+    assert!(r.blob.is_none());
+}
 struct Session {
     id: u64,
     stop: AtomicBool,
     ready: AtomicBool,
     local: Mutex<Vec<u8>>,
-    remote: Mutex<Option<Vec<u8>>>,
+    remote: Mutex<RemoteRoute>,
     outbox: Mutex<Outbox>,
     wake: tokio::sync::Notify,
     inbox: Mutex<VecDeque<Vec<u8>>>,
@@ -69,7 +94,7 @@ impl Session {
             if r.blob.is_empty() || r.blob.len()>3072 { return Err(io::Error::other("route size").into()); }
             *self.local.lock().unwrap()=r.blob;
             let blob=loop {
-                if let Some(b)=self.remote.lock().unwrap().take(){break b;}
+                if let Some(b)=self.remote.lock().unwrap().blob.take(){break b;}
                 sleep(Duration::from_millis(10)).await;
             };
             let generation=(self.id as u128).to_be_bytes();
@@ -120,7 +145,7 @@ pub unsafe extern "C" fn messenger_io(id:u64,op:i32,ptr:*mut u8,len:i32,_port:i3
         let Ok(path)=String::from_utf8(buf.to_vec()) else {return -1};
         let s=Arc::new(Session{id,outbox:Mutex::new(Outbox::default()),
             wake:tokio::sync::Notify::new(),stop:AtomicBool::new(false),ready:AtomicBool::new(false),
-            local:Mutex::new(vec![]),remote:Mutex::new(None),inbox:Mutex::new(VecDeque::new())});
+            local:Mutex::new(vec![]),remote:Mutex::new(RemoteRoute::default()),inbox:Mutex::new(VecDeque::new())});
         let worker=s.clone();
         if std::thread::Builder::new().spawn(move || {
             let _=std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -145,8 +170,7 @@ pub unsafe extern "C" fn messenger_io(id:u64,op:i32,ptr:*mut u8,len:i32,_port:i3
         }
         2 if !ready && !buf.is_empty() => {
             let Ok(mut remote)=s.remote.lock() else {return -1};
-            if remote.is_some(){return -1;}
-            *remote=Some(buf.to_vec()); 1
+            if remote.offer(buf) { 1 } else { -1 }
         }
         3 | 7 if ready && (1..=1200).contains(&len) => {
             let Ok(mut q) = s.outbox.lock() else { return -1 };

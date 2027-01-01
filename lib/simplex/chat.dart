@@ -46,7 +46,7 @@ class SimplexChat {
   bool _verifiedProxy = false;
   PrivateTransport? _configuredProxyTransport;
   bool Function()? _proxyCurrent;
-  bool _overlayStartUncertain = false;
+  bool _privateStartUncertain = false;
   PrivateTransport? get configuredProxyTransport =>
       _proxyLive ? _configuredProxyTransport : null;
 
@@ -214,21 +214,22 @@ class SimplexChat {
         filesReady = false;
       }
     }
-    // If an overlay start is dispatched but the result is uncertain, an
+    // If a protected start is dispatched but the result is uncertain, an
     // explicit native stop is still required before another proxy may start.
-    _overlayStartUncertain = _configuredProxyTransport != null &&
-        _configuredProxyTransport != PrivateTransport.tor;
+    _privateStartUncertain = operatorTerms != null ||
+        (_configuredProxyTransport != null &&
+            _configuredProxyTransport != PrivateTransport.tor);
     await _ask('/_start main=on', {'chatStarted', 'chatRunning'});
     running = true;
-    _overlayStartUncertain = false;
+    _privateStartUncertain = false;
   }
 
   Future<void> stop() async {
     revokeProxy();
-    if (!running && !_overlayStartUncertain) return;
+    if (!running && !_privateStartUncertain) return;
     await _ask('/_stop', {'chatStopped'});
     running = false;
-    _overlayStartUncertain = false;
+    _privateStartUncertain = false;
   }
 
   Future<void> network(String transport, {required bool online}) async {
@@ -651,7 +652,7 @@ class SimplexChat {
   Future<void> configureProxy(int? port) async {
     revokeProxy();
     if (operatorTerms != null && port == null) throw StateError('Tor required');
-    if (running || _overlayStartUncertain || (port != null && (port < 1 || port > 65535))) {
+    if (running || _privateStartUncertain || (port != null && (port < 1 || port > 65535))) {
       throw StateError('invalid proxy transition');
     }
     await _configureChecked(SmpProxyConfig.tor(port), () => true);
@@ -669,7 +670,7 @@ class SimplexChat {
     required bool Function() current,
   }) async {
     revokeProxy();
-    if (profile == TransportProfile.maximum || running || _overlayStartUncertain || !current()) {
+    if (profile == TransportProfile.maximum || running || _privateStartUncertain || !current()) {
       throw StateError('invalid protected proxy transition');
     }
     final policy = SmpProxyConfig.lokinet(port, readiness,
@@ -688,7 +689,7 @@ class SimplexChat {
     required bool Function() current,
   }) async {
     revokeProxy();
-    if (profile != TransportProfile.performance || running || _overlayStartUncertain || !current()) {
+    if (profile != TransportProfile.performance || running || _privateStartUncertain || !current()) {
       throw StateError('invalid protected proxy transition');
     }
     final policy = SmpProxyConfig.veilid(port, readiness,

@@ -114,6 +114,31 @@ Future<void> _stop(OverlaySdkRouting route, SimplexChat chat) async {
 }
 
 void main() {
+  for (final profile in TransportProfile.values) {
+    test('uncertain local Tor bridge waits for a confirmed stop on $profile', () async {
+      final backend = _Sdk()..badStart = true;
+      final engine = await _engine(backend);
+      final route = OverlaySdkRouting();
+      await expectLater(_start(route, engine, profile), throwsA(isA<SxException>()));
+      expect(route.needsStop, isTrue);
+      expect(engine.configuredProxyTransport, isNull);
+      backend.badStop = true;
+      await expectLater(engine.stop(), throwsA(isA<SxException>()));
+      await expectLater(engine.configureProxy(9150), throwsStateError);
+      await expectLater(_start(route, engine, profile), throwsStateError);
+      expect(backend.starts, 1);
+      backend.badStop = false;
+      await engine.stop();
+      route.stopped();
+      backend.badStart = false;
+      await _start(route, engine, profile, generation: 2);
+      expect(backend.stops, 2);
+      expect(backend.starts, 2);
+      expect(engine.configuredProxyTransport, PrivateTransport.tor);
+      await _stop(route, engine);
+    });
+  }
+
   test('embedded Tor bridge rejects stale port readback before startup', () async {
     final backend = _Sdk()..readback = Completer<void>();
     final engine = await _engine(backend);
