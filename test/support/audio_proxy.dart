@@ -9,6 +9,8 @@ class AudioProxy implements AudioOnionControl {
   final bool allowReset;
 
   final _cut = <Socket>{};
+  final _blackholed = <Socket>{};
+  int blackholedPackets = 0;
   Socket? _held;
   bool _ending = false;
 
@@ -18,7 +20,9 @@ class AudioProxy implements AudioOnionControl {
     // Linux may report ECONNRESET on read or EPIPE on an in-flight write.
     // Only the two deliberately severed sockets (or explicit teardown)
     // may lose writes. A broken live audio tunnel must still fail the test.
-    if (_cut.contains(socket) || _ending) return code == 104 || code == 32;
+    if (_cut.contains(socket) || _blackholed.contains(socket) || _ending) {
+      return code == 104 || code == 32;
+    }
     return allowReset && code == 104;
   }
 
@@ -31,6 +35,22 @@ class AudioProxy implements AudioOnionControl {
     for (final socket in active) {
       socket.destroy();
     }
+  }
+
+  // Simulate a radio handover that leaves TCP open but silently discards
+  // all media. Newly negotiated sockets remain usable, so the real call
+  // watchdog, not the test, must retire the stale private connection.
+  void blackholeAllMedia() {
+    final active = sockets.where((socket) => !_cut.contains(socket)).toList();
+    expect(active.length, greaterThanOrEqualTo(4));
+    expect(_blackholed, isEmpty);
+    _blackholed.addAll(active);
+  }
+
+  bool _drop(Socket socket) {
+    if (!_blackholed.contains(socket)) return false;
+    blackholedPackets++;
+    return true;
   }
 
   void cutVideo() {
@@ -87,7 +107,7 @@ class AudioProxy implements AudioOnionControl {
       // before a Socket exists. Permit only bounded resets during an
       // explicit fault or teardown; established sockets still use _watch.
       if (error is SocketException && error.osError?.errorCode == 104 &&
-          (_ending || allowReset || _cut.isNotEmpty)) {
+          (_ending || allowReset || _cut.isNotEmpty || _blackholed.isNotEmpty)) {
         expect(++abortedAccepts, lessThanOrEqualTo(4),
             reason: 'Too many aborted accepts in the fault simulator');
         return;
@@ -114,7 +134,7 @@ class AudioProxy implements AudioOnionControl {
     var hello = false;
     await for (final data in socket) {
       if (target != null) {
-        if (identical(_held, socket)) continue;
+        if (identical(_held, socket) || _drop(socket)) continue;
         if (_cut.contains(target)) break;
         target.add(data);
         continue;
@@ -134,7 +154,7 @@ class AudioProxy implements AudioOnionControl {
       // A discarded onion attempt may reset the upstream TCP stream.
       // Forward that disconnect to the client so its real retry logic runs.
       target.listen((data) {
-        if (!_cut.contains(socket)) socket.add(data);
+        if (!_cut.contains(socket) && !_drop(socket)) socket.add(data);
       }, onDone: () {
         if (!identical(_held, socket)) socket.destroy();
       }, cancelOnError: true,

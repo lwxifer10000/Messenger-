@@ -803,7 +803,21 @@ void main() {
         await waitFor(() => proxy.sockets.length >= 4 &&
             a.state.call?['reserveRoute'] == 'Tor · Onion Video' &&
             b.state.call?['reserveRoute'] == 'Tor · Onion Video', 5000);
-        proxy.cutAllMedia();
+        final activeCameras = profiles.$1 == SecurityProfile.balanced;
+        if (activeCameras) {
+          a.core.calls.video!.toggle();
+          await waitFor(() => b.core.calls.video!.remote.value != null, 5000);
+          b.core.calls.video!.toggle();
+          await waitFor(() => a.core.calls.video!.remote.value != null, 5000);
+          expect(cameraA.starts, 1);
+          expect(cameraB.starts, 1);
+          proxy.cutAllMedia();
+        } else {
+          // A half-open path must recover even without a TCP EOF. Neither
+          // user's camera has been approved in this call yet.
+          expect(cameraA.starts + cameraB.starts, 0);
+          proxy.blackholeAllMedia();
+        }
         int connections(User u) =>
             u.core.rtc.torReport?['torConnections'] as int? ?? 0;
         await waitFor(() => connections(a) >= 2 && connections(b) >= 2,
@@ -820,6 +834,23 @@ void main() {
         }
         await waitFor(() => a.state.call?['reserveRoute'] == 'Tor · Onion Video' &&
             b.state.call?['reserveRoute'] == 'Tor · Onion Video', 8000);
+        if (!activeCameras) {
+          expect(proxy.blackholedPackets, greaterThan(0));
+          expect(cameraA.starts + cameraB.starts, 0);
+        }
+        // Verify actual fresh two-way video frames, not just a path label.
+        // Explicitly stop and re-enable cameras to preserve user consent;
+        // the recovered route must not start a previously unused camera.
+        a.core.calls.video!.stop();
+        b.core.calls.video!.stop();
+        await waitFor(() => a.core.calls.video!.remote.value == null &&
+            b.core.calls.video!.remote.value == null &&
+            a.state.call?['reconnecting'] != true &&
+            b.state.call?['reconnecting'] != true, 5000);
+        a.core.calls.video!.toggle();
+        await waitFor(() => b.core.calls.video!.remote.value != null, 5000);
+        b.core.calls.video!.toggle();
+        await waitFor(() => a.core.calls.video!.remote.value != null, 5000);
         expect(a.state.call?.id, session);
         expect(b.state.call?.id, session);
         expect(a.core.rtc.torReport?['mode'], 'Tor only');

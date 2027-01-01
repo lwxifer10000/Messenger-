@@ -118,3 +118,16 @@ unchanged, with no attempt to use direct ICE. Added complete private audio/video
 transport-loss tests in both protected/protected and Performance/protected
 calls, checking restoration of the same call ID, two-way voice, video route,
 SMP delivery and no direct RTC. The stress workflow explicitly selects 241 tests.
+
+### Strengthened full-media recovery verification
+
+The candidate `cb2b3c52` passed all five principal Android/native/communication
+workflows, including 2,283 sharded Flutter tests, 84 targeted, 15 direct RTC
+and 30 stress checks, plus Android emulator instrumentation. The follow-up
+makes the existing two 241 complete media fault simulations more demanding:
+one cuts both tunnels with both cameras sending real test frames; the other
+blackholes all existing sockets without delivering a TCP EOF. New connections
+remain usable. It checks the original call ID, two-way recovered audio, actual
+fresh two-way video frames after explicit camera action, no unsolicited camera
+activation, no new direct ICE or consent, and private message delivery. These
+are simulator assertions, not a physical-device or public-network guarantee.
