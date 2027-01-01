@@ -7,6 +7,7 @@ void main() {
     const policy = OnlineTransportPolicy(TransportProfile.maximum);
     const ready = LokinetReadiness(
       nativeVerified: true, exitVerified: true, peerVerified: true,
+      smpVerified: true, xftpVerified: true, signalingVerified: true,
     );
     for (final purpose in TransportPurpose.values) {
       expect(policy.select(purpose, torVerified: false, lokinet: ready,
@@ -21,6 +22,7 @@ void main() {
     const policy = OnlineTransportPolicy(TransportProfile.balanced);
     const exit = LokinetReadiness(
       nativeVerified: true, exitVerified: true, peerVerified: false,
+      smpVerified: true, xftpVerified: true, signalingVerified: true,
     );
     const call = LokinetReadiness(
       nativeVerified: true, exitVerified: false, peerVerified: true,
@@ -44,7 +46,45 @@ void main() {
     expect(policy.select(TransportPurpose.media, torVerified: true, lokinet: exit),
         PrivateTransport.tor);
     expect(policy.select(TransportPurpose.signaling, torVerified: false, lokinet: exit),
-        isNull);
+        PrivateTransport.lokinet);
+  });
+
+  test('241 a verified media or public exit alone never migrates SimpleX', () {
+    const policy = OnlineTransportPolicy(TransportProfile.balanced);
+    const incomplete = [
+      LokinetReadiness(nativeVerified: true, exitVerified: true, peerVerified: true),
+      LokinetReadiness(nativeVerified: true, exitVerified: true, peerVerified: true,
+          smpVerified: true, signalingVerified: true),
+      LokinetReadiness(nativeVerified: true, exitVerified: true, peerVerified: true,
+          xftpVerified: true, signalingVerified: true),
+      LokinetReadiness(nativeVerified: true, exitVerified: true, peerVerified: true,
+          smpVerified: true, xftpVerified: true),
+      LokinetReadiness(nativeVerified: true, exitVerified: false, peerVerified: true,
+          smpVerified: true, xftpVerified: true, signalingVerified: true),
+    ];
+    for (final readiness in incomplete) {
+      for (final purpose in [
+        TransportPurpose.messaging, TransportPurpose.files, TransportPurpose.signaling,
+      ]) {
+        expect(policy.select(purpose, torVerified: true, lokinet: readiness),
+            PrivateTransport.tor);
+        expect(policy.select(purpose, torVerified: false, lokinet: readiness,
+            directConsent: true, directReady: true), isNull);
+      }
+      expect(() => SmpProxyConfig.lokinet(9151, readiness), throwsStateError);
+    }
+  });
+
+  test('241 Performance preserves Tor even with fully verified Lokinet', () {
+    const policy = OnlineTransportPolicy(TransportProfile.performance);
+    const ready = LokinetReadiness(nativeVerified: true, exitVerified: true,
+        peerVerified: true, smpVerified: true, xftpVerified: true,
+        signalingVerified: true);
+    for (final purpose in TransportPurpose.values) {
+      expect(policy.select(purpose, torVerified: true, lokinet: ready),
+          PrivateTransport.tor);
+      expect(policy.select(purpose, torVerified: false, lokinet: ready), isNull);
+    }
   });
 
   test('241 Performance requires explicit consent for direct Internet media', () {
@@ -76,6 +116,7 @@ void main() {
         throwsStateError);
     final lokinet = SmpProxyConfig.lokinet(9151, const LokinetReadiness(
       nativeVerified: true, exitVerified: true, peerVerified: false,
+      smpVerified: true, xftpVerified: true, signalingVerified: true,
     ));
     final config = lokinet.apply({'hostMode': 'onionViaSocks'});
     expect(config, containsPair('socksProxy', '127.0.0.1:9151'));

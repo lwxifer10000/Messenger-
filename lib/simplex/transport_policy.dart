@@ -7,17 +7,31 @@ enum TransportPurpose { messaging, files, signaling, media }
 
 class LokinetReadiness {
   const LokinetReadiness.unavailable()
-      : nativeVerified = false, exitVerified = false, peerVerified = false;
+      : nativeVerified = false, exitVerified = false, peerVerified = false,
+        smpVerified = false, xftpVerified = false, signalingVerified = false;
   const LokinetReadiness({
     required this.nativeVerified,
     required this.exitVerified,
     required this.peerVerified,
+    this.smpVerified = false,
+    this.xftpVerified = false,
+    this.signalingVerified = false,
   });
 
   final bool nativeVerified, exitVerified, peerVerified;
+  final bool smpVerified, xftpVerified, signalingVerified;
 
-  bool readyFor(TransportPurpose purpose) => nativeVerified &&
-      (purpose == TransportPurpose.media ? peerVerified : exitVerified);
+  // The SimpleX SDK has a shared network config. A successful stream or
+  // one successful protocol probe cannot authorize changing that config.
+  // Validate both data protocols and authenticated mixed-profile signaling
+  // before migrating the engine as one unit; otherwise retain Tor.
+  bool get simplexReady => nativeVerified && exitVerified &&
+      smpVerified && xftpVerified && signalingVerified;
+
+  bool readyFor(TransportPurpose purpose) =>
+      purpose == TransportPurpose.media
+          ? nativeVerified && peerVerified
+          : simplexReady;
 }
 
 /// Tor-only protected profiles never permit direct internet sockets, even
@@ -31,16 +45,17 @@ class OnlineTransportPolicy {
   List<PrivateTransport> preference(TransportPurpose purpose,
       {bool directConsent = false}) {
     if (profile == TransportProfile.maximum) return const [PrivateTransport.tor];
-    // Keep authenticated SMP signaling on Tor until cross-profile routing
-    // has been independently validated.
-    if (purpose == TransportPurpose.signaling) return const [PrivateTransport.tor];
-    return [
-      if (profile == TransportProfile.performance &&
-          purpose == TransportPurpose.media && directConsent)
-        PrivateTransport.direct,
-      PrivateTransport.lokinet,
-      PrivateTransport.tor,
-    ];
+    // Balanced selects the same private route for SMP, XFTP and signaling
+    // only after independent verification. Performance preserves Tor for
+    // SimpleX data, with explicitly consented direct media as an option.
+    if (profile == TransportProfile.performance) {
+      return [
+        if (purpose == TransportPurpose.media && directConsent)
+          PrivateTransport.direct,
+        PrivateTransport.tor,
+      ];
+    }
+    return const [PrivateTransport.lokinet, PrivateTransport.tor];
   }
 
   PrivateTransport? select(TransportPurpose purpose, {
@@ -84,7 +99,7 @@ class SmpProxyConfig {
   factory SmpProxyConfig.lokinet(int port, LokinetReadiness readiness) {
     if (port < 1 || port > 65535 ||
         !readiness.readyFor(TransportPurpose.messaging)) {
-      throw StateError('unverified Lokinet exit');
+      throw StateError('unverified Lokinet SimpleX route');
     }
     return SmpProxyConfig._(port, PrivateTransport.lokinet);
   }

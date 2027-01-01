@@ -10,7 +10,9 @@ XFTP paths remain unchanged.
   authenticated Tor reserve while Lokinet is unavailable. Direct ICE is refused.
   Balanced still permits existing local/offline calls. Maximum never uses LAN
   for calls. Performance retains the existing explicit direct consent.
-* SimpleX signaling, SMP and XFTP continue through the existing Tor gateway.
+* Current runtime: SimpleX signaling, SMP and XFTP continue through the existing Tor gateway.
+  Target Balanced policy: Lokinet + SimpleX for all three as a single verified
+  engine route; Tor is a private fallback, not the primary target.
 * The transport policy models independent Lokinet native, exit and peer
   readiness. Maximum never selects Lokinet. An unavailable anonymous route
   means wait/queue rather than a direct Internet connection.
@@ -131,3 +133,41 @@ remain usable. It checks the original call ID, two-way recovered audio, actual
 fresh two-way video frames after explicit camera action, no unsolicited camera
 activation, no new direct ICE or consent, and private message delivery. These
 are simulator assertions, not a physical-device or public-network guarantee.
+
+## Balanced: Lokinet + SimpleX for messages and files (confirmed requirement)
+
+Balanced must prioritize Lokinet for the existing SimpleX SMP messages and
+XFTP file upload/download, as well as native Lokinet media where independently
+verified. Because call signaling shares the SimpleX SDK networking configuration,
+only migrate the engine together after authenticated signaling interoperation
+with Tor-only peers is established. Performance keeps Tor for SimpleX and
+explicitly consented direct media with Tor reserve; Maximum Privacy stays Tor
+for all online traffic. Do not remove the existing Tor route or force a direct
+connection when a protected path fails. Preserve server descriptors/fingerprints,
+contact identity, persistent queue state, E2EE, receipts and pending file parts.
+
+The pinned stable C ABI additionally exposes `lokinet_outbound_stream` and
+`lokinet_close_stream` in include/lokinet/lokinet_stream.h. The implementation
+uses a QUIC tunnel to a Lokinet identity/ONS name and a local TCP listening
+socket (upstream llarp/quic/tunnel.cpp). The returned listening socket does not
+prove the overlay path is ready; this does not accept arbitrary public SMP or
+XFTP hostnames as Internet exit destinations. The default embedded NullEndpoint
+is not an Internet exit IP stack. Public Lokinet exit operation is documented
+separately (https://lokinet.org/faq); its availability, protocol compatibility,
+DNS, ports and access policy on Android remain unverified. A native app-scoped
+SOCKS route to an eligible public exit, or a separately verified overlay-accessible
+relay, is required. No manual relay configuration, global VPN, self-hosted server,
+subscription, API key, Cloudflare DNS or automatic relay descriptor rewrite.
+
+The C stream implementation also captures a caller-owned promise and result
+pointer across an event-loop dispatch with a 10-second wait; a late completion
+may access expired state. Review/correct cancellation and loopback binding before
+using it, plus inbound stream cleanup and local listener access controls.
+
+Independent eligibility inputs: linked/native runtime, verified app-scoped exit,
+actual authenticated SMP roundtrip, actual XFTP upload/download and mixed-profile
+signaling. All are required to choose Lokinet for the shared SDK configuration.
+If any is false, prefer verified Tor or hold data offline. Media approval remains
+separate. Unit tests exercise synthetic readiness and do not establish any live
+network property. The production SDK configuration remains Tor-only until the
+real route and protocol tests have passed.
