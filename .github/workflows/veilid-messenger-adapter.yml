@@ -1,0 +1,146 @@
+name: Messenger Veilid session on Android
+on:
+  workflow_dispatch:
+  push:
+    branches: ['lab/messenger-241-veilid-android-runtime']
+    paths:
+      - '.github/workflows/veilid-messenger-adapter.yml'
+      - 'tool/veilid_session_lab/**'
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ea335fd62b41a33ecf901b328bae8c9f3ab6313c
+          path: .adapter
+          sparse-checkout: tool/private_calls
+      - name: Test Messenger session ABI with a separate native peer
+        run: |
+          set -euo pipefail
+          src=tool/veilid_android_runtime/src
+          sed -i '/^async fn send(/,$d' "$src/media.rs"
+          cat .adapter/tool/private_calls/session.rs tool/veilid_session_lab/check.rs >> "$src/media.rs"
+          sed -i '/^mod media;/a static INITIALIZED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);' "$src/lib.rs"
+          sed -i '/veilid_core_setup_android(env, context);/a\    INITIALIZED.store(true, std::sync::atomic::Ordering::Release);' "$src/lib.rs"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Provision exact NDK, emulator and Rust
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends capnproto build-essential pkg-config clang cmake ninja-build
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-35;google_apis;x86_64"
+          "$tools/sdkmanager" --install platform-tools emulator "$image" "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd="$ANDROID_AVD_HOME/veilid-runtime.avd"
+          echo no | "$tools/avdmanager" create avd --name veilid-runtime -k "$image" -p "$avd" --device pixel_6 --force
+          test -s "$avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avd" > "$ANDROID_AVD_HOME/veilid-runtime.ini"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup target add --toolchain 1.95.0 x86_64-linux-android
+      - name: Build JNI setup and secure lifecycle test
+        working-directory: tool/veilid_android_runtime
+        run: |
+          set -euo pipefail
+          bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export PATH="$bin:$PATH"
+          export CC_x86_64_linux_android="$bin/x86_64-linux-android26-clang"
+          export CXX_x86_64_linux_android="$bin/x86_64-linux-android26-clang++"
+          export AR_x86_64_linux_android="$bin/llvm-ar"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$CC_x86_64_linux_android"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
+          cargo +1.95.0 fetch --target x86_64-linux-android
+          keyring=$(find "$HOME/.cargo/registry/src" -maxdepth 2 -name keyring-manager-0.10.0 -type d -print -quit)
+          test -d "$keyring"
+          patched="$RUNNER_TEMP/veilid-keyring-manager"
+          python3 patch_keyring.py "$keyring" "$patched"
+          patch_config="patch.crates-io.keyring-manager.path=\"$patched\""
+          cargo +1.95.0 tree --config "$patch_config" --target x86_64-linux-android -i keyring-manager | tee "$RUNNER_TEMP/keyring-tree"
+          grep -F "$patched" "$RUNNER_TEMP/keyring-tree"
+          cargo +1.95.0 build --config "$patch_config" --target x86_64-linux-android
+          lib="target/x86_64-linux-android/debug/libmessenger_veilid_android_runtime_lab.so"
+          test -s "$lib"
+          readelf -Ws "$lib" | grep 'Java_org_meshchat_veilidlab_RuntimeProbe'
+          # Package AndroidX and its exact transitive classes rather than
+          # creating a hand-assembled APK missing the upstream keyring API.
+          mkdir -p "$RUNNER_TEMP/veilid-jni/x86_64" "$RUNNER_TEMP/veilid-lab"
+          cp "$lib" "$RUNNER_TEMP/veilid-jni/x86_64/"
+          export VEILID_LAB_JNI_DIR="$RUNNER_TEMP/veilid-jni"
+          bash ../../android/gradlew --project-dir . --no-daemon assembleDebug
+          mapfile -t apks < <(find build/outputs/apk/debug -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          cp "${apks[0]}" "$RUNNER_TEMP/veilid-lab/lab.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$RUNNER_TEMP/veilid-lab/lab.apk"
+      - name: Boot Android with no accounts and disabled connectivity
+        timeout-minutes: 7
+        run: |
+          set -euo pipefail
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd veilid-runtime -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072 -cores 2 > "$RUNNER_TEMP/veilid-avd.log" 2>&1 </dev/null &
+          pid=$!
+          for attempt in {1..120}; do
+            if ! kill -0 "$pid"; then tail -40 "$RUNNER_TEMP/veilid-avd.log"; exit 1; fi
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | tr -d '\r' | grep -Fx 1
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc data disable
+          adb shell svc wifi disable
+          adb shell input keyevent 82
+      - name: Verify genuine protected-store write, process restart, and durable removal
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          adb install -t "$RUNNER_TEMP/veilid-lab/lab.apk"
+          p=org.meshchat.veilidlab
+          adb shell pm clear "$p"
+          for phase in 1 2 3; do
+            adb shell am force-stop "$p"
+            adb shell am instrument -w -r -e phase "$phase" "$p/.RuntimeProbe" | tr -d '\r' | tee "$RUNNER_TEMP/veilid-phase-$phase.log"
+            grep -Fx "INSTRUMENTATION_RESULT: stream=PASS_VEILID_SECURE_PHASE=$phase" "$RUNNER_TEMP/veilid-phase-$phase.log"
+            grep -Fx 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/veilid-phase-$phase.log"
+            ! grep -E 'FAIL_VEILID|INSTRUMENTATION_FAILED' "$RUNNER_TEMP/veilid-phase-$phase.log"
+          done
+          adb shell run-as "$p" find files -iname '*insecure_keyring*' | tr -d '\r' | tee "$RUNNER_TEMP/insecure-files"
+          test ! -s "$RUNNER_TEMP/insecure-files"
+          echo "PASS: actual Android context and secure store lifecycle, no insecure fallback. No network readiness claim."
+      - name: Verify bidirectional native private AppMessage datagrams on Android
+        timeout-minutes: 9
+        run: |
+          set -euo pipefail
+          p=org.meshchat.veilidlab
+          adb shell cmd connectivity airplane-mode disable
+          adb shell svc wifi enable
+          adb shell svc data enable
+          sleep 8
+          adb shell am force-stop "$p"
+          adb shell am instrument -w -r -e phase 4 "$p/.RuntimeProbe" | tr -d '\r' | tee "$RUNNER_TEMP/veilid-private-media.log"
+          grep -E '^INSTRUMENTATION_RESULT: stream=PASS_VEILID_PRIVATE_MEDIA media submitted=' "$RUNNER_TEMP/veilid-private-media.log"
+          grep -Fx 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/veilid-private-media.log"
+          ! grep -E 'FAIL_VEILID|INSTRUMENTATION_FAILED' "$RUNNER_TEMP/veilid-private-media.log"
+          adb shell run-as "$p" find files -iname '*insecure_keyring*' | tr -d '\r' | tee "$RUNNER_TEMP/insecure-media-files"
+          test ! -s "$RUNNER_TEMP/insecure-media-files"
+          echo "PASS: public Veilid private datagrams on Android; synthetic packet fixture, not a live call."
+      - name: Stop disposable emulator
+        if: always()
+        run: adb emu kill || true
