@@ -113,3 +113,16 @@ The APK continues to have no INTERNET permission, no network context is started,
 and no artifacts are published. ARM64 is compile/link eligibility only;
 x86_64 is runtime-tested in the offline emulator. No public Lokinet exit
 or DNS provider is configured, and no Android production route is enabled.
+
+## App-scoped exit context preparation
+The explicit app platform now uses an immutable IPv4/TCP destination allowlist
+and private 10.77.0.2 source binding. The patched upstream TunEndpoint skips
+its OS-facing DNS setup and IPv6 interface lookup only for this opt-in platform.
+The real Context subclass returns this platform instead of MakeNativePlatform.
+Configuration uses a fresh empty app-owned directory, disabled RPC, no global
+route operations, exact /32 exit mappings and a canonical cryptographic .loki
+identity; no ONS short names or default route. The offline JNI probe configures
+but never calls Context::Setup/Run, and checks the actual private interface.
+No live bootstrap or exit is provided: public protocol availability, signed
+bootstrap policy, robust worker lifecycle, exit IP/port and live DNS must
+still be validated. No production binary or Stable change.

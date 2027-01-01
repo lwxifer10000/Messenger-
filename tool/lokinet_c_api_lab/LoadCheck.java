@@ -8,7 +8,7 @@ import android.os.Bundle;
 
 /** Disposable native-loader check. Never start the Lokinet context. */
 public final class LoadCheck extends Instrumentation {
-    private static native int nativeSelfTest();
+    private static native int nativeSelfTest(String directory);
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
@@ -27,7 +27,15 @@ public final class LoadCheck extends Instrumentation {
             System.loadLibrary("lokinet");
             System.loadLibrary("messenger_netstack_lab");
             System.loadLibrary("messenger_lokinet_capi_lab");
-            int code = nativeSelfTest();
+            java.io.File dir = new java.io.File(context.getCacheDir(),
+                "packet-context-" + java.util.UUID.randomUUID());
+            if (!dir.mkdir()) throw new IllegalStateException("Lab directory failed");
+            int code;
+            try {
+                code = nativeSelfTest(dir.getCanonicalPath());
+            } finally {
+                dir.delete();
+            }
             if (code != 0) {
                 throw new IllegalStateException("Native self-test failed: " + code);
             }
@@ -37,6 +45,7 @@ public final class LoadCheck extends Instrumentation {
             result.putString("packet_platform", "passed");
             result.putString("stream_abi_null_context", "passed");
             result.putString("android_netstack_bridge", "passed");
+            result.putString("packet_context_config", "passed");
             result.putString("load_verified", "yes");
             result.putString("internet_permission", "denied");
             result.putString("network_context_started", "no");

@@ -2,22 +2,27 @@
 // llarp::vpn::Platform/NetworkInterface contract; it never creates an OS
 // interface, sets routes, binds an internet socket or starts a context.
 #include "messenger_packet_channel.hpp"
+#include "messenger_packet_exit_policy.hpp"
 #include <llarp/vpn/platform.hpp>
 
 namespace messenger::lokinet_lab {
 class AppPacketInterface final : public llarp::vpn::NetworkInterface {
     std::shared_ptr<PacketChannel> channel_;
+    std::shared_ptr<const PacketExitPolicy> policy_;
 public:
-    AppPacketInterface(llarp::vpn::InterfaceInfo info, std::shared_ptr<PacketChannel> ch)
-        : llarp::vpn::NetworkInterface{std::move(info)}, channel_{std::move(ch)} {}
+    AppPacketInterface(llarp::vpn::InterfaceInfo info, std::shared_ptr<PacketChannel> ch,
+                       std::shared_ptr<const PacketExitPolicy> policy)
+        : llarp::vpn::NetworkInterface{std::move(info)}, channel_{std::move(ch)}, policy_{std::move(policy)} {}
     int PollFD() const override { return channel_->pollFd(PacketSide::router); }
     llarp::net::IPPacket ReadNextPacket() override {
         PacketBuffer packet;
         if (channel_->receive(PacketSide::router, packet) != PacketResult::ok) return {};
+        if (policy_ && !policy_->permits(packet.data.data(),packet.size,true)) return {};
         return llarp::net::IPPacket{std::vector<uint8_t>(
             packet.data.begin(), packet.data.begin()+packet.size)};
     }
     bool WritePacket(llarp::net::IPPacket packet) override {
+        if (policy_ && !policy_->permits(packet.data(),packet.size(),false)) return false;
         return channel_->send(PacketSide::router, packet.data(), packet.size()) == PacketResult::ok;
     }
 };
@@ -37,19 +42,27 @@ public:
 class AppPacketPlatform final : public llarp::vpn::Platform {
     std::shared_ptr<PacketChannel> channel_;
     AppOnlyRoutes routes_;
+    std::shared_ptr<const PacketExitPolicy> policy_;
     bool obtained_ = false;
 protected:
     std::shared_ptr<llarp::vpn::NetworkInterface>
     ObtainInterface(llarp::vpn::InterfaceInfo info, llarp::AbstractRouter*) override {
         if (obtained_ || !channel_ || !channel_->ready()) return nullptr;
+        if (policy_ && (info.addrs.size()!=1 ||
+            info.addrs[0].fam!=AF_INET ||
+            !(info.addrs[0].range==llarp::IPRange::FromIPv4(10,77,0,2,24)))) return nullptr;
         obtained_ = true;
         // Never expose or claim an existing physical interface index.
         info.ifname = "messenger-lab";
         info.index = 0;
-        return std::make_shared<AppPacketInterface>(std::move(info),channel_);
+        info.dnsaddr = llarp::huint32_t{0};
+        return std::make_shared<AppPacketInterface>(std::move(info),channel_,policy_);
     }
 public:
-    explicit AppPacketPlatform(std::shared_ptr<PacketChannel> ch) : channel_{std::move(ch)} {}
+    explicit AppPacketPlatform(std::shared_ptr<PacketChannel> ch,
+                               std::shared_ptr<const PacketExitPolicy> policy={})
+        : channel_{std::move(ch)},policy_{std::move(policy)} {}
+    bool UsesPrivatePacketDNS() const override { return bool(policy_); }
     llarp::vpn::IRouteManager& RouteManager() override { return routes_; }
 };
 } // namespace messenger::lokinet_lab

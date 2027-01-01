@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: e135c9e7dcbcfad5cc0f1ae22d84589e2c067680
+          ref: 77143f3f7729188a716caebbbd192061df18911c
           path: netstack-src
           persist-credentials: false
       - name: Fetch pinned Lokinet v0.9.14 sources
@@ -54,6 +54,9 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined \
             tool/lokinet_c_api_lab/packet_channel_test.cpp -o "$RUNNER_TEMP/packet-channel-test"
           "$RUNNER_TEMP/packet-channel-test"
+          g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined \
+            tool/lokinet_c_api_lab/packet_exit_policy_test.cpp -o "$RUNNER_TEMP/packet-exit-policy-test"
+          "$RUNNER_TEMP/packet-exit-policy-test"
       - name: Compile real embedded shared C API, not Android VPN JNI
         env:
           ABIS: ${{ matrix.abi }}
@@ -86,7 +89,7 @@ jobs:
           readelf -h "$binary"
           readelf -d "$binary"
           readelf --dyn-syms -W "$binary" > "$RUNNER_TEMP/lokinet-c-api-symbols.txt"
-          for symbol in lokinet_context_new lokinet_context_start lokinet_context_stop lokinet_context_free lokinet_add_bootstrap_rc lokinet_status lokinet_wait_for_ready lokinet_address lokinet_udp_bind lokinet_udp_establish lokinet_udp_flow_send lokinet_udp_close lokinet_outbound_stream lokinet_close_stream messenger_lokinet_lab_flow_test messenger_lokinet_lab_packet_platform_test messenger_lokinet_lab_netstack_bridge_test; do
+          for symbol in lokinet_context_new lokinet_context_start lokinet_context_stop lokinet_context_free lokinet_add_bootstrap_rc lokinet_status lokinet_wait_for_ready lokinet_address lokinet_udp_bind lokinet_udp_establish lokinet_udp_flow_send lokinet_udp_close lokinet_outbound_stream lokinet_close_stream messenger_lokinet_lab_flow_test messenger_lokinet_lab_packet_platform_test messenger_lokinet_lab_netstack_bridge_test messenger_lokinet_lab_packet_context_test; do
             grep -E "GLOBAL.*DEFAULT[[:space:]]+[0-9]+[[:space:]]+$symbol$" "$RUNNER_TEMP/lokinet-c-api-symbols.txt"
           done
           python3 - "$binary" "$ABIS" <<'PY'
@@ -109,7 +112,7 @@ jobs:
           GOPROXY: https://proxy.golang.org
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "e135c9e7dcbcfad5cc0f1ae22d84589e2c067680"
+          test "$(git rev-parse HEAD)" = "77143f3f7729188a716caebbbd192061df18911c"
           go version
           go mod download
           go mod verify

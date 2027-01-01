@@ -32,5 +32,61 @@ lab = Path(__file__).parent
 # Copy the lab-only platform adapter next to the pinned source file.
 (src.parent / "messenger_packet_channel.hpp").write_text(
     (lab / "packet_channel.hpp").read_text())
+(src.parent / "messenger_packet_exit_policy.hpp").write_text(
+    (lab / "packet_exit_policy.hpp").read_text().replace(
+        '#include "packet_channel.hpp"', '#include "messenger_packet_channel.hpp"'))
 src.write_text(source + "\n" + (lab / "upstream_flow_test.inc").read_text()
-               + "\n" + (lab / "packet_platform_test.inc").read_text())
+               + "\n" + (lab / "packet_platform_test.inc").read_text()
+               + "\n" + (lab / "packet_context_test.inc").read_text())
+
+# Only the explicit app-scoped platform opts out of upstream operating-system
+# DNS. All stock Lokinet platforms retain the original behavior.
+def patch_file(path, replacements):
+    target = root / path
+    original = target.read_text()
+    for old, new in replacements:
+        if original.count(old) != 1:
+            raise SystemExit("Unexpected pinned source: " + path)
+        original = original.replace(old, new, 1)
+    target.write_text(original)
+
+patch_file("llarp/vpn/platform.hpp", [
+    ("    virtual ~Platform() = default;",
+     "    virtual ~Platform() = default;\n\n"
+     "    virtual bool UsesPrivatePacketDNS() const { return false; }"),
+])
+patch_file("llarp/handlers/tun.cpp", [
+    ("    TunEndpoint::SetupDNS()\n    {",
+     "    TunEndpoint::SetupDNS()\n    {\n"
+     "      if (Router()->GetVPNPlatform()->UsesPrivatePacketDNS())\n"
+     "        return;"),
+    ("      m_IfName = m_NetIf->Info().ifname;",
+     "      if (not m_NetIf)\n        return false;\n"
+     "      const bool appPrivate = Router()->GetVPNPlatform()->UsesPrivatePacketDNS();\n"
+     "      m_IfName = m_NetIf->Info().ifname;"),
+    ("      if constexpr (not llarp::platform::is_apple)\n      {\n"
+     "        if (auto maybe = m_router->Net().GetInterfaceIPv6Address(m_IfName))\n"
+     "        {\n"
+     "          m_OurIPv6 = *maybe;\n"
+     "          LogInfo(Name(), \" has ipv6 address \", m_OurIPv6);\n"
+     "        }\n"
+     "      }",
+     "      if constexpr (not llarp::platform::is_apple)\n      {\n"
+     "        if (not appPrivate)\n"
+     "        {\n"
+     "          if (auto maybe = m_router->Net().GetInterfaceIPv6Address(m_IfName))\n"
+     "          {\n"
+     "            m_OurIPv6 = *maybe;\n"
+     "            LogInfo(Name(), \" has ipv6 address \", m_OurIPv6);\n"
+     "          }\n"
+     "        }\n"
+     "      }"),
+    ("      LogInfo(Name(), \" setting up dns...\");\n"
+     "      SetupDNS();\n"
+     "      Loop()->call_soon([this]() { m_router->routePoker()->SetDNSMode(false); });",
+     "      if (not appPrivate)\n      {\n"
+     "        LogInfo(Name(), \" setting up dns...\");\n"
+     "        SetupDNS();\n"
+     "        Loop()->call_soon([this]() { m_router->routePoker()->SetDNSMode(false); });\n"
+     "      }"),
+])

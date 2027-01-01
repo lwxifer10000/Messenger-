@@ -5,6 +5,7 @@
 
 extern "C" int messenger_lokinet_lab_flow_test();
 extern "C" int messenger_lokinet_lab_packet_platform_test();
+extern "C" int messenger_lokinet_lab_packet_context_test(const char* directory);
 extern "C" int messenger_lokinet_lab_netstack_bridge_test(int (*check)(int,int));
 namespace messenger::lokinet_lab {
 int gateSelfTest();
@@ -12,7 +13,7 @@ int packetChannelSelfTest();
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_org_meshchat_lokinetcapilab_LoadCheck_nativeSelfTest(JNIEnv*, jclass) {
+Java_org_meshchat_lokinetcapilab_LoadCheck_nativeSelfTest(JNIEnv* env, jclass, jstring directory) {
     const auto upstream = messenger_lokinet_lab_flow_test();
     if (upstream) return 100 + upstream;
     if (const auto gate = messenger::lokinet_lab::gateSelfTest()) return gate;
@@ -25,5 +26,11 @@ Java_org_meshchat_lokinetcapilab_LoadCheck_nativeSelfTest(JNIEnv*, jclass) {
     if (result.error != EHOSTDOWN || result.local_port || result.stream_id) return 401;
     lokinet_close_stream(0, nullptr);
     if (const auto bridge = messenger_lokinet_lab_netstack_bridge_test(MessengerNetstackLabRoundtrip)) return 500+bridge;
+    if (!directory) return 601;
+    const char* path = env->GetStringUTFChars(directory, nullptr);
+    if (!path) return 602;
+    const auto context = messenger_lokinet_lab_packet_context_test(path);
+    env->ReleaseStringUTFChars(directory, path);
+    if (context) return 610+context;
     return 0;
 }
