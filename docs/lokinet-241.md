@@ -171,3 +171,18 @@ If any is false, prefer verified Tor or hold data offline. Media approval remain
 separate. Unit tests exercise synthetic readiness and do not establish any live
 network property. The production SDK configuration remains Tor-only until the
 real route and protocol tests have passed.
+
+## Protected SDK activation and UDP media candidate
+The isolated SDK integration now verifies fixed RFC 1929 credentials for real
+SimpleX 7.1.7 SMP and XFTP, with the exact public-host and private-routing policy
+readback. The gateway session owns a duplicate of the native packet FD, explicit
+DoT CA and relay-specific IPv4 allowlists. One generation at a time; shutdown
+closes active proxy sockets, then the virtual packet pump and netstack. Its C
+ABI listener address alone does not establish a healthy public route. The SDK
+activation method requires stopped engine, Balanced, complete readiness and a
+current generation before and after each readback; revocation blocks stale
+completion. No production provider calls it yet. The media candidate derives a
+separate per-call/per-generation HKDF key from the existing authenticated call
+secret, uses the existing AES-GCM frame format and validates replay, direction,
+canonical overlay identity and 1200-byte datagram limit. No live UDP, frame
+fragmentation or adaptive codec changes are claimed. Stable remains unchanged.
