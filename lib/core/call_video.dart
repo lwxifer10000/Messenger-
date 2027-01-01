@@ -857,7 +857,9 @@ class CallVideo {
       unawaited(() async {
         for (var attempt = 0; attempt < 2; attempt++) {
           if (_closed || _audioOnly || epoch != _fallbackEpoch ||
-              decodeEpoch != _decodeEpoch || _decodeFailures < 2) return;
+              decodeEpoch != _decodeEpoch || _decodeFailures < 2) {
+            return;
+          }
           try {
             if (await send(Uint8List.fromList([onionCodecFallback]), generation)) return;
           } catch (_) {}
