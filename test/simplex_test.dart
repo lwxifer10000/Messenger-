@@ -3447,7 +3447,16 @@ void main() {
         await offline(one, two, legacy: false);
         return;
       }
-      final (a, b) = await pair(one, two, legacy: false);
+      final (sender, recipient) = await pair(one, two, legacy: false);
+      // Reuse the same authenticated pairing and both live overlay routes.
+      // Reverse the file flow without creating a third independent pairing.
+      for (var direction = 0; direction < (_mixedOverlayFixture ? 2 : 1); direction++) {
+      final a = direction == 0 ? sender : recipient;
+      final b = direction == 0 ? recipient : sender;
+      final sourceEngine = direction == 0 ? one : two;
+      final targetEngine = direction == 0 ? two : one;
+      final offlineGeneration = 2 + direction * 2;
+      final onlineGeneration = offlineGeneration + 1;
       // Model the Android picker and compare every byte across real XFTP.
       // A JVM bridge runs the actual Kotlin cipher when supplied.
       final cp = Platform.environment['TEST_XFTP_CLASSPATH'];
@@ -3508,17 +3517,17 @@ void main() {
       if (_liveOverlayFixture) {
         await waitFor(() => a.state.neighbors.isEmpty && b.state.neighbors.isEmpty);
       }
-      path(b, 'none', 2);
-      await waitFor(() => !two.running);
+      path(b, 'none', offlineGeneration);
+      await waitFor(() => !targetEngine.running);
       expect(a.core.xftp.available(b.id), true);
       await a.core.xftp.send(b.id, 'Dosar/Probă.dat', size, 'token');
       final sent = a.state.msgs(b.id)!.last;
       expect(sent['deliveryRoute'], 'xftp');
       await waitFor(() => sent.status == 'xftpSent', 30000);
       expect(sent.status, isNot('delivered'));
-      path(a, 'none', 2);
-      await waitFor(() => !one.running);
-      path(b, 'mobile', 3);
+      path(a, 'none', offlineGeneration);
+      await waitFor(() => !sourceEngine.running);
+      path(b, 'mobile', onlineGeneration);
       final received = await waitFor(
         () => b.state
             .msgs(a.id)
@@ -3532,14 +3541,20 @@ void main() {
       await waitFor(() => received['xfSaved'] == true, 20000);
       expect(await b.core.xftp.open(received), true);
       expect(checks, 2);
-      path(a, 'wifi', 3);
+      path(a, 'wifi', onlineGeneration);
       await waitFor(() => sent.status == 'delivered', 15000);
       expect(
         b.state.msgs(a.id)!.where((m) => m['deliveryRoute'] == 'xftp'),
         hasLength(1),
       );
       await b.core.removeMessage(a.id, received.id);
-      expect(File('${two.filesFolder}/${sent.id}.mxf').existsSync(), false);
+      expect(File('${targetEngine.filesFolder}/${sent.id}.mxf').existsSync(), false);
+      if (_mixedOverlayFixture) {
+        expect(a.core.verifiedMessageTransport, _fixtureRoute(second: direction == 1));
+        expect(b.core.verifiedMessageTransport, _fixtureRoute(second: direction == 0));
+        debugPrint('PASS: mixed XFTP direction $direction, exact file bytes and receipt');
+      }
+      }
     }, timeout: Timeout(Duration(seconds: _liveOverlayFixture ? 600 : 180)));
   }
 }

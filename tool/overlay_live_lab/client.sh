@@ -75,7 +75,3 @@ flutter test --no-pub -j 1 --reporter expanded test/simplex_test.dart --plain-na
 echo "Real native SDK: XFTP upload/download byte verification"
 TEST_XFTP_FILE="$root/xftp.addr" flutter test --no-pub -j 1 --reporter expanded test/simplex_test.dart --plain-name 'Messenger through native SimpleX'
 
-if [[ "$mode" == mixed ]]; then
-    echo "Mixed profile: reverse Veilid/Lokinet file direction"
-    MESSENGER_LAB_SWAP=1 TEST_XFTP_FILE="$root/xftp.addr" flutter test --no-pub -j 1 --reporter expanded test/simplex_test.dart --plain-name 'Messenger through native SimpleX'
-fi

@@ -149,7 +149,7 @@ if [[ "$mode" == lokinet || "$mode" == mixed ]]; then logs+=("$root/lokinet.log"
 for log in "${logs[@]}"; do grep 'private_bytes' "$log" | tail -6 || true; done
 if [[ "$result" != 0 ]]; then
     echo "Native SDK over $mode failed or timed out; do not activate this route."
-    tail -10 "${logs[@]}"
+    tail -n 10 "${logs[@]}"
     exit "$result"
 fi
 # Mixed test sends one file in each direction so each path must prove both
