@@ -1,0 +1,201 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'overlay_media_link.dart';
+import 'transport_policy.dart';
+
+/// A private endpoint descriptor transferred only inside authenticated call
+/// control. Never accept an IP, DNS exit, direct node identifier or URL.
+class OverlayCallEndpoint {
+  const OverlayCallEndpoint._(this.transport, this.value, this.port);
+  final PrivateTransport transport;
+  final String value;
+  final int? port;
+
+  static OverlayCallEndpoint? parse(Object? raw) {
+    if (raw is! Map || raw.length < 2 || raw.length > 3) return null;
+    final route = raw['route'], value = raw['endpoint'], port = raw['port'];
+    if (value is! String) return null;
+    if (route == 'lokinet' && raw.length == 3 && port is int &&
+        port > 0 && port <= 65535 &&
+        RegExp(r'^[ybndrfg8ejkmcpqxot1uwisza345h769]{52}\.loki$').hasMatch(value)) {
+      return OverlayCallEndpoint._(PrivateTransport.lokinet, value, port);
+    }
+    if (route == 'veilid' && raw.length == 2 && value.length >= 32 &&
+        value.length <= 2048 && RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value)) {
+      try {
+        final bytes = base64Url.decode(base64Url.normalize(value));
+        // Native import must independently prove this is a private RouteId.
+        if (base64Url.encode(bytes).replaceAll('=', '') != value) return null;
+        return OverlayCallEndpoint._(PrivateTransport.veilid, value, null);
+      } catch (_) { return null; }
+    }
+    return null;
+  }
+
+  Map<String, Object> get frame => {
+    'route': transport.name, 'endpoint': value, if (port != null) 'port': port!,
+  };
+}
+
+/// Native implementation owns one private route, confined to one accepted
+/// call and its network generation. A local endpoint is not proof of a peer.
+abstract interface class OverlayCallReservation {
+  OverlayCallEndpoint get endpoint;
+  bool get live;
+  Future<OverlayMediaDatagrams?> connect(OverlayCallEndpoint remote);
+  void revoke();
+}
+
+abstract interface class OverlayCallProvider {
+  /// Return only locally verified native media capabilities. No exit needed.
+  bool ready(PrivateTransport transport);
+  Future<OverlayCallReservation?> reserve(PrivateTransport transport, {
+    required String callId, required String peer, required String generation,
+  });
+}
+
+/// Caller proposes at most two private endpoints; callee selects the common
+/// profile-compatible transport in canonical preference order. The random
+/// generation is echoed in the answer, and reservations are revoked on any
+/// failure, network/profile/identity change, or call termination.
+/// Binding is NOT activation: a later encrypted bidirectional peer challenge
+/// is required before this wire can carry existing call frames.
+class OverlayCallNegotiation {
+  OverlayCallNegotiation({required this.provider, required this.profile,
+    required this.callId, required this.peer, required this.caller,
+    required this.current, this.timeout = const Duration(seconds: 8)});
+  final OverlayCallProvider provider;
+  final TransportProfile profile;
+  final String callId, peer;
+  final bool caller;
+  final bool Function() current;
+  final Duration timeout;
+  final _local = <PrivateTransport, OverlayCallReservation>{};
+  bool _closed = false, _started = false, _answered = false;
+  String? _generation;
+  OverlayMediaDatagrams? _wire;
+
+  bool get _valid {
+    if (_closed) return false;
+    try { return current(); } catch (_) { return false; }
+  }
+  List<PrivateTransport> get _allowed => OnlineTransportPolicy(profile)
+      .preference(TransportPurpose.media)
+      .where((r) => r == PrivateTransport.veilid || r == PrivateTransport.lokinet)
+      .toList();
+  static bool validGeneration(Object? value) => value is String &&
+      value.length == 32 && RegExp(r'^[0-9a-f]{32}$').hasMatch(value);
+  Future<OverlayCallReservation?> _reserve(PrivateTransport route) async {
+    if (!_valid || !_allowed.contains(route) || !provider.ready(route)) return null;
+    final future = provider.reserve(route, callId: callId, peer: peer,
+        generation: _generation!);
+    try {
+      final local = await future.timeout(timeout);
+      if (local == null) return null;
+      if (!_valid || !local.live || local.endpoint.transport != route ||
+          OverlayCallEndpoint.parse(local.endpoint.frame) == null) {
+        local.revoke();
+        return null;
+      }
+      _local[route] = local;
+      return local;
+    } catch (_) {
+      // A late native result cannot outlive this negotiation.
+      unawaited(future.then((local) => local?.revoke()).catchError((Object _) {}));
+      return null;
+    }
+  }
+
+  Future<Map<String, Object>?> offer(String generation) async {
+    if (!caller || _started || !_valid || !validGeneration(generation)) return null;
+    _started = true;
+    _generation = generation;
+    try {
+      for (final route in _allowed) {
+        if (!_valid) break;
+        await _reserve(route);
+      }
+      if (!_valid || _local.isEmpty) { close(); return null; }
+      return {'generation': generation, 'routes':
+        [for (final local in _local.values) local.endpoint.frame]};
+    } catch (_) { close(); return null; }
+  }
+
+  Future<bool> _bind(OverlayCallReservation local, OverlayCallEndpoint remote) async {
+    final future = local.connect(remote);
+    try {
+      final wire = await future.timeout(timeout);
+      if (wire == null) return false;
+      if (!_valid || !local.live || !wire.live || wire.transport != remote.transport) {
+        wire.revoke(); return false;
+      }
+      _wire = wire;
+      for (final entry in _local.entries.toList()) {
+        if (entry.key != remote.transport) {
+          entry.value.revoke(); _local.remove(entry.key);
+        }
+      }
+      return true;
+    } catch (_) {
+      unawaited(future.then((wire) => wire?.revoke()).catchError((Object _) {}));
+      return false;
+    }
+  }
+
+  Future<Map<String, Object>?> answer(Map<String, dynamic> body) async {
+    final generation = body['generation'], routes = body['routes'];
+    if (caller || _started || !_valid || !validGeneration(generation) ||
+        routes is! List || routes.isEmpty || routes.length > 2) return null;
+    final remote = <PrivateTransport, OverlayCallEndpoint>{};
+    for (final item in routes) {
+      final endpoint = OverlayCallEndpoint.parse(item);
+      if (endpoint == null || remote.containsKey(endpoint.transport)) return null;
+      remote[endpoint.transport] = endpoint;
+    }
+    _started = true;
+    _generation = generation as String;
+    try {
+      for (final route in _allowed) {
+        final endpoint = remote[route];
+        if (endpoint == null || !_valid) continue;
+        final local = await _reserve(route);
+        if (local == null) continue;
+        if (await _bind(local, endpoint)) {
+          return {'generation': generation, 'selected': local.endpoint.frame};
+        }
+        local.revoke(); _local.remove(route);
+      }
+    } catch (_) { /* Fail closed; the Tor call remains active. */ }
+    close(); return null;
+  }
+
+  Future<bool> accept(Map<String, dynamic> body) async {
+    if (!caller || !_started || _answered || !_valid ||
+        _generation == null || body['generation'] != _generation) return false;
+    final endpoint = OverlayCallEndpoint.parse(body['selected']);
+    final local = endpoint == null ? null : _local[endpoint.transport];
+    if (endpoint == null || local == null) return false;
+    _answered = true;
+    try { if (await _bind(local, endpoint)) return true; } catch (_) {}
+    close(); return false;
+  }
+
+  /// Native binding evidence is intentionally not exposed as an active route.
+  PrivateTransport? get boundTransport {
+    if (!_valid) { close(); return null; }
+    final wire = _wire;
+    if (wire == null) return null;
+    try { if (wire.live) return wire.transport; } catch (_) {}
+    close(); return null;
+  }
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    try { _wire?.revoke(); } catch (_) {}
+    _wire = null;
+    for (final local in _local.values) { try { local.revoke(); } catch (_) {} }
+    _local.clear();
+  }
+}

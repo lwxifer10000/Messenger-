@@ -68,6 +68,11 @@ class _RtcSession {
   int audioOfferAttempts = 0, visualSignalAttempts = 0;
   String? rtcFailureStage;
 
+  OverlayCallNegotiation? overlay;
+  Timer? overlayGuard;
+  Map<String, Object>? overlayAnswer;
+  bool overlayReplyPending = false, overlayAttempted = false;
+
   final ready = Completer<bool>();
 }
 
@@ -1161,6 +1166,84 @@ class SimplexCalls {
     return _post(peer, msg);
   }
 
+  // A candidate is negotiated only on the already accepted, connected Tor
+  // call. This stage never changes the active media path or starts ICE.
+  bool _overlayCurrent(_RtcSession s) => _core.overlayCallProvider != null &&
+      _core.privateOnlineCalls && !_core.state.settings.maximum &&
+      _usingReserve(s) && s.generation == _core.internet.generation;
+
+  void _retireOverlay(_RtcSession s) {
+    s.overlayGuard?.cancel();
+    s.overlayGuard = null;
+    s.overlay?.close();
+    s.overlay = null;
+    s.overlayAnswer = null;
+    s.overlayReplyPending = false;
+  }
+
+  OverlayCallNegotiation? _newOverlay(_RtcSession s) {
+    if (!_overlayCurrent(s) || s.overlay != null || s.overlayAttempted) return null;
+    s.overlayAttempted = true;
+    final candidate = OverlayCallNegotiation(
+      provider: _core.overlayCallProvider!,
+      profile: _core.onlineTransportPolicy.profile,
+      callId: s.id, peer: s.peer, caller: s.caller,
+      current: () => _overlayCurrent(s),
+    );
+    s.overlay = candidate;
+    var ticks = 0;
+    s.overlayGuard = Timer.periodic(const Duration(seconds: 1), (_) {
+      // Bound the provisional reservation. An authenticated peer challenge
+      // and the media owner must take ownership before a future activation.
+      if (!_overlayCurrent(s) || ++ticks >= 35) _retireOverlay(s);
+    });
+    return candidate;
+  }
+
+  Future<void> _offerOverlay(_RtcSession s) async {
+    if (!s.caller || !_overlayCurrent(s)) return;
+    final candidate = _newOverlay(s);
+    if (candidate == null) return;
+    bool needed() => identical(s.overlay, candidate) && _overlayCurrent(s);
+    final offer = await candidate.offer(hex(random(16)));
+    if (offer == null || !needed()) return;
+    for (var i = 0; i < 3 && needed(); i++) {
+      if (candidate.boundTransport != null) return;
+      await _post(s.peer, {'id': s.id, 'k': 'overlayOffer241', ...offer}, needed: needed);
+      if (i < 2) await Future<void>.delayed(const Duration(seconds: 2));
+    }
+  }
+
+  Future<void> _overlaySignal(_RtcSession s, Map<String, dynamic> msg) async {
+    if (!_overlayCurrent(s)) return;
+    if (msg['k'] == 'overlayAnswer241') {
+      final candidate = s.overlay;
+      if (s.caller && candidate != null) await candidate.accept(msg);
+      return;
+    }
+    if (s.caller || s.overlayReplyPending) return;
+    final cached = s.overlayAnswer;
+    if (cached != null) {
+      if (cached['generation'] == msg['generation']) {
+        await _post(s.peer, {'id': s.id, 'k': 'overlayAnswer241', ...cached},
+            needed: () => _overlayCurrent(s) && identical(cached, s.overlayAnswer));
+      }
+      return;
+    }
+    final candidate = _newOverlay(s);
+    if (candidate == null) return;
+    s.overlayReplyPending = true;
+    bool needed() => identical(s.overlay, candidate) && _overlayCurrent(s);
+    try {
+      final answer = await candidate.answer(msg);
+      if (answer == null || !needed()) return;
+      s.overlayAnswer = answer;
+      await _post(s.peer, {'id': s.id, 'k': 'overlayAnswer241', ...answer}, needed: needed);
+    } finally {
+      if (identical(s.overlay, candidate)) s.overlayReplyPending = false;
+    }
+  }
+
   // Called exclusively after Signal decryption and contact identity checks.
   Future<void> _receive(String peer, Map<String, dynamic> msg, {int? lane}) async {
     // Reply through the working SMP conversation for this call only. The
@@ -1206,6 +1289,7 @@ class SimplexCalls {
           'iceFinal',
           'video193', 'direct193', 'reply193',
           'reserve192', 'ack192', 'retry192', 'path192',
+          'overlayOffer241', 'overlayAnswer241',
           'end',
           'decline',
           'resumeRequest',
@@ -1290,6 +1374,10 @@ class SimplexCalls {
       return;
     }
     if (s == null || s.peer != peer || s.id != id) return;
+    if (kind == 'overlayOffer241' || kind == 'overlayAnswer241') {
+      await _overlaySignal(s, msg);
+      return;
+    }
     if (kind == 'answering216') {
       final current = _core.state.call;
       if (s.caller && !s.connected && current != null && current.id == id &&

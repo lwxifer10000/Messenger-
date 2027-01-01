@@ -8,6 +8,7 @@ import '../simplex/onion.dart';
 import '../simplex/tor.dart';
 import '../simplex/transport_policy.dart';
 import '../simplex/overlay_sdk_routing.dart';
+import '../simplex/overlay_call_negotiation.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart' show ChangeNotifier, listEquals;
 import 'group_media.dart';
@@ -432,6 +433,7 @@ abstract class _Base {
     this.raw,
     this.mobileFactory,
     this.overlaySmpProvider,
+    this.overlayCallProvider,
     bool legacyRouteAdapters = true,
     this.torGateway,
     this.rtcFactory,
@@ -787,6 +789,8 @@ abstract class _Base {
   PrivateTransport? get verifiedMessageTransport => mobile.actualSmpTransport;
   // Native provider injection only; default production continues using Tor.
   final OverlaySmpProvider? overlaySmpProvider;
+  // Experimental private-call negotiation; no production provider by default.
+  final OverlayCallProvider? overlayCallProvider;
   final TorGateway? torGateway;
   final Future<SimplexChat> Function()? mobileFactory;
   late MobileFallback mobile;
@@ -3871,6 +3875,7 @@ class Core extends _Base with _Msgs, _Contacts {
     super.raw,
     super.mobileFactory,
     super.overlaySmpProvider,
+    super.overlayCallProvider,
     super.legacyRouteAdapters,
     super.torGateway,
     super.rtcFactory,

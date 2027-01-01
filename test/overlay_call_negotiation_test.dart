@@ -1,0 +1,145 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ripplo/simplex/overlay_call_negotiation.dart';
+import 'package:ripplo/simplex/overlay_media_link.dart';
+import 'package:ripplo/simplex/transport_policy.dart';
+
+const generation = '0123456789abcdef0123456789abcdef';
+final lok = OverlayCallEndpoint.parse({'route': 'lokinet',
+  'endpoint': '${List.filled(52, 'y').join()}.loki', 'port': 1234})!;
+final veil = OverlayCallEndpoint.parse({'route': 'veilid',
+  'endpoint': List.filled(32, 'A').join()})!;
+
+class Wire implements OverlayMediaDatagrams {
+  Wire(this.transport);
+  @override final PrivateTransport transport;
+  @override bool live = true;
+  @override Stream<Uint8List> get packets => const Stream.empty();
+  @override Future<bool> send(Uint8List datagram) async => live;
+  @override void revoke() { live = false; }
+}
+class Reservation implements OverlayCallReservation {
+  Reservation(this.endpoint);
+  @override final OverlayCallEndpoint endpoint;
+  @override bool live = true;
+  Wire? wire;
+  Completer<OverlayMediaDatagrams?>? barrier;
+  @override Future<OverlayMediaDatagrams?> connect(OverlayCallEndpoint remote) async {
+    if (!live || endpoint.transport != remote.transport) return null;
+    if (barrier != null) return barrier!.future;
+    return wire = Wire(endpoint.transport);
+  }
+  @override void revoke() { live = false; wire?.revoke(); }
+}
+class Provider implements OverlayCallProvider {
+  final reservations = <Reservation>[];
+  final unavailable = <PrivateTransport>{};
+  Completer<OverlayCallReservation?>? barrier;
+  @override bool ready(PrivateTransport transport) => !unavailable.contains(transport);
+  @override Future<OverlayCallReservation?> reserve(PrivateTransport transport, {
+    required String callId, required String peer, required String generation,
+  }) async {
+    expect(callId, 'call'); expect(peer, 'peer');
+    expect(generation, hasLength(32));
+    final r = Reservation(transport == PrivateTransport.lokinet ? lok : veil);
+    reservations.add(r);
+    if (barrier != null) return barrier!.future;
+    return r;
+  }
+}
+OverlayCallNegotiation negotiation(Provider p, TransportProfile profile, bool caller,
+    {bool Function()? current, Duration timeout = const Duration(seconds: 1)}) =>
+  OverlayCallNegotiation(provider: p, profile: profile, callId: 'call', peer: 'peer',
+    caller: caller, current: current ?? () => true, timeout: timeout);
+
+void main() {
+  test('private endpoint descriptors reject direct, port and ambiguous forms', () {
+    expect(lok.transport, PrivateTransport.lokinet);
+    expect(veil.transport, PrivateTransport.veilid);
+    for (final item in [
+      {'route':'lokinet','endpoint':'127.0.0.1','port':1234},
+      {'route':'lokinet','endpoint':lok.value,'port':0},
+      {'route':'lokinet','endpoint':lok.value,'port':65536},
+      {'route':'veilid','endpoint':veil.value,'port':1},
+      {'route':'veilid','endpoint':'https://example.com'},
+      {'route':'veilid','endpoint':'${veil.value}='},
+      {'route':'veilid','endpoint':List.filled(2049,'A').join()},
+      {'route':'direct','endpoint':lok.value,'port':1234},
+    ]) { expect(OverlayCallEndpoint.parse(item), isNull); }
+  });
+  for (final (ap,bp,expected) in [
+    (TransportProfile.performance, TransportProfile.performance, PrivateTransport.veilid),
+    (TransportProfile.performance, TransportProfile.balanced, PrivateTransport.lokinet),
+    (TransportProfile.balanced, TransportProfile.performance, PrivateTransport.lokinet),
+    (TransportProfile.balanced, TransportProfile.balanced, PrivateTransport.lokinet),
+  ]) {
+    test('profile intersection ${ap.name}/${bp.name} selects ${expected.name}', () async {
+      final a = Provider(), b = Provider();
+      final c = negotiation(a, ap, true), d = negotiation(b, bp, false);
+      addTearDown(c.close); addTearDown(d.close);
+      final offer = (await c.offer(generation))!;
+      expect(await c.offer(generation), isNull);
+      final answer = (await d.answer(offer))!;
+      expect(await d.answer(offer), isNull);
+      expect(await c.accept({...answer,'generation':'ffffffffffffffffffffffffffffffff'}), false);
+      expect(await c.accept(answer), true);
+      expect(await c.accept(answer), false);
+      expect(c.boundTransport, expected); expect(d.boundTransport, expected);
+      expect(a.reservations.where((r) => r.live), hasLength(1));
+      expect(b.reservations.where((r) => r.live), hasLength(1));
+      c.close(); d.close();
+      expect(a.reservations.every((r) => !r.live), true);
+      expect(b.reservations.every((r) => !r.live), true);
+    });
+  }
+  test('maximum privacy never reserves or answers with an overlay', () async {
+    final a = Provider(), b = Provider();
+    final maxCaller = negotiation(a, TransportProfile.maximum, true);
+    final maxPeer = negotiation(b, TransportProfile.maximum, false);
+    expect(await maxCaller.offer(generation), isNull);
+    expect(await maxPeer.answer({'generation':generation,'routes':[veil.frame,lok.frame]}), isNull);
+    expect(a.reservations, isEmpty); expect(b.reservations, isEmpty);
+  });
+  test('unavailable Veilid selects Lokinet without exposing direct route', () async {
+    final a = Provider(), b = Provider()..unavailable.add(PrivateTransport.veilid);
+    final c = negotiation(a, TransportProfile.performance, true);
+    final d = negotiation(b, TransportProfile.performance, false);
+    addTearDown(c.close); addTearDown(d.close);
+    final answer = (await d.answer((await c.offer(generation))!))!;
+    expect(await c.accept(answer), true);
+    expect(c.boundTransport, PrivateTransport.lokinet);
+  });
+  test('invalid or duplicate remote endpoint cannot allocate native resources', () async {
+    final p = Provider(); final n = negotiation(p, TransportProfile.performance, false);
+    expect(await n.answer({'generation':generation,'routes':[veil.frame,veil.frame]}), isNull);
+    expect(await n.answer({'generation':generation,'routes':[{'route':'direct'}]}), isNull);
+    expect(await n.answer({'generation':'bad','routes':[veil.frame]}), isNull);
+    expect(p.reservations, isEmpty);
+  });
+  test('network or identity change during binding revokes a late native wire', () async {
+    var current = true;
+    final p = Provider();
+    final n = negotiation(p, TransportProfile.balanced, true, current: () => current);
+    expect(await n.offer(generation), isNotNull);
+    p.reservations.single.barrier = Completer<OverlayMediaDatagrams?>();
+    final pending = n.accept({'generation':generation,'selected':lok.frame});
+    await Future<void>.delayed(Duration.zero);
+    current = false;
+    final wire = Wire(PrivateTransport.lokinet);
+    p.reservations.single.barrier!.complete(wire);
+    expect(await pending, false); expect(wire.live, false);
+    expect(n.boundTransport, isNull); expect(p.reservations.single.live, false);
+  });
+  test('timeout revokes a native reservation even if completed later', () async {
+    final p = Provider()..barrier = Completer<OverlayCallReservation?>();
+    final n = negotiation(p, TransportProfile.balanced, true,
+      timeout: const Duration(milliseconds: 5));
+    expect(await n.offer(generation), isNull);
+    final r = p.reservations.single;
+    p.barrier!.complete(r);
+    await Future<void>.delayed(Duration.zero);
+    expect(r.live, false); expect(n.boundTransport, isNull);
+  });
+}

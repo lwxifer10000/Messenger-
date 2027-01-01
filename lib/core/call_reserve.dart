@@ -21,6 +21,7 @@ extension _ReserveCalls on SimplexCalls {
   }
 
   void _releaseReserve(_RtcSession s) {
+    _retireOverlay(s);
     s.metrics.clock.stop();
     s.deadline?.cancel();
     s.reserve = false;
@@ -166,6 +167,7 @@ extension _ReserveCalls on SimplexCalls {
       s.reopened = Stopwatch()..start();
       _core.calls.transportReady(s.peer, s.id);
     }
+    if (_overlayCurrent(s) && s.caller) fire(_offerOverlay(s));
   }
 
   void _lostReserve(_RtcSession s) {
