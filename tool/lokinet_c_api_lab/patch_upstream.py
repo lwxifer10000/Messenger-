@@ -199,3 +199,25 @@ patch_file("llarp/service/endpoint.cpp", [
      "        }\n"
      "        return EnsurePathToService(\n            *ptr,"),
 ])
+
+# A sparse initial contact list can stop discovery before there is a usable
+# first hop. While below the four-client target keep existing discovery cadence.
+patch_file("llarp/router/rc_lookup_handler.cpp", [
+    ("    else if (known <= _bootstrapRCList.size())",
+     "    else if (known <= _bootstrapRCList.size() ||\n"
+     "             (!useWhitelist && !_dht->impl->GetRouter()->IsServiceNode()\n"
+     "              && known < _bootstrapRCList.size() + 4))"),
+])
+# In simultaneous opens SendToOrQueue(Address) uses the inbound reply
+# router when there is an inbound conversation. Never select an outbound
+# tag over a ready inbound reply path merely because of its estimated RTT.
+patch_file("llarp/service/endpoint.cpp", [
+    ("        llarp_time_t rtt = 30s;\n        std::optional<ConvoTag> ret = std::nullopt;",
+     "        llarp_time_t rtt = 30s;\n        bool haveReplyPath = false;\n"
+     "        std::optional<ConvoTag> ret = std::nullopt;"),
+    ("                if (rttEstimate < rtt)\n                {\n                  ret = tag;",
+     "                if ((!haveReplyPath || rttEstimate < rtt) && !session.replyIntro.ExpiresSoon(Now()))\n"
+     "                {\n                  haveReplyPath = true;\n                  ret = tag;"),
+    ("                  if (itr->second->estimatedRTT < rtt)",
+     "                  if (!haveReplyPath && itr->second->estimatedRTT < rtt)"),
+])
