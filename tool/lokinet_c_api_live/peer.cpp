@@ -6,6 +6,7 @@
 #include <lokinet/lokinet_misc.h>
 #include <algorithm>
 #include <chrono>
+#include <cerrno>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -48,18 +49,12 @@ std::vector<uint8_t> frame(const std::string& token, unsigned n, bool back, size
     for(size_t i=70;i<b.size();++i)b[i]=static_cast<uint8_t>((i*31+n*17+(back?11:0))&255);
     return b;
 }
-Datagram await_packet(PeerGate& gate, std::chrono::seconds duration) {
-    auto end=std::chrono::steady_clock::now()+duration;
-    Datagram d;
-    while(std::chrono::steady_clock::now()<end){
-        if(gate.pop(1,d))return d;
-        std::this_thread::sleep_for(2ms);
-    }
-    throw std::runtime_error{"private UDP receive timeout"};
+bool same_packet(const Datagram& d,const std::vector<uint8_t>& expected) {
+    return d.generation==1&&d.size==expected.size()&&
+        std::equal(expected.begin(),expected.end(),d.data.begin());
 }
-void check(const Datagram& d,const std::vector<uint8_t>& expected){
-    require(d.generation==1&&d.size==expected.size()&&
-        std::equal(expected.begin(),expected.end(),d.data.begin()),"peer payload mismatch");
+std::vector<uint8_t> sequence_frame(const std::string& token,unsigned n,bool back) {
+    return frame(token,n,back,std::array<size_t,3>{80,960,1200}[n%3]);
 }
 struct ContextDelete{
     void operator()(lokinet_context* ctx)const noexcept {if(ctx)lokinet_context_free(ctx);}
@@ -131,30 +126,80 @@ int main(int argc,char** argv){
         peer.socket_id=bound.socket_id;
         publish(dir/(side+".armed"),"armed");
         require(await_file(dir/(other+".armed"),30s)=="armed","remote gate");
-        if(sender){
-            bool established=false;
-            for(int i=0;i<8&&!established;++i){
-                established=lokinet_udp_establish(kCreate,&lease,&peer,ctx.get())==0;
-                if(!established)std::this_thread::sleep_for(1s);
-            }
-            require(established,"native outbound flow");
-        }
+        // A ready local path is not a verified remote introduction. Keep
+        // trying establishment with bounded backoff; once established, a
+        // successful local send is still not proof of receipt.
+        const auto exchangeEnd=std::chrono::steady_clock::now()+180s;
         size_t sent=0,received=0;
-        for(unsigned n=0;n<12;++n){
-            const size_t size=std::array<size_t,3>{80,960,1200}[n%3];
-            const auto payload=frame(token,n,!sender,size);
-            const auto expected=frame(token,n,sender,size);
-            if(sender){
-                require(lokinet_udp_flow_send(&peer,payload.data(),payload.size(),ctx.get())==0,"outbound data");
-                sent+=payload.size();
-                check(await_packet(gate,8s),expected);
-                received+=expected.size();
-            }else{
-                check(await_packet(gate,15s),expected);
-                received+=expected.size();
-                // IMPORTANT: sending is on the owner worker, not a native callback.
-                require(lokinet_udp_flow_send(&peer,payload.data(),payload.size(),ctx.get())==0,"return data");
-                sent+=payload.size();
+        unsigned next=0;
+        auto nextSend=std::chrono::steady_clock::now();
+        auto exchangeLog=nextSend+15s;
+        bool established=!sender;
+        while(next<12 && std::chrono::steady_clock::now()<exchangeEnd) {
+            const auto now=std::chrono::steady_clock::now();
+            if(sender && now>=nextSend) {
+                if(!established) {
+                    const int rc=lokinet_udp_establish(kCreate,&lease,&peer,ctx.get());
+                    established=rc==0||rc==EADDRINUSE;
+                    if(established)std::cerr<<"outbound private path established (awaiting authenticated reply)\n";
+                }
+                if(established) {
+                    const auto payload=sequence_frame(token,next,false);
+                    const int rc=lokinet_udp_flow_send(&peer,payload.data(),payload.size(),ctx.get());
+                    if(rc==0)sent+=payload.size();
+                    if(rc==ENETUNREACH||rc==EHOSTUNREACH)established=false;
+                    else require(rc==0,"outbound data rejected");
+                }
+                nextSend=std::chrono::steady_clock::now()+1000ms;
+            }
+            Datagram d;
+            if(gate.pop(1,d)) {
+                if(sender) {
+                    if(same_packet(d,sequence_frame(token,next,true))) {
+                        received+=d.size;
+                        ++next;
+                        nextSend=std::chrono::steady_clock::now();
+                    } else {
+                        // Only the exact previously acknowledged fixture frames
+                        // may be ignored as old retransmissions.
+                        bool duplicate=false;
+                        for(unsigned old=0;old<next;++old)
+                            duplicate|=same_packet(d,sequence_frame(token,old,true));
+                        require(duplicate,"unexpected authenticated reply");
+                    }
+                } else {
+                    unsigned matched=12;
+                    for(unsigned candidate=0;candidate<=next;++candidate)
+                        if(same_packet(d,sequence_frame(token,candidate,false))) {matched=candidate;break;}
+                    require(matched<12,"unexpected authenticated request");
+                    const auto reply=sequence_frame(token,matched,true);
+                    const int rc=lokinet_udp_flow_send(&peer,reply.data(),reply.size(),ctx.get());
+                    if(rc==0) {
+                        sent+=reply.size();
+                        if(matched==next){received+=d.size;++next;}
+                    } else require(rc==ENETUNREACH||rc==EHOSTUNREACH,"return data rejected");
+                }
+            } else std::this_thread::sleep_for(10ms);
+            if(now>=exchangeLog) {
+                std::cerr<<"authenticated exchanges "<<next<<"/12\n";
+                exchangeLog=now+15s;
+            }
+        }
+        require(next==12,"private UDP authenticated exchange deadline");
+        // Keep the receiver's final reply recoverable until the sender has
+        // seen it, without granting an unauthenticated packet any authority.
+        if(!sender){
+            const auto until=std::chrono::steady_clock::now()+30s;
+            while(!fs::exists(dir/(other+".done"))&&std::chrono::steady_clock::now()<until){
+                Datagram d;
+                if(gate.pop(1,d)) {
+                    unsigned matched=12;
+                    for(unsigned candidate=0;candidate<12;++candidate)
+                        if(same_packet(d,sequence_frame(token,candidate,false))){matched=candidate;break;}
+                    require(matched<12,"unexpected final packet");
+                    const auto reply=sequence_frame(token,matched,true);
+                    lokinet_udp_flow_send(&peer,reply.data(),reply.size(),ctx.get());
+                }else std::this_thread::sleep_for(10ms);
             }
         }
         publish(dir/(side+".done"),"verified");
