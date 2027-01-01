@@ -32,6 +32,9 @@ public final class LoadCheck extends Instrumentation {
             }
             result.putString("peer_gate", "passed");
             result.putString("upstream_flow_guard", "passed");
+            result.putString("packet_channel", "passed");
+            result.putString("packet_platform", "passed");
+            result.putString("stream_abi_null_context", "passed");
             result.putString("load_verified", "yes");
             result.putString("internet_permission", "denied");
             result.putString("network_context_started", "no");

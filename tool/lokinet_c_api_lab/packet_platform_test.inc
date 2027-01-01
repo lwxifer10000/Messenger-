@@ -1,0 +1,88 @@
+// Lab-only app-scoped packet platform. This is the real upstream
+// llarp::vpn::Platform/NetworkInterface contract; it never creates an OS
+// interface, sets routes, binds an internet socket or starts a context.
+#include "messenger_packet_channel.hpp"
+#include <llarp/vpn/platform.hpp>
+
+namespace messenger::lokinet_lab {
+class AppPacketInterface final : public llarp::vpn::NetworkInterface {
+    std::shared_ptr<PacketChannel> channel_;
+public:
+    AppPacketInterface(llarp::vpn::InterfaceInfo info, std::shared_ptr<PacketChannel> ch)
+        : llarp::vpn::NetworkInterface{std::move(info)}, channel_{std::move(ch)} {}
+    int PollFD() const override { return channel_->pollFd(PacketSide::router); }
+    llarp::net::IPPacket ReadNextPacket() override {
+        PacketBuffer packet;
+        if (channel_->receive(PacketSide::router, packet) != PacketResult::ok) return {};
+        return llarp::net::IPPacket{std::vector<uint8_t>(
+            packet.data.begin(), packet.data.begin()+packet.size)};
+    }
+    bool WritePacket(llarp::net::IPPacket packet) override {
+        return channel_->send(PacketSide::router, packet.data(), packet.size()) == PacketResult::ok;
+    }
+};
+
+class AppOnlyRoutes final : public llarp::vpn::IRouteManager {
+public:
+    void AddRoute(llarp::net::ipaddr_t, llarp::net::ipaddr_t) override {}
+    void DelRoute(llarp::net::ipaddr_t, llarp::net::ipaddr_t) override {}
+    void AddDefaultRouteViaInterface(llarp::vpn::NetworkInterface&) override {}
+    void DelDefaultRouteViaInterface(llarp::vpn::NetworkInterface&) override {}
+    void AddRouteViaInterface(llarp::vpn::NetworkInterface&, llarp::IPRange) override {}
+    void DelRouteViaInterface(llarp::vpn::NetworkInterface&, llarp::IPRange) override {}
+    std::vector<llarp::net::ipaddr_t>
+    GetGatewaysNotOnInterface(llarp::vpn::NetworkInterface&) override { return {}; }
+};
+
+class AppPacketPlatform final : public llarp::vpn::Platform {
+    std::shared_ptr<PacketChannel> channel_;
+    AppOnlyRoutes routes_;
+    bool obtained_ = false;
+protected:
+    std::shared_ptr<llarp::vpn::NetworkInterface>
+    ObtainInterface(llarp::vpn::InterfaceInfo info, llarp::AbstractRouter*) override {
+        if (obtained_ || !channel_ || !channel_->ready()) return nullptr;
+        obtained_ = true;
+        // Never expose or claim an existing physical interface index.
+        info.ifname = "messenger-lab";
+        info.index = 0;
+        return std::make_shared<AppPacketInterface>(std::move(info),channel_);
+    }
+public:
+    explicit AppPacketPlatform(std::shared_ptr<PacketChannel> ch) : channel_{std::move(ch)} {}
+    llarp::vpn::IRouteManager& RouteManager() override { return routes_; }
+};
+} // namespace messenger::lokinet_lab
+
+extern "C" int EXPORT messenger_lokinet_lab_packet_platform_test() {
+    using namespace messenger::lokinet_lab;
+    auto ch=std::make_shared<PacketChannel>();
+    if (!ch->ready()) return 1;
+    AppPacketPlatform platform{ch};
+    llarp::vpn::InterfaceInfo info{};
+    auto netif=platform.CreateInterface(info,nullptr);
+    if (!netif || netif->Info().index != 0 || netif->Info().ifname != "messenger-lab" ||
+        netif->PollFD()!=ch->pollFd(PacketSide::router) ||
+        platform.CreateInterface(info,nullptr)) return 2;
+    if (!netif->ReadNextPacket().empty()) return 3;
+    const char payload[]="SMP!";
+    auto pkt=llarp::net::IPPacket::UDP(
+        llarp::nuint32_t{0}, llarp::net::port_t::from_host(uint16_t{24001}),
+        llarp::nuint32_t{0}, llarp::net::port_t::from_host(uint16_t{24002}),
+        llarp_buffer_t{reinterpret_cast<const uint8_t*>(payload),4});
+    if (pkt.empty() || !validPacket(pkt.data(),pkt.size())) return 4;
+    if (ch->send(PacketSide::stack,pkt.data(),pkt.size()) != PacketResult::ok) return 5;
+    auto decoded=netif->ReadNextPacket();
+    if (decoded.size()!=pkt.size() || std::memcmp(decoded.data(),pkt.data(),pkt.size())) return 6;
+    auto data=decoded.L4Data();
+    if (!data || data->second!=4 || std::memcmp(data->first,payload,4)) return 7;
+    // Send through the upstream NetworkInterface interface, not a mock.
+    if (!netif->WritePacket(std::move(decoded))) return 8;
+    PacketBuffer returned;
+    if (ch->receive(PacketSide::stack,returned)!=PacketResult::ok ||
+        returned.size!=pkt.size() || std::memcmp(returned.data.data(),pkt.data(),pkt.size())) return 9;
+    if (ch->receive(PacketSide::stack,returned)!=PacketResult::wouldBlock) return 10;
+    if (netif->WritePacket(llarp::net::IPPacket{})) return 11;
+    netif->Stop();
+    return 0;
+}

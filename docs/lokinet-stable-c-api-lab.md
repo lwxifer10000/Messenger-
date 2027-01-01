@@ -58,3 +58,40 @@ No stable release configuration is touched.
   The 1200-byte bound is an experimental limit, not a proven live MTU.
   No changes to the production app, advertised capabilities or stable
   release; no network or endpoint-IP privacy guarantee from this lab.
+
+## App-scoped exit packet interface (Balanced SMP/XFTP work)
+
+The first hardening build (53083394817) failed during the lab test compilation
+on both ABIs: a templated port constructor requires uint16_t, not an int.
+Use an explicitly typed literal without weakening compiler diagnostics.
+
+The pinned stable upstream's `vpn::Platform` and `NetworkInterface` abstractions
+allow an in-process packet interface. `TunEndpoint::HandleGotUserPacket` can
+route packets toward an authenticated mapped Lokinet exit, and the C ABI's
+NullEndpoint/TCP stream mapping alone cannot provide arbitrary public IP exit
+routing. Review `llarp/handlers/tun.cpp`, `llarp/vpn/platform.hpp`, and
+`llarp/context.cpp` at the pinned revision. The alternative investigated here
+is a userspace TCP/IP stack connected to a private packet channel, not an OS
+TUN or a third-party SOCKS service. Current work is only the channel/interface:
+
+- Nonblocking AF_UNIX datagram socketpair, bounded kernel buffer, no public IP
+  socket, no DNS, no global VPN, no file persistence; close-on-exec and RAII.
+- 1500-byte structural limit, unfragmented IPv4 only, basic TCP/UDP/ICMP length
+  checks, discard malformed/truncated datagrams on either direction. Checksums,
+  relay destination authorization, source binding and live path MTU must be
+  enforced by the future IP stack and route gateway.
+- A concrete `NetworkInterface` and `Platform` subclass, single acquisition,
+  private channel, route manager with no system route changes. Test the actual
+  upstream IPPacket serialization in both directions. No context is started.
+- 19 host packet-channel checks (also invoked by Android instrumentation),
+  11 actual upstream packet-platform checks, stream C ABI exported symbols and
+  safe null-context rejection. The stream check cannot establish a tunnel.
+
+Next prerequisites: integrate the selected userspace TCP/IP stack (reliable
+TCP, backpressure, DNS exclusively via the private exit, no OS dialer), pin
+and verify an eligible public exit, configure a separate lab context with
+this platform instead of the native VPN platform, disable upstream system
+DNS and validate every actual socket/route, authenticated SOCKS/SDK connection,
+SMP delivery/receipt, XFTP upload/download integrity, mixed-profile signaling,
+recovery and no direct leak. Neither an AF_UNIX channel nor stream ABI symbols
+prove Internet reachability; the real runtime stays Tor-only for now.

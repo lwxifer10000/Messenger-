@@ -1,4 +1,4 @@
-"""Pinned, lab-only hardening of the real v0.9.14 UDP implementation."""
+"""Pinned, lab-only hardening and packet-interface checks of v0.9.14."""
 from pathlib import Path
 import subprocess
 import sys
@@ -28,4 +28,9 @@ replace_once(
     "      flow.m_Recv = m_Recv;\n      if (firstPacket)",
     "      flow.m_Recv = m_Recv;\n      flow.MarkActive();\n      if (firstPacket)",
 )
-src.write_text(source + "\n" + Path(__file__).with_name("upstream_flow_test.inc").read_text())
+lab = Path(__file__).parent
+# Copy the lab-only platform adapter next to the pinned source file.
+(src.parent / "messenger_packet_channel.hpp").write_text(
+    (lab / "packet_channel.hpp").read_text())
+src.write_text(source + "\n" + (lab / "upstream_flow_test.inc").read_text()
+               + "\n" + (lab / "packet_platform_test.inc").read_text())

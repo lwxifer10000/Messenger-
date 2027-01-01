@@ -1,9 +1,26 @@
 #include <jni.h>
+#include <lokinet/lokinet_stream.h>
+#include <cerrno>
+
 extern "C" int messenger_lokinet_lab_flow_test();
-namespace messenger::lokinet_lab { int gateSelfTest(); }
+extern "C" int messenger_lokinet_lab_packet_platform_test();
+namespace messenger::lokinet_lab {
+int gateSelfTest();
+int packetChannelSelfTest();
+}
 
 extern "C" JNIEXPORT jint JNICALL
 Java_org_meshchat_lokinetcapilab_LoadCheck_nativeSelfTest(JNIEnv*, jclass) {
     const auto upstream = messenger_lokinet_lab_flow_test();
-    return upstream ? 100 + upstream : messenger::lokinet_lab::gateSelfTest();
+    if (upstream) return 100 + upstream;
+    if (const auto gate = messenger::lokinet_lab::gateSelfTest()) return gate;
+    if (const auto packet = messenger::lokinet_lab::packetChannelSelfTest()) return 200+packet;
+    if (const auto platform = messenger_lokinet_lab_packet_platform_test()) return 300+platform;
+    // Only check the real stream ABI's rejected null-context path. No network
+    // context, listener, remote connection or exit is created.
+    lokinet_stream_result result{};
+    lokinet_outbound_stream(&result, "unused.invalid:1", "127.0.0.1:0", nullptr);
+    if (result.error != EHOSTDOWN || result.local_port || result.stream_id) return 401;
+    lokinet_close_stream(0, nullptr);
+    return 0;
 }

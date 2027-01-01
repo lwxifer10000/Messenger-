@@ -23,13 +23,13 @@ messenger_lokinet_lab_flow_test()
   const auto expire = +[](const lokinet_udp_flowinfo*, void* user) {
     ++static_cast<Counters*>(user)->expires;
   };
-  UDPHandler handler{7, llarp::net::port_t::from_host(24002), filter, recv, expire, &counters, {}};
+  UDPHandler handler{7, llarp::net::port_t::from_host(uint16_t{24002}), filter, recv, expire, &counters, {}};
   const llarp::service::Address peer{std::string{"byyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy.loki"}};
   const auto packet = [](uint16_t port) {
     const char payload[] = "test";
     return llarp::net::IPPacket::UDP(
         llarp::nuint32_t{0}, llarp::net::port_t::from_host(port),
-        llarp::nuint32_t{0}, llarp::net::port_t::from_host(24002),
+        llarp::nuint32_t{0}, llarp::net::port_t::from_host(uint16_t{24002}),
         llarp_buffer_t{reinterpret_cast<const uint8_t*>(payload), 4});
   };
   handler.HandlePacketFrom(peer, packet(24003));
