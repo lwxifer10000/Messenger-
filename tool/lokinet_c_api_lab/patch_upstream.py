@@ -73,7 +73,7 @@ replace_once(
 replace_once("#include <chrono>", '#include <chrono>\n#include "messenger_bounded_result.hpp"')
 replace_once(
     "      std::promise<bool> gotten;\n      ctx->impl->router->loop()->call([addr = *maybe, ep, &gotten]() {\n        ep->MarkAddressOutbound(addr);\n        auto res = ep->EnsurePathTo(\n            addr, [&gotten](auto result) { gotten.set_value(result.has_value()); }, 5s);\n        if (not res)\n        {\n          gotten.set_value(false);\n        }\n      });\n      if (gotten.get_future().get())",
-    "      if (!ep)\n        return EHOSTUNREACH;\n      // EnsurePathTo can queue an unresolved lookup without delivering a\n      // callback (e.g. not enough published introduction paths). A stack\n      // promise with an unbounded get() can hang the caller forever, and\n      // simply adding wait_for() would leave a dangling callback reference.\n      auto gotten = std::make_shared<messenger::lokinet_lab::BoundedResult<bool>>();\n      auto result = gotten->future();\n      try\n      {\n        ctx->impl->router->loop()->call([addr = *maybe, ep, gotten]() {\n          if (gotten->settled())\n            return;\n          try\n          {\n            ep->MarkAddressOutbound(addr);\n            auto res = ep->EnsurePathTo(\n                addr, [gotten](auto path) { gotten->finish(path.has_value()); }, 5s);\n            if (not res)\n              gotten->finish(false);\n          }\n          catch (...)\n          {\n            gotten->finish(false);\n          }\n        });\n      }\n      catch (...)\n      {\n        gotten->finish(false);\n      }\n      // Never create a UDP flow on a late or duplicate callback. Allow the\n      // upstream lookup grace without changing path count or anonymity.\n      if (result.wait_for(12s) != std::future_status::ready)\n      {\n        gotten->finish(false);\n        return ETIMEDOUT;\n      }\n      if (result.get())",
+    "      if (!ep)\n        return EHOSTUNREACH;\n      // EnsurePathTo can queue an unresolved lookup without delivering a\n      // callback (e.g. not enough published introduction paths). A stack\n      // promise with an unbounded get() can hang the caller forever, and\n      // simply adding wait_for() would leave a dangling callback reference.\n      auto gotten = std::make_shared<messenger::lokinet_lab::BoundedResult<bool>>();\n      auto result = gotten->future();\n      try\n      {\n        ctx->impl->router->loop()->call([addr = *maybe, ep, gotten]() {\n          if (gotten->settled())\n            return;\n          try\n          {\n            ep->MarkAddressOutbound(addr);\n            auto res = ep->EnsurePathTo(\n                addr, [gotten](auto path) { gotten->finish(path.has_value()); }, 5s);\n            if (not res)\n              gotten->finish(false);\n          }\n          catch (...)\n          {\n            gotten->finish(false);\n          }\n        });\n      }\n      catch (...)\n      {\n        gotten->finish(false);\n      }\n      // Never create a UDP flow on a late or duplicate callback. Retry after the\n      // 5s lookup filter window without changing path count or anonymity.\n      if (result.wait_for(std::chrono::milliseconds{5250}) != std::future_status::ready)\n      {\n        gotten->finish(false);\n        return ETIMEDOUT;\n      }\n      if (result.get())",
 )
 lab = Path(__file__).parent
 (src.parent / "messenger_bounded_result.hpp").write_text(
@@ -177,4 +177,22 @@ patch_file("llarp/router/router.cpp", [
      "    if (not isSvcNode and strictConnect == 0 and m_Config->network.m_endpointType == \"null\")\n"
      "      connectToNum += std::min<size_t>(6, bootstrapLinks.size());\n"
      "    if (strictConnect > 0 && connectToNum > strictConnect)"),
+])
+
+# Local descriptors can exist before any router stores them. Wait for
+# publication on the C ABI only, keeping router readiness independent.
+patch_file("llarp/service/endpoint.hpp", [
+    ("#include <optional>", "#include <atomic>\n#include <optional>"),
+    ("      IsReady() const;", "      IsReady() const;\n\n"
+     "      bool HasPublishedIntro() const { return firstPublish.load(); }"),
+    ("      bool m_PublishIntroSet = true;", "      std::atomic<bool> firstPublish{false};\n      bool m_PublishIntroSet = true;"),
+])
+patch_file("llarp/service/endpoint.cpp", [
+    ("      m_state->m_LastPublish = now;", "      m_state->m_LastPublish = now;\n      firstPublish.store(true);"),
+])
+patch_file("llarp/lokinet_shared.cpp", [
+    ("    while (not ep->IsReady() and iterations > 0)",
+     "    while ((not ep->HasPublishedIntro() or not ep->IsReady()) and iterations > 0)"),
+    ("    return ep->IsReady() ? 0 : -1;",
+     "    return ep->HasPublishedIntro() and ep->IsReady() ? 0 : -1;"),
 ])

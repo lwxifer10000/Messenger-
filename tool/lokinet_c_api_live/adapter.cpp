@@ -127,6 +127,9 @@ int main(int argc,char** argv) {
       while(seq<12 && !same_packet(d,sequence_frame(token,seq,sender)))++seq;
       require(seq<12 && seq<=next,"unexpected bytes");
       if(!sender)emit(seq);
+      if (next == 0) std::cerr << "first_verified_packet_ms="
+          << std::chrono::duration_cast<std::chrono::milliseconds>(
+              std::chrono::steady_clock::now()-started).count() << "\n";
       if(seq==next){++next;received+=n;due=std::chrono::steady_clock::now();}
     }
     require(next==12 && received==8960,"exchange incomplete");
