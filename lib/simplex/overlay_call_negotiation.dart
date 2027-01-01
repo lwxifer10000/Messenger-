@@ -201,9 +201,21 @@ class OverlayCallNegotiation {
     }
   }
 
+  // An authenticated hint can only start local publication. Remote binding
+  // still requires a full validated offer for this same call generation.
+  Future<OverlayCallReservation?>? _warming;
+  void prepareLokinet(Object? generation) {
+    if (caller || _started || !_valid || _generation != null ||
+        provider is! PendingCallProvider || !validGeneration(generation) ||
+        !_allowed.contains(PrivateTransport.lokinet)) return;
+    _generation = generation as String;
+    _warming = _reserve(PrivateTransport.lokinet);
+  }
+
   Future<Map<String, Object>?> answer(Map<String, dynamic> body) async {
     final generation = body['generation'], routes = body['routes'];
     if (caller || _started || !_valid || !validGeneration(generation) ||
+        (_generation != null && _generation != generation) ||
         routes is! List || routes.isEmpty || routes.length > 2) {
       return null;
     }
@@ -222,7 +234,8 @@ class OverlayCallNegotiation {
       if (provider is PendingCallProvider) {
         for (final route in _allowed) {
           if (remote.containsKey(route)) {
-            pending[route] = _reserve(route);
+            pending[route] = route == PrivateTransport.lokinet
+                ? (_warming ?? _reserve(route)) : _reserve(route);
           }
         }
       }

@@ -78,6 +78,38 @@ class DelayedBackup extends Pending {
 }
 
 void main() {
+  test('authenticated prepare overlaps publication without binding or duplicating', () async {
+    final p = DelayedBackup();
+    final n = negotiation(p, TransportProfile.balanced, false);
+    n.prepareLokinet('bad');
+    expect(p.requested, isEmpty);
+    n.prepareLokinet(generation);
+    n.prepareLokinet(generation);
+    expect(p.requested, [PrivateTransport.lokinet]);
+    expect(n.boundTransport, isNull);
+    expect(await n.answer({'generation': 'a' * 32, 'routes': [lok.frame]}), isNull);
+    final answer = n.answer({'generation': generation, 'routes': [lok.frame]});
+    p.backup.complete(Reservation(lok));
+    expect((await answer)?['selected'], lok.frame);
+    expect(p.requested, hasLength(1));
+    n.close();
+  });
+
+  test('no preparation on Maximum or caller and no revival after hangup', () async {
+    final p = DelayedBackup();
+    negotiation(p, TransportProfile.maximum, false).prepareLokinet(generation);
+    negotiation(p, TransportProfile.balanced, true).prepareLokinet(generation);
+    expect(p.requested, isEmpty);
+    final n = negotiation(p, TransportProfile.balanced, false);
+    n.prepareLokinet(generation);
+    n.close();
+    final late = Reservation(lok);
+    p.backup.complete(late);
+    await Future<void>.delayed(Duration.zero);
+    expect(late.live, isFalse);
+    expect(p.cancelled, ['call/peer/$generation']);
+  });
+
   test('two cold starts and both Lokinet binds fit the caller guard', () {
     final startup = OverlayCallNegotiation.startupBudget(PrivateTransport.lokinet);
     final bind = OverlayCallNegotiation.bindBudget(PrivateTransport.lokinet);

@@ -48,7 +48,9 @@ class _OverlayFixture {
   }
 }
 
-class _OverlayProvider implements OverlayCallProvider {
+class _OverlayProvider implements PendingCallProvider {
+  @override
+  void cancelPending(String callId, String peer, String generation) {}
   _OverlayProvider(this.fixture, this.side);
   final _OverlayFixture fixture;
   final int side;

@@ -1206,7 +1206,7 @@ class SimplexCalls {
     );
     s.overlay = candidate;
     final maxTicks = candidate.provider is PendingCallProvider
-        ? OverlayCallNegotiation.negotiationBudget(caller: s.caller).inSeconds + 1
+        ? OverlayCallNegotiation.negotiationBudget(caller: true).inSeconds + 1
         : 35;
     var ticks = 0;
     s.overlayGuard = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -1223,7 +1223,12 @@ class SimplexCalls {
     final candidate = _newOverlay(s);
     if (candidate == null) return;
     bool needed() => identical(s.overlay, candidate) && _overlayCurrent(s);
-    final offer = await candidate.offer(hex(random(16)));
+    final generation = hex(random(16));
+    if (candidate.provider is PendingCallProvider) {
+      fire(_post(s.peer, {'id': s.id, 'k': 'overlayPrepare241',
+        'generation': generation}, needed: needed));
+    }
+    final offer = await candidate.offer(generation);
     if (offer == null || !needed()) return;
     for (var i = 0; i < 3 && needed(); i++) {
       if (candidate.boundTransport != null) return;
@@ -1250,8 +1255,8 @@ class SimplexCalls {
       }
       return;
     }
-    final candidate = _newOverlay(s);
-    if (candidate == null) return;
+    final candidate = s.overlay ?? _newOverlay(s);
+    if (candidate == null || candidate.retired) return;
     s.overlayReplyPending = true;
     bool needed() => identical(s.overlay, candidate) && _overlayCurrent(s);
     try {
@@ -1324,7 +1329,7 @@ class SimplexCalls {
           'iceFinal',
           'video193', 'direct193', 'reply193',
           'reserve192', 'ack192', 'retry192', 'path192',
-          'overlayOffer241', 'overlayAnswer241',
+          'overlayPrepare241', 'overlayOffer241', 'overlayAnswer241',
           'end',
           'decline',
           'resumeRequest',
@@ -1409,6 +1414,14 @@ class SimplexCalls {
       return;
     }
     if (s == null || s.peer != peer || s.id != id) return;
+    if (kind == 'overlayPrepare241') {
+      if (!s.caller && _overlayCurrent(s) && !s.overlayAttempted &&
+          _core.overlayCallProvider is PendingCallProvider &&
+          OverlayCallNegotiation.validGeneration(msg['generation'])) {
+        _newOverlay(s)?.prepareLokinet(msg['generation']);
+      }
+      return;
+    }
     if (kind == 'overlayOffer241' || kind == 'overlayAnswer241') {
       if (_core.overlayCallProvider is PendingCallProvider) {
         fire(_overlaySignal(s, msg));
