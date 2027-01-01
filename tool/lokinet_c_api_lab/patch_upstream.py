@@ -159,3 +159,22 @@ patch_file("include/lokinet/lokinet_context.h", [
      "  /// Does not change the process current directory or expose manual overrides.\n"
      "  struct lokinet_context* EXPORT\n  lokinet_context_new_in_dir(const char* directory);"),
 ])
+
+# Embedded clients cannot build a first hop via a bootstrap relay. Reserve
+# bounded headroom for those sessions while they are still connected.
+patch_file("llarp/config/config.cpp", [
+    ("    config->bootstrap.files.clear();",
+     "    config->bootstrap.files.clear();\n    config->router.m_maxConnectedRouters += 6;"),
+])
+patch_file("llarp/router/router.cpp", [
+    ("    // find all deregistered relays",
+     "    std::unordered_set<PubKey> bootstrapLinks;\n    // find all deregistered relays"),
+    ("      if (session->IsRelay() and not _rcLookupHandler.SessionIsAllowed(pk))",
+     "      if (not isSvcNode and session->IsRelay() and session->IsEstablished()\n"
+     "          and IsBootstrapNode(pk))\n        bootstrapLinks.emplace(pk);\n"
+     "      if (session->IsRelay() and not _rcLookupHandler.SessionIsAllowed(pk))"),
+    ("    if (strictConnect > 0 && connectToNum > strictConnect)",
+     "    if (not isSvcNode and strictConnect == 0 and m_Config->network.m_endpointType == \"null\")\n"
+     "      connectToNum += std::min<size_t>(6, bootstrapLinks.size());\n"
+     "    if (strictConnect > 0 && connectToNum > strictConnect)"),
+])
