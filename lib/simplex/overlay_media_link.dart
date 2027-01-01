@@ -164,7 +164,9 @@ class OverlayMediaLink {
   Future<bool> send(OverlayMediaPacketKind kind, Uint8List frame) async {
     final k = kind.index;
     if (!live || _busy[k] || frame.isEmpty || frame.length > _limits[k] ||
-        _sequence[k] > 0xffffffff) return false;
+        _sequence[k] > 0xffffffff) {
+      return false;
+    }
     _busy[k] = true;
     final id = _sequence[k]++;
     final copy = Uint8List.fromList(frame);
@@ -261,7 +263,9 @@ class _Reassembly {
   Uint8List? add(OverlayMediaPacketKind kind, Uint8List body) {
     final k = kind.index;
     if (body.length <= OverlayMediaLink._header || body.length > 1170 ||
-        body.first != OverlayMediaLink._version) return null;
+        body.first != OverlayMediaLink._version) {
+      return null;
+    }
     final h = ByteData.sublistView(body);
     final id = h.getUint32(1), total = h.getUint16(5), index = body[7];
     if (total < 1 || total > OverlayMediaLink._limits[k]) return null;
