@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          ref: dc625430704ca372619ef70511b560f520273147
+          ref: edf542d3d3d05c491f44a13a166fc453d604fdbf
           path: .adapter
           sparse-checkout: tool/private_calls
       - name: Verify native callback deadline and single completion

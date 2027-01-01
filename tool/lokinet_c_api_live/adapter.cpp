@@ -71,9 +71,9 @@ int main(int argc,char** argv) {
     auto op=[&](int code,int n=3072){return messenger_io(1,code,data,n,24001);};
     require(path.size()<sizeof(data),"path");
     std::copy(path.begin(),path.end(),data);
-    // Mirror an authenticated offer followed by the answering cold start.
-    // Only the isolated test harness exchanges addresses via marker files.
-    if (!sender) await_file(dir/"sender.addr",155s);
+    // The test marker models the authenticated prepare hint, with no address.
+    if (sender) publish(dir/"prepare","start");
+    else require(await_file(dir/"prepare",10s)=="start","prepare");
     const auto started = std::chrono::steady_clock::now();
     require(op(0,path.size())==1,"start");
     auto wait=[&](int code,int expected,std::chrono::milliseconds limit){
@@ -101,6 +101,8 @@ int main(int argc,char** argv) {
     std::cerr<<"binding_ms="<<std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now()-binding).count()<<"\n";
     std::cerr<<"Messenger native session bound\n";
+    std::cerr << "parallel_total_ms=" << std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now()-started).count() << "\n";
     unsigned next=0;
     size_t sent=0,received=0;
     auto end=std::chrono::steady_clock::now()+60s;
