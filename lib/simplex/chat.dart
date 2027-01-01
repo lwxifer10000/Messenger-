@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'native.dart';
+import 'transport_policy.dart';
 
 part 'relay_pool.dart';
 part 'xftp.dart';
@@ -622,26 +623,14 @@ class SimplexChat {
       return result['networkConfig'] as Map;
     }
 
-    final config = Map<String, dynamic>.from(await read());
-    final address = port == null ? null : '127.0.0.1:$port';
-    final fallback = port == null ? 'allow' : 'prohibit';
-    config.remove('socksProxy');
-    config.addAll({
-      'socksProxy': ?address,
-      'socksMode': 'always',
-      'hostMode': 'onionViaSocks',
-      'smpProxyMode': 'never',
-      'smpProxyFallback': fallback,
-    });
+    final policy = SmpProxyConfig.tor(port);
+    final config = policy.apply(await read());
     await _ask('/_network ${jsonEncode(config)}', {'cmdOk'});
     final actual = await read();
-    if (actual['socksProxy'] != address ||
-        actual['socksMode'] != 'always' ||
-        actual['hostMode'] != 'onionViaSocks' ||
-        actual['smpProxyMode'] != 'never' ||
-        actual['smpProxyFallback'] != fallback) {
+    if (!policy.matches(actual)) {
       throw StateError('unconfirmed proxy policy');
     }
     _verifiedProxy = port != null;
   }
 }
+

@@ -54,11 +54,58 @@ class OnlineTransportPolicy {
         PrivateTransport.tor => torVerified,
         PrivateTransport.lokinet => lokinet.readyFor(purpose),
         PrivateTransport.direct => directConsent && directReady,
-      }) return route;
+      }) {
+        return route;
+      }
     }
     return null;
   }
 
   bool permitsDirectInternetMedia({required bool directConsent}) =>
       !requiresPrivateMedia && directConsent;
+}
+
+/// Exact configuration sent to SimpleX 7.1.7. This is separate from route
+/// selection: producing a config never proves that a proxy is operational.
+/// No user-supplied host is accepted. The Lokinet case is an experimental
+/// contract for the not-yet-bundled native provider, not an enabled route.
+class SmpProxyConfig {
+  const SmpProxyConfig._(this.port, this.transport);
+  final int? port;
+  final PrivateTransport transport;
+
+  factory SmpProxyConfig.tor(int? port) {
+    if (port != null && (port < 1 || port > 65535)) {
+      throw ArgumentError.value(port, 'port');
+    }
+    return SmpProxyConfig._(port, PrivateTransport.tor);
+  }
+
+  factory SmpProxyConfig.lokinet(int port, LokinetReadiness readiness) {
+    if (port < 1 || port > 65535 ||
+        !readiness.readyFor(TransportPurpose.messaging)) {
+      throw StateError('unverified Lokinet exit');
+    }
+    return SmpProxyConfig._(port, PrivateTransport.lokinet);
+  }
+
+  Map<String, Object?> get fields => {
+    'socksProxy': port == null ? null : '127.0.0.1:$port',
+    'socksMode': 'always',
+    'hostMode': transport == PrivateTransport.lokinet ? 'public' : 'onionViaSocks',
+    if (transport == PrivateTransport.lokinet) 'requiredHostMode': true,
+    'smpProxyMode': transport == PrivateTransport.lokinet ? 'always' : 'never',
+    'smpProxyFallback': port == null ? 'allow' : 'prohibit',
+  };
+
+  Map<String, dynamic> apply(Map current) {
+    final config = Map<String, dynamic>.from(current)..remove('socksProxy');
+    for (final entry in fields.entries) {
+      if (entry.value != null) config[entry.key] = entry.value;
+    }
+    return config;
+  }
+
+  bool matches(Map actual) =>
+      fields.entries.every((e) => actual[e.key] == e.value);
 }

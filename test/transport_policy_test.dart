@@ -57,6 +57,37 @@ void main() {
         directReady: true, directConsent: true), isNull);
   });
 
+  test('241 SMP proxy configuration preserves Tor policy and rejects readback drift', () {
+    final tor = SmpProxyConfig.tor(9150);
+    final config = tor.apply({'unrelated': 7, 'socksProxy': 'old'});
+    expect(config['socksProxy'], '127.0.0.1:9150');
+    expect(config['unrelated'], 7);
+    expect(config['hostMode'], 'onionViaSocks');
+    expect(config['smpProxyFallback'], 'prohibit');
+    expect(tor.matches(config), isTrue);
+    config['socksMode'] = 'onion';
+    expect(tor.matches(config), isFalse);
+    expect(SmpProxyConfig.tor(null).apply(config).containsKey('socksProxy'), isFalse);
+    expect(() => SmpProxyConfig.tor(65536), throwsArgumentError);
+  });
+
+  test('241 Lokinet SMP must use a verified exit, public hosts and private routing', () {
+    expect(() => SmpProxyConfig.lokinet(9151, const LokinetReadiness.unavailable()),
+        throwsStateError);
+    final lokinet = SmpProxyConfig.lokinet(9151, const LokinetReadiness(
+      nativeVerified: true, exitVerified: true, peerVerified: false,
+    ));
+    final config = lokinet.apply({'hostMode': 'onionViaSocks'});
+    expect(config, containsPair('socksProxy', '127.0.0.1:9151'));
+    expect(config, containsPair('hostMode', 'public'));
+    expect(config, containsPair('requiredHostMode', true));
+    expect(config, containsPair('smpProxyMode', 'always'));
+    expect(config, containsPair('smpProxyFallback', 'prohibit'));
+    expect(lokinet.matches(config), isTrue);
+    config['requiredHostMode'] = false;
+    expect(lokinet.matches(config), isFalse);
+  });
+
   test('241 audio bitrate uses evidence and reduces immediately under pressure', () {
     int rate({bool weak = false, bool heard = true, int rtt = 100, int? jitter = 20}) =>
         onionVoiceBitrate(weak: weak, heard: heard, rttMs: rtt, jitterMs: jitter);

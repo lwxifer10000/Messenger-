@@ -72,6 +72,8 @@ typedef _EncodeC =
     Int32 Function(Pointer<Void>, Pointer<Int16>, Int32, Pointer<Uint8>, Int32);
 typedef _EncodeD =
     int Function(Pointer<Void>, Pointer<Int16>, int, Pointer<Uint8>, int);
+typedef _PadC = Int32 Function(Pointer<Uint8>, Int32, Int32);
+typedef _PadD = int Function(Pointer<Uint8>, int, int);
 typedef _DestroyC = Void Function(Pointer<Void>);
 typedef _DestroyD = void Function(Pointer<Void>);
 
@@ -79,7 +81,26 @@ abstract interface class AdaptiveAudio {
   void setBitrate(int value);
 }
 
-class _NativeEnc implements OpusEnc, AdaptiveAudio {
+/// Standard Opus packet padding is decoded by older peers as well.
+/// Quantization is bounded to avoid filling a weak anonymous circuit.
+abstract interface class OpusPadding {
+  void setPacketPadding(int multiple);
+}
+
+int opusPaddingTarget(int bytes, int multiple) {
+  if (bytes < 1 || bytes > 1275 || (multiple != 8 && multiple != 16)) {
+    return bytes;
+  }
+  return math.min(1275, ((bytes + multiple - 1) ~/ multiple) * multiple);
+}
+
+class _NativeEnc implements OpusEnc, AdaptiveAudio, OpusPadding {
+  _PadD? _pad;
+  int _padding = 0;
+  @override
+  void setPacketPadding(int multiple) {
+    _padding = (multiple == 8 || multiple == 16) ? multiple : 0;
+  }
   late final _CtlD _ctl;
   int _bitrate = 0;
 
@@ -99,6 +120,12 @@ class _NativeEnc implements OpusEnc, AdaptiveAudio {
     _encode = lib.lookupFunction<_EncodeC, _EncodeD>('opus_encode');
     _destroy = lib.lookupFunction<_DestroyC, _DestroyD>('opus_encoder_destroy');
     _ctl = lib.lookupFunction<_CtlC, _CtlD>('opus_encoder_ctl');
+    try {
+      _pad = lib.lookupFunction<_PadC, _PadD>('opus_packet_pad');
+    } on ArgumentError {
+      // Old native packages may not export the optional helper.
+      _pad = null;
+    }
     final create = lib.lookupFunction<_CreateC, _CreateD>(
       'opus_encoder_create',
     );
@@ -129,7 +156,13 @@ class _NativeEnc implements OpusEnc, AdaptiveAudio {
     _in.asTypedList(callFrame).setAll(0, pcm);
     final n = _encode(_enc, _in, callFrame, _out, _maxPacket);
     if (n < 0) throw StateError('opus_encode_$n');
-    return Uint8List.fromList(_out.asTypedList(n));
+    final original = Uint8List.fromList(_out.asTypedList(n));
+    final target = opusPaddingTarget(n, _padding);
+    final pad = _pad;
+    if (pad != null && target > n && pad(_out, n, target) == 0) {
+      return Uint8List.fromList(_out.asTypedList(target));
+    }
+    return original;
   }
 
   @override
@@ -277,8 +310,16 @@ double _peak(Int16List s) {
   return top / 32768;
 }
 
-class OpusCallAudio implements CallAudio, AdaptiveAudio, LossConcealment {
+class OpusCallAudio implements CallAudio, AdaptiveAudio, LossConcealment, OpusPadding {
   int _target = callBitrate;
+  int _packetPadding = 0;
+
+  @override
+  void setPacketPadding(int multiple) {
+    _packetPadding = (multiple == 8 || multiple == 16) ? multiple : 0;
+    final encoder = _enc;
+    if (encoder is OpusPadding) (encoder as OpusPadding).setPacketPadding(_packetPadding);
+  }
 
   @override
   void setBitrate(int value) {
@@ -376,6 +417,7 @@ class OpusCallAudio implements CallAudio, AdaptiveAudio, LossConcealment {
     } catch (_) {}
     _enc = _codecs.encoder();
     setBitrate(_target);
+    setPacketPadding(_packetPadding);
   }
 
   void _makeDecoder() {

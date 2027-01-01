@@ -31,7 +31,13 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends build-essential cmake autoconf automake libtool pkg-config libtool-bin ninja-build gettext python3 unzip zip
-          export NDK="${ANDROID_NDK_LATEST_HOME:?Android NDK required}"
+          # The upstream v0.9.14 fmt dependency fails with the default NDK
+          # 30 / Clang 21 compiler. Repeat with a pinned NDK that supports
+          # flexible Android page sizes; keep the alignment check mandatory.
+          ndk_version=27.2.12479018
+          "${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk_version"
+          export NDK="$ANDROID_HOME/ndk/$ndk_version"
+          test -f "$NDK/source.properties"
           bash "$RUNNER_TEMP/lokinet/contrib/android-configure.sh" "$RUNNER_TEMP/lokinet" "$RUNNER_TEMP/lokinet-build" -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON
           make -C "$RUNNER_TEMP/lokinet-build" "$ABIS" -j2
       - name: Inspect JNI ELF and page alignment
@@ -50,6 +56,6 @@ jobs:
           import subprocess, sys
           headers = subprocess.check_output(['readelf', '-lW', sys.argv[1]], text=True)
           segments = [row.split() for row in headers.splitlines() if row.strip().startswith('LOAD ')]
-          assert segments and all(int(row[-1], 16) >= 16384 for row in segments), '16 KiB ELF alignment required'
+          assert segments and all(int(row[-1], 16) >= 16384 and int(row[1], 16) % 16384 == int(row[2], 16) % 16384 for row in segments), '16 KiB ELF alignment required'
           PY
           echo 'Native compilation is not evidence of overlay reachability, leak resistance, packaging compatibility or production readiness.'

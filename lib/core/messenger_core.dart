@@ -472,7 +472,9 @@ abstract class _Base {
         // Native media can negotiate independently of the Dart RTC link.
         // Never allow it to escape a protected Internet call.
         if (this.state.call?['torTest'] == true ||
-            (privateOnlineCalls && rtc.owns(peer))) return null;
+            (privateOnlineCalls && rtc.owns(peer))) {
+          return null;
+        }
         final contact = contactOf(peer);
         if (contact == null ||
             !canCall(contact) ||

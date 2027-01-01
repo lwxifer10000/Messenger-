@@ -95,6 +95,33 @@ OpusCodecs? loadSystemOpus() {
 }
 
 void main() {
+  test('241 Opus length masking is bounded and keeps normal decoding', () {
+    for (var n = 1; n <= 1275; n++) {
+      for (final multiple in [0, 8, 16]) {
+        final target = opusPaddingTarget(n, multiple);
+        expect(target, inInclusiveRange(n, math.min(1275, n + 15)));
+      }
+    }
+    final codecs = loadSystemOpus();
+    if (codecs == null) return; // Native CI installs libopus0.
+    final a = codecs.encoder(), b = codecs.encoder();
+    final da = codecs.decoder(), db = codecs.decoder();
+    try {
+      expect(b, isA<OpusPadding>());
+      (b as OpusPadding).setPacketPadding(16);
+      for (var i = 0; i < 10; i++) {
+        final pcm = sine(i, .15);
+        final plain = a.encode(pcm);
+        final padded = b.encode(pcm);
+        expect(padded.length, opusPaddingTarget(plain.length, 16));
+        expect(db.decode(padded), da.decode(plain));
+      }
+    } finally {
+      a.destroy(); b.destroy(); da.destroy(); db.destroy();
+    }
+  });
+
+
   test('dual-path audio repair fits the receiver playout window', () {
     expect(groupAudioRetry(55, 210), 55);
     expect(groupAudioRetry(300, 235), 220);

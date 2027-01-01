@@ -974,6 +974,14 @@ class Calls {
     c.bitrate = q.bitrate;
     final audio = c.audio;
     if (audio is AdaptiveAudio) (audio as AdaptiveAudio).setBitrate(q.bitrate);
+    if (audio is OpusPadding) {
+      // Size masking only, not anonymity against timing correlation.
+      // Avoid extra padding on slow circuits or during recovery.
+      final private = state.call?['frameTransport'] == true &&
+          state.call?['reserveRoute'] != null && !c.reconnecting && c.slowTicks == 0;
+      (audio as OpusPadding).setPacketPadding(
+          private && q.bitrate >= 24000 ? 16 : private && q.bitrate >= 20000 ? 8 : 0);
+    }
     c.video?.tick(q.level);
     _set({'audioRate': q.bitrate, 'videoLevel': q.level, ...route});
   }

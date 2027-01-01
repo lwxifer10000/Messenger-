@@ -14,9 +14,17 @@ XFTP paths remain unchanged.
 * The transport policy models independent Lokinet native, exit and peer
   readiness. Maximum never selects Lokinet. An unavailable anonymous route
   means wait/queue rather than a direct Internet connection.
+* The SimpleX network-config builder preserves existing Tor behavior and
+  specifies the future Lokinet proxy policy explicitly: SOCKS always,
+  public hosts required, private SMP message routing always, direct
+  fallback prohibited. It is unit tested but not applied to production
+  until a real verified native exit provider is available.
 * Tor bitrate is stepped up only with measured recent authenticated audio
   RTT and jitter, and reduced upon congestion. The existing video priority,
-  camera/codec behavior and E2EE frame format are retained.
+  camera/codec behavior and E2EE frame format are retained. For healthy Tor
+  voice paths only, standards-compliant Opus packet length quantization
+  reduces exact size variation by adding at most 15 bytes per frame.
+  This is not constant-rate traffic or protection against timing correlation.
 
 ## Blocking conditions before enabling Lokinet
 
@@ -45,5 +53,5 @@ The Android native build probe is independent of the Messenger APK, does not
 publish an artifact, and cannot authorize the runtime even if it builds.
 Real GrapheneOS/Android 17 Wi-Fi, cellular, CGNAT, IP/DNS leak capture, mixed
 profile/device, background, media quality and battery tests remain required.
-Traffic-shape padding, UDP media, FEC negotiation, new Lokinet codec/bitrate
+Full traffic-shape padding, UDP media, FEC negotiation, new Lokinet codec/bitrate
 targets and automated live failover are not implemented in this candidate.
