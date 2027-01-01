@@ -96,3 +96,13 @@ Run `53077153090` reached dependency compilation on x86_64 but GMP rejected
 for the Android matrix and removes the unrelated `ABI` environment variable
 before invoking CMake. The target architecture, pinned source, privacy gates
 and page alignment checks remain unchanged. No change to Messenger runtime.
+
+### Mixed-profile call continuity
+
+An authenticated Tor-only reserve proposal now pins the call to Tor for the
+entire session even when the caller uses Performance. The receiving Performance
+phone can answer a Tor-only invitation without the unrelated consent to reveal
+its IP; ordinary accept/decline and identity checks remain mandatory. Added
+four simulated mixed-profile direction tests (Performance with Balanced and
+Maximum Privacy), retaining the two existing protected-profile tests. Runtime
+Lokinet is still disabled.

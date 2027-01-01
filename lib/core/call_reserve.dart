@@ -229,17 +229,26 @@ extension _ReserveCalls on SimplexCalls {
         _propose(s);
       case 'reserve192':
         if (!s.caller || (s.reserve && s.connected)) return;
-        if (s.torTest && (msg['torOnly200'] != 1 || msg['enhanced193'] != 1 ||
-            msg['hotOnion'] != 1)) { return; }
+        final peerRequiresTor = msg['torOnly200'] == 1;
+        if ((s.torTest || peerRequiresTor) &&
+            (!peerRequiresTor || msg['enhanced193'] != 1 ||
+                msg['hotOnion'] != 1)) { return; }
         final attempt = msg['attempt'] ?? 1;
         if (attempt is! int || attempt <= s.attempt) return;
+        if (s.reserve && ((msg['enhanced193'] == 1) != s.enhanced ||
+            (msg['hotOnion'] == 1) != s.hot)) {
+          return;
+        }
+        // The authenticated recipient can require a strictly private route
+        // even when the caller uses Performance. Pin that restriction for
+        // the entire session, including network recovery and video probes.
+        if (peerRequiresTor) {
+          s.torTest = true;
+          _core.state.call = {...?_core.state.call, 'torTest': true};
+        }
         if (s.reserve) {
           // The previous ACK may have been lost. A newer authenticated
           // proposal can only refresh the ACK, never restart media or ICE.
-          if ((msg['enhanced193'] == 1) != s.enhanced ||
-              (msg['hotOnion'] == 1) != s.hot) {
-            return;
-          }
           s.attempt = attempt;
           _ackReserve(s, attempt);
           return;

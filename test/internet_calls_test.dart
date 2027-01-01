@@ -732,6 +732,10 @@ void main() {
   for (final profiles in [
     (SecurityProfile.balanced, SecurityProfile.maximum),
     (SecurityProfile.maximum, SecurityProfile.balanced),
+    (SecurityProfile.performance, SecurityProfile.balanced),
+    (SecurityProfile.balanced, SecurityProfile.performance),
+    (SecurityProfile.performance, SecurityProfile.maximum),
+    (SecurityProfile.maximum, SecurityProfile.performance),
   ]) {
     test('241 protected profiles interoperate without any direct RTC: $profiles', () async {
       final x = torCallHarness(), y = torCallHarness();
@@ -749,6 +753,7 @@ void main() {
       final proxy = AudioProxy();
       await proxy.start();
       addTearDown(proxy.close);
+      final directApprovals = <String>[];
       for (final (u, other, side, remote, profile) in [
         (a, b, x, y, profiles.$1), (b, a, y, x, profiles.$2),
       ]) {
@@ -763,10 +768,16 @@ void main() {
         await u.core.changeSecurityProfile(profile);
         await u.core.mobile.enable(await u.core.mobile.policy());
         await waitFor(() => u.core.mobile.torReady && u.core.mobile.available(other.id));
-        expect(u.core.privateOnlineCalls, true);
-        expect(u.core.rtc.directReady(other.id), false);
+        final performance = profile == SecurityProfile.performance;
+        u.core.rtc.approveDirectCall = (_) async {
+          directApprovals.add(u.id);
+          // Only a Performance caller can approve a possible direct route.
+          // A Performance recipient of a Tor-only offer must not ask.
+          return performance && identical(u, a);
+        };
+        expect(u.core.privateOnlineCalls, !performance);
+        expect(u.core.rtc.directReady(other.id), performance);
         expect(u.core.rtc.reserveReady(other.id), true);
-        u.core.rtc.approveDirectCall = (_) async => false;
       }
       await a.core.startVideoCall(b.id);
       await waitFor(() => b.state.call?.status == 'ringing', 5000);
@@ -776,12 +787,15 @@ void main() {
       expect(left.started || right.started, false);
       expect(a.state.call?['torTest'], true);
       expect(b.state.call?['torTest'], true);
+      expect(directApprovals, profiles.$1 == SecurityProfile.performance
+          ? [a.id] : isEmpty);
       voiceA.say(7);
       voiceB.say(8);
       await waitFor(() => voiceB.played.contains(7) && voiceA.played.contains(8));
       final message = await a.core.sendText(b.id, 'Protected message');
       await waitFor(() => message.status == 'delivered', 10000);
       expect(message['deliveredViaTor'], true);
+      expect(left.started || right.started, false);
       proxy.expectHangup();
       a.core.hangUp();
       await waitFor(() => b.state.call == null || b.state.call?.status == 'ended');

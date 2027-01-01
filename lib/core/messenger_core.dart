@@ -2962,8 +2962,12 @@ abstract class _Base {
               current.peer == s.peer && current['relayOffer'] == true &&
               !_suspendTraffic && !_delivery.closed &&
               rtc.allowed(s.peer) && rtc.options(s.peer)?.direct == true
-          : s.torTest && privateOnlineCalls
-              ? rtc._anonymousCapable
+          : s.torTest && !legacyRouteAdapters
+              // An authenticated Tor-only offer never needs permission to
+              // expose the IP address, including in Performance. Accepting
+              // the call still requires the user's ordinary answer action.
+              ? rtc._anonymousCapable && !_suspendTraffic &&
+                  !_delivery.closed && rtc.allowed(s.peer)
               : await rtc._approve([s.peer]);
       if (!identical(s, rtc._session) ||
           state.call?.id != s.id ||
