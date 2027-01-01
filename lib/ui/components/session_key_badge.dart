@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/app_state.dart' show Chat, Contact;
 import '../../core/messenger_core.dart';
 import '../../crypto/contact_card_codec.dart' show deriveIds;
+import '../../simplex/transport_policy.dart' show PrivateTransport;
 import '../../translations.dart';
 import '../../util/byte_encoding.dart' show hex, unb64;
 import '../../util/js_compat.dart' as js;

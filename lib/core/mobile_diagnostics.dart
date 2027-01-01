@@ -97,7 +97,7 @@ extension _MobileDiagnostics on MobileFallback {
       'timerWakes=$_timerWakes nativeWakes=$_nativeWakes intervalMs=$_interval frequentIdleWakes=$frequentWakes',
       'recentPeerProofs=${_proof209.keys.where(confirmedRecently).length} localRepairs=$_localRepairs209',
       'joining=${_invites.values.where((r) => r['peer'] != null).length} missingRoutes=${_missingRoute.length} pendingReplies=${_retryReply.length}',
-      'torReady=$torReady bridge=${activeBridge ?? "none"} onionService=$onionAvailable',
+      'torReady=$torReady smpTransport=${actualSmpTransport?.name ?? "none"} bridge=${activeBridge ?? "none"} onionService=$onionAvailable',
       'onionAttempts=$_onionAttempts onionConfirmed=$_onionConfirmed onionFallbacks=$_onionFallbacks onionCooling=${_onion?.cooling ?? 0}',
       'paired=$count unpaired=$unpaired lanes=$lanes subscribed=$subscribed pendingSubscription=$suspended',
       'bleLinks=${_core.state.neighbors.where((n) => const {"ble", "l2cap"}.contains(n.medium)).length} savedWaiters=${_core._delivery.saved.length} localChecks=${_core._delivery.localChecks} savedReceipts=${_core._delivery.savedReceipts}',

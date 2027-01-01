@@ -1,5 +1,11 @@
 part of 'session_key_badge.dart';
 
+String? _verifiedOverlayName(PrivateTransport? transport) => switch (transport) {
+  PrivateTransport.veilid => 'Veilid',
+  PrivateTransport.lokinet => 'Lokinet',
+  _ => null,
+};
+
 class _Monitor extends StatelessWidget {
   const _Monitor({
     required this.core,
@@ -142,6 +148,7 @@ class _Monitor extends StatelessWidget {
     final viaSmp = smp ? ids.where(core.mobile.contactReady).length : 0;
     final route = smp && !group ? core.mobile.monitorRoute(id) : null;
     final tor = smp && prefs.torSmp;
+    final overlay = smp ? _verifiedOverlayName(core.verifiedMessageTransport) : null;
     final queued = state.outbox.values
         .where((m) => m.chatId == id && m.waiting)
         .length;
@@ -286,10 +293,18 @@ class _Monitor extends StatelessWidget {
                 group ? t('smpGuide') : t(core.mobile.monitorHint(id)),
                 !group && queued > 0 && viaSmp == 0 ? c.warn : viaSmp > 0 ? info : c.text2,
               ),
+            if (overlay != null)
+              row(
+                LucideIcons.shieldCheck,
+                'SimpleX · $overlay',
+                t('connected'),
+                'SMP · XFTP',
+                c.ok,
+              ),
             if (tor)
               row(
                 LucideIcons.shieldCheck,
-                'Tor',
+                overlay == null ? 'Tor' : (locale.value == 'ro' ? 'Tor (rezervă)' : 'Tor (reserve)'),
                 core.mobile.torReady ? t('torReady') : t(core.mobile.offline ? 'routeDown' : 'torPending'),
                 t('torHint'),
                 core.mobile.torReady ? c.ok : c.warn,
@@ -426,6 +441,7 @@ class _ConnectionCheckState extends State<_ConnectionCheck> {
     };
     final evidence = relay.proofStatus(id);
     final route = relay.monitorRoute(id);
+    final overlay = _verifiedOverlayName(core.verifiedMessageTransport);
     return RCard(children: [
       REntry(LucideIcons.radioTower, t('diagnose'),
         subtitle: RHint(t(route == 'pair212' || route == 'join212' ? route : evidence)),
@@ -446,7 +462,7 @@ class _ConnectionCheckState extends State<_ConnectionCheck> {
             RHint([
               '$path · ${t(relay.offline ? "routeDown" : "connected")}',
               t(relay.torReady ? 'torReady' : 'torPending'),
-              'SimpleX · ${t(relay.routeDetail(id))}',
+              'SimpleX · ${overlay == null ? "" : "$overlay · "}${t(relay.routeDetail(id))}',
               if (route == 'pair212') t(relay.monitorHint(id)),
               'SMP · ${t(relay.subscriptionStatus(id))}',
               if (relay.syncAgeSeconds case final int age)

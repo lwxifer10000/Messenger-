@@ -18,9 +18,13 @@ class MobileFallback {
       : _overlayRouting = OverlaySdkRouting(provider: _core.overlaySmpProvider);
   final OverlaySdkRouting _overlayRouting;
   // Report only a configured, currently verified route, never a preference.
-  PrivateTransport? get actualSmpTransport => !torReady
-      ? null
-      : _overlayRouting.activeOverlay ?? PrivateTransport.tor;
+  PrivateTransport? get actualSmpTransport {
+    if (!enabled || _client?.running != true || !torReady) return null;
+    final overlay = _overlayRouting.activeOverlay;
+    // The health check can revoke a stale lease. Never label that instant
+    // Tor before a fresh SDK stop, readback and startup have completed.
+    return _overlayRouting.usable ? overlay ?? PrivateTransport.tor : null;
+  }
   final _Base _core;
   final Future<SimplexChat> Function()? _open;
   SimplexChat? _client;
