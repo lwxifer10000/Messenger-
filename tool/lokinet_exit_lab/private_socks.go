@@ -91,18 +91,23 @@ func (g *privateGateway) close() {
 	g.once.Do(func(){g.cancel();_ = g.listener.Close();<-g.done})
 }
 
-func startPrivateGateway(parent context.Context,resolver privateResolver,policy relayPolicy,allowed map[netip.Addr]struct{})(*privateGateway,error){
-	if parent.Err()!=nil||resolver.node==nil||resolver.roots==nil||len(policy)==0||len(policy)>128||len(allowed)==0||len(allowed)>256{
+type relayAddresses map[relayKey]map[netip.Addr]struct{}
+func startPrivateGateway(parent context.Context,resolver privateResolver,policy relayPolicy,allowed relayAddresses)(*privateGateway,error){
+	if parent.Err()!=nil||resolver.node==nil||resolver.roots==nil||len(policy)==0||len(policy)>128||len(allowed)!=len(policy){
 		return nil,fmt.Errorf("missing verified route configuration")
 	}
 	// Copy the authorization data. A route generation is immutable: policy
 	// change requires closing the old listener/connections and new credentials.
-	p:=make(relayPolicy,len(policy));ips:=make(map[netip.Addr]struct{},len(allowed))
+	p:=make(relayPolicy,len(policy));ips:=make(relayAddresses,len(policy))
+	total:=0
 	for key:=range policy{
 		host,e:=canonicalRelayHost(key.host);if e!=nil||host!=key.host||key.port==0{return nil,fmt.Errorf("invalid relay policy")}
-		p[key]=struct{}{}
+		addresses,ok:=allowed[key];if !ok||len(addresses)==0||len(addresses)>16{return nil,fmt.Errorf("missing relay address policy")}
+		total+=len(addresses);if total>256{return nil,fmt.Errorf("excess relay addresses")}
+		approved:=make(map[netip.Addr]struct{},len(addresses))
+		for ip:=range addresses{if !publicRelayIPv4(ip){return nil,fmt.Errorf("non-public relay address")};approved[ip]=struct{}{}}
+		p[key]=struct{}{};ips[key]=approved
 	}
-	for ip:=range allowed{if !publicRelayIPv4(ip){return nil,fmt.Errorf("non-public relay address")};ips[ip]=struct{}{}}
 	if !publicRelayIPv4(resolver.endpoint.Addr())||resolver.endpoint.Port()!=853{return nil,fmt.Errorf("unverified resolver address")}
 	if _,e:=canonicalRelayHost(resolver.serverName);e!=nil{return nil,e}
 	resolver.roots=resolver.roots.Clone()
@@ -112,7 +117,8 @@ func startPrivateGateway(parent context.Context,resolver privateResolver,policy 
 	ctx,cancel:=context.WithCancel(parent)
 	g:=&privateGateway{listener:l,creds:creds,cancel:cancel,done:make(chan struct{})}
 	dial:=func(ctx context.Context,host string,port uint16)(net.Conn,error){
-		return dialAuthorizedRelay(ctx,p,resolver,host,port,func(ip netip.Addr)bool{_,ok:=ips[ip];return ok})
+		approved:=ips[relayKey{host,port}]
+		return dialAuthorizedRelay(ctx,p,resolver,host,port,func(ip netip.Addr)bool{_,ok:=approved[ip];return ok})
 	}
 	go func(){
 		defer close(g.done)

@@ -35,7 +35,8 @@ func testResolverCert(t *testing.T)(tls.Certificate,*x509.CertPool){
 	roots:=x509.NewCertPool();roots.AddCert(parsed)
 	return tls.Certificate{Certificate:[][]byte{der},PrivateKey:key},roots
 }
-func fixtureDNS(c net.Conn,cert tls.Certificate,queries *atomic.Uint64){
+func fixtureDNS(c net.Conn,cert tls.Certificate,queries *atomic.Uint64){fixtureDNSFor(c,cert,queries,relayIP)}
+func fixtureDNSFor(c net.Conn,cert tls.Certificate,queries *atomic.Uint64,answerIP netip.Addr){
 	defer c.Close()
 	_ = c.SetDeadline(time.Now().Add(10*time.Second))
 	tc:=tls.Server(c,&tls.Config{Certificates:[]tls.Certificate{cert},MinVersion:tls.VersionTLS12})
@@ -51,7 +52,7 @@ func fixtureDNS(c net.Conn,cert tls.Certificate,queries *atomic.Uint64){
 	default:
 		answer.Answers=[]dnsmessage.Resource{
 			{Header:dnsmessage.ResourceHeader{Name:q.Name,Type:dnsmessage.TypeCNAME,Class:dnsmessage.ClassINET,TTL:10},Body:&dnsmessage.CNAMEResource{CNAME:alias}},
-			{Header:dnsmessage.ResourceHeader{Name:alias,Type:dnsmessage.TypeA,Class:dnsmessage.ClassINET,TTL:10},Body:&dnsmessage.AResource{A:relayIP.As4()}},
+			{Header:dnsmessage.ResourceHeader{Name:alias,Type:dnsmessage.TypeA,Class:dnsmessage.ClassINET,TTL:10},Body:&dnsmessage.AResource{A:answerIP.As4()}},
 			// A foreign record must not become an authorized relay IP.
 			{Header:dnsmessage.ResourceHeader{Name:dnsmessage.MustNewName("unrelated.relay.test."),Type:dnsmessage.TypeA,Class:dnsmessage.ClassINET,TTL:10},Body:&dnsmessage.AResource{A:[4]byte{127,0,0,1}}},
 		}
