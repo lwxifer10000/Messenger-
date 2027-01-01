@@ -11,13 +11,14 @@ permissions:
   contents: read
 jobs:
   native:
-    name: Android private C API ${{ matrix.abi }}
+    name: Android private C API ${{ matrix.abi }} cold start ${{ matrix.trial }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
         abi: [x86_64]
+        trial: [1, 2]
     env:
       ABIS: ${{ matrix.abi }}
     steps:
@@ -27,7 +28,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          ref: afbf8842842b8c8bfbee9f99b8e738700d7038b9
+          ref: 17257cddc7ce04603d950e398203b1b6079f8741
           path: .adapter
           sparse-checkout: tool/private_calls
       - name: Verify native callback deadline and single completion
