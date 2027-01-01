@@ -30,3 +30,5 @@ SimpleX. A bootstrap failure means no comparative measurement for that network,
 not that the network is slower. All results are single short runs; a real
 Performance decision needs repeated physical Android tests and working
 SimpleX SMP/XFTP and media integration. Stable code and release unchanged.
+
+Retry: refresh official signed bootstrap, if available; report DNS response and actual router diagnostics without treating an unverified local address as reachability. Repeat Tor and Veilid under the same workload to check run-to-run variation.

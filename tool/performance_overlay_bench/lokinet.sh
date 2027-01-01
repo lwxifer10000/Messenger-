@@ -26,6 +26,15 @@ bin=$(find "$d" -type f -name lokinet -print -quit)
 test -n "$bin"
 chmod +x "$bin"
 "$bin" --version | head -3 || true
+# Official upstream refresh, used only in this isolated test, never in the app.
+# Lokinet validates signed RouterContacts when importing the bootstrap list.
+if curl --fail --location --retry 1 --max-time 25 'https://seed.lokinet.org' -o "$d/mainnet.signed" && test -s "$d/mainnet.signed"; then
+  echo "Fetched official signed bootstrap; SHA256 (diagnostic): $(sha256sum "$d/mainnet.signed" | cut -d' ' -f1)"
+  bootstrap_config=$(printf '[bootstrap]\nadd-node=%s' "$d/mainnet.signed")
+else
+  echo "Official bootstrap download unavailable; use pinned built-in bootstrap"
+  bootstrap_config=""
+fi
 test -c /dev/net/tun || sudo modprobe tun
 test -c /dev/net/tun
 # Disposable CI runner only; not application or user's machine.
@@ -60,6 +69,10 @@ upstream=
 bind=127.0.0.1:53
 [api]
 enabled=false
+[logging]
+type=print
+level=info
+$bootstrap_config
 EOF
   sudo ip netns exec "$n" env DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent "$bin" --config "$d/$i/lokinet.ini" >"$d/$i.log" 2>&1 & pids+=("$!")
 done
@@ -69,16 +82,22 @@ for i in $(seq 1 35); do
   if [[ -n "$name" ]] && sudo ip -n mbb1 addr show dev lokibench >/dev/null 2>&1 && sudo ip -n mbb2 addr show dev lokibench >/dev/null 2>&1; then break; fi
   sleep 3
 done
-if [[ -z "$name" ]]; then echo "Lokinet did not create an overlay endpoint"; tail -8 "$d/1.log" "$d/2.log"; exit 1; fi
+if [[ -z "$name" ]]; then echo "Lokinet did not create an overlay endpoint"; tail -n 25 "$d/1.log" "$d/2.log"; exit 1; fi
 echo "Two local overlay interfaces available; requesting remote .loki address through Lokinet DNS"
 sudo ip netns exec mbb2 env BENCH_TOKEN="$BENCH_TOKEN" python3 "$PWD/bench.py" server 10.77.0.1 >"$d/echo.log" 2>&1 & pids+=("$!")
 dst=""
-for i in $(seq 1 30); do
+for i in $(seq 1 45); do
+  if [[ "$i" == 1 || "$i" == 10 || "$i" == 25 || "$i" == 45 ]]; then
+    echo "Lokinet DNS probe attempt $i:"
+    sudo ip netns exec mbb1 dig +time=4 +tries=1 +noall +comments +answer @127.0.0.1 "$name" A || true
+    echo "Recent path/bootstrap messages:"
+    grep -Ei 'bootstrap|path|connected|router|error|warn' "$d/1.log" "$d/2.log" | tail -n 6 || true
+  fi
   dst=$(sudo ip netns exec mbb1 dig +time=4 +tries=1 +short @127.0.0.1 "$name" A 2>/dev/null | grep -E '^10\.77\.[0-9]+\.[0-9]+$' | grep -vx '10.77.0.1' | head -1 || true)
   [[ -n "$dst" ]] && break
   sleep 3
 done
-if [[ -z "$dst" ]]; then echo "No verified remote Lokinet address within timeout"; tail -8 "$d/1.log" "$d/2.log"; exit 1; fi
+if [[ -z "$dst" ]]; then echo "No verified remote Lokinet address within timeout"; tail -n 25 "$d/1.log" "$d/2.log"; exit 1; fi
 sudo ip -n mbb1 route get "$dst" | grep -q 'dev lokibench'
 echo "Remote address maps to private overlay interface; no direct underlay route"
 sudo ip netns exec mbb1 env BENCH_TOKEN="$BENCH_TOKEN" timeout 300 python3 "$PWD/bench.py" lokinet "$dst"
