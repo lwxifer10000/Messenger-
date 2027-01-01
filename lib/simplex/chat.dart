@@ -45,7 +45,24 @@ class SimplexChat {
   final String? operatorTerms;
   bool _verifiedProxy = false;
   PrivateTransport? _configuredProxyTransport;
-  PrivateTransport? get configuredProxyTransport => _configuredProxyTransport;
+  bool Function()? _proxyCurrent;
+  bool _overlayStartUncertain = false;
+  PrivateTransport? get configuredProxyTransport =>
+      _proxyLive ? _configuredProxyTransport : null;
+
+  // A verified readback is not a permanent authorization. A provider whose
+  // generation or health is lost immediately revokes the command gate.
+  // Never allow a later true value to revive a previously retired lease.
+  bool get _proxyLive {
+    if (!_verifiedProxy) return false;
+    try {
+      if (_proxyCurrent?.call() == true) return true;
+    } catch (_) {
+      // Loss of evidence is a closed route.
+    }
+    revokeProxy();
+    return false;
+  }
   int _proxyGeneration = 0;
   bool _proxyConfiguring = false;
 
@@ -55,6 +72,7 @@ class SimplexChat {
     _proxyGeneration++;
     _verifiedProxy = false;
     _configuredProxyTransport = null;
+    _proxyCurrent = null;
   }
   // Preset operators apply one allowance across all queues of the same
   // recipient. The production SDK may contact a public server even when
@@ -85,7 +103,7 @@ class SimplexChat {
     // Permit local account preparation and shutdown before Tor verification.
     // Every other command (including SMP, call signaling and XFTP) needs
     // both a verified proxy and a started session on preset infrastructure.
-    if (operatorTerms != null && (!running || !_verifiedProxy)) {
+    if (operatorTerms != null && (!running || !_proxyLive)) {
       final local = const {'/_conditions', '/_operators', '/network', '/_stop'}.contains(cmd) ||
           cmd.startsWith('/_servers ') || // Restore the SDK pool even during shutdown.
           cmd.startsWith('/_create user ') ||
@@ -93,7 +111,7 @@ class SimplexChat {
           cmd.startsWith('/_network {') ||
           cmd.startsWith('/_temp_folder ') ||
           cmd.startsWith('/_files_folder ') ||
-          (cmd == '/_start main=on' && _verifiedProxy);
+          (cmd == '/_start main=on' && _proxyLive);
       if (!local) throw StateError('Tor required');
     }
     final raw = await _transport.command(cmd);
@@ -186,7 +204,7 @@ class SimplexChat {
   }
 
   Future<void> start() async {
-    if (operatorTerms != null && !_verifiedProxy) throw StateError('Tor required');
+    if (operatorTerms != null && !_proxyLive) throw StateError('Tor required');
     if (_uid == null) throw const SxException('sxBadName');
     // Keep SMP usable even if private attachment storage is unavailable.
     if (filesFolder != null && !filesReady) {
@@ -196,19 +214,25 @@ class SimplexChat {
         filesReady = false;
       }
     }
+    // If an overlay start is dispatched but the result is uncertain, an
+    // explicit native stop is still required before another proxy may start.
+    _overlayStartUncertain = _configuredProxyTransport != null &&
+        _configuredProxyTransport != PrivateTransport.tor;
     await _ask('/_start main=on', {'chatStarted', 'chatRunning'});
     running = true;
+    _overlayStartUncertain = false;
   }
 
   Future<void> stop() async {
     revokeProxy();
-    if (!running) return;
+    if (!running && !_overlayStartUncertain) return;
     await _ask('/_stop', {'chatStopped'});
     running = false;
+    _overlayStartUncertain = false;
   }
 
   Future<void> network(String transport, {required bool online}) async {
-    if (operatorTerms != null && !online && (!running || !_verifiedProxy)) return;
+    if (operatorTerms != null && !online && (!running || !_proxyLive)) return;
     final info = jsonEncode({'networkType': transport, 'online': online});
     await _ask('/_network info $info', {'cmdOk'});
   }
@@ -627,7 +651,7 @@ class SimplexChat {
   Future<void> configureProxy(int? port) async {
     revokeProxy();
     if (operatorTerms != null && port == null) throw StateError('Tor required');
-    if (running || (port != null && (port < 1 || port > 65535))) {
+    if (running || _overlayStartUncertain || (port != null && (port < 1 || port > 65535))) {
       throw StateError('invalid proxy transition');
     }
     await _configureChecked(SmpProxyConfig.tor(port), () => true);
@@ -645,7 +669,7 @@ class SimplexChat {
     required bool Function() current,
   }) async {
     revokeProxy();
-    if (profile == TransportProfile.maximum || running || !current()) {
+    if (profile == TransportProfile.maximum || running || _overlayStartUncertain || !current()) {
       throw StateError('invalid protected proxy transition');
     }
     final policy = SmpProxyConfig.lokinet(port, readiness,
@@ -664,7 +688,7 @@ class SimplexChat {
     required bool Function() current,
   }) async {
     revokeProxy();
-    if (profile != TransportProfile.performance || running || !current()) {
+    if (profile != TransportProfile.performance || running || _overlayStartUncertain || !current()) {
       throw StateError('invalid protected proxy transition');
     }
     final policy = SmpProxyConfig.veilid(port, readiness,
@@ -700,6 +724,7 @@ class SimplexChat {
       }
       _verifiedProxy = policy.port != null;
       _configuredProxyTransport = _verifiedProxy ? policy.transport : null;
+      _proxyCurrent = _verifiedProxy ? current : null;
     } finally {
       _proxyConfiguring = false;
     }
