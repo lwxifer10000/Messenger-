@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.meshchat.lokinetcapilab"
+    android:versionCode="1" android:versionName="1">
+    <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35"/>
+    <!-- No permission declarations, in particular no INTERNET. -->
+    <application android:label="Lokinet stable C API lab" android:debuggable="true"
+        android:testOnly="true" android:extractNativeLibs="false"/>
+    <instrumentation android:name=".LoadCheck"
+        android:targetPackage="org.meshchat.lokinetcapilab"
+        android:label="Native loader check"/>
+</manifest>

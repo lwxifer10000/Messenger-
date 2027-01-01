@@ -5,6 +5,7 @@ on:
     branches: ['lab/messenger-lokinet-c-api']
     paths:
       - '.github/workflows/lokinet-stable-c-api.yml'
+      - 'tool/lokinet_c_api_lab/**'
 permissions:
   contents: read
 jobs:
@@ -16,6 +17,9 @@ jobs:
       matrix:
         abi: [arm64-v8a, x86_64]
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
       - name: Fetch pinned Lokinet v0.9.14 sources
         run: |
           set -euo pipefail
@@ -33,6 +37,15 @@ jobs:
           grep -F 'config->bootstrap.files.clear();' "$src/llarp/config/config.cpp"
           grep -F 'lokinet_udp_bind(' "$src/llarp/lokinet_shared.cpp"
           grep -F 'lokinet_udp_flow_send(' "$src/llarp/lokinet_shared.cpp"
+      - name: Apply exact pinned flow corrections and run host callback tests
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/lokinet-c-api"
+          python3 tool/lokinet_c_api_lab/patch_upstream.py "$src"
+          git -C "$src" diff --check
+          g++ -std=c++17 -Wall -Wextra -Werror -pthread -fsanitize=undefined \
+            -I "$src/include" tool/lokinet_c_api_lab/peer_gate_test.cpp -o "$RUNNER_TEMP/gate-test"
+          "$RUNNER_TEMP/gate-test"
       - name: Compile real embedded shared C API, not Android VPN JNI
         env:
           ABIS: ${{ matrix.abi }}
@@ -65,7 +78,7 @@ jobs:
           readelf -h "$binary"
           readelf -d "$binary"
           readelf --dyn-syms -W "$binary" > "$RUNNER_TEMP/lokinet-c-api-symbols.txt"
-          for symbol in lokinet_context_new lokinet_context_start lokinet_context_stop lokinet_context_free lokinet_add_bootstrap_rc lokinet_status lokinet_wait_for_ready lokinet_address lokinet_udp_bind lokinet_udp_establish lokinet_udp_flow_send lokinet_udp_close; do
+          for symbol in lokinet_context_new lokinet_context_start lokinet_context_stop lokinet_context_free lokinet_add_bootstrap_rc lokinet_status lokinet_wait_for_ready lokinet_address lokinet_udp_bind lokinet_udp_establish lokinet_udp_flow_send lokinet_udp_close messenger_lokinet_lab_flow_test; do
             grep -E "GLOBAL.*DEFAULT[[:space:]]+[0-9]+[[:space:]]+$symbol$" "$RUNNER_TEMP/lokinet-c-api-symbols.txt"
           done
           python3 - "$binary" "$ABIS" <<'PY'
@@ -79,3 +92,37 @@ jobs:
           assert loads and all(int(row[-1], 16) >= 16384 and int(row[1], 16) % 16384 == int(row[2], 16) % 16384 for row in loads), '16 KiB ELF alignment required'
           PY
           echo 'C ABI eligibility only. No context started, no bootstrap traffic, no VPN or release.'
+      - name: Cross-link JNI test adapter against actual Lokinet
+        env:
+          ABIS: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/lokinet-c-api"
+          binary="$RUNNER_TEMP/lokinet-c-api-build/build-$ABIS/llarp/liblokinet.so"
+          ndk="$ANDROID_HOME/ndk/27.2.12479018"
+          case "$ABIS" in
+            arm64-v8a) target=aarch64 ;;
+            x86_64) target=x86_64 ;;
+            *) exit 1 ;;
+          esac
+          adapter="$RUNNER_TEMP/libmessenger_lokinet_capi_lab.so"
+          "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/$target-linux-android23-clang++" \
+            -std=c++17 -shared -fPIC -O2 -Wall -Wextra -Werror -DLOKINET_LAB_JNI -static-libstdc++ \
+            -I "$src/include" tool/lokinet_c_api_lab/peer_gate_test.cpp tool/lokinet_c_api_lab/jni_lab.cpp \
+            -L "$(dirname "$binary")" -llokinet -Wl,--no-undefined -Wl,-z,max-page-size=16384 \
+            -Wl,-soname,libmessenger_lokinet_capi_lab.so -o "$adapter"
+          readelf -d "$adapter"
+          readelf -d "$adapter" | grep -F '[liblokinet.so]'
+          readelf --dyn-syms -W "$adapter" | grep -F 'Java_org_meshchat_lokinetcapilab_LoadCheck_nativeSelfTest'
+          python3 - "$adapter" <<'PY'
+          import subprocess, sys
+          result = subprocess.check_output(['readelf', '-lW', sys.argv[1]], text=True)
+          loads = [line.split() for line in result.splitlines() if line.strip().startswith('LOAD ')]
+          assert loads and all(int(row[-1], 16) >= 16384 and int(row[1], 16) % 16384 == int(row[2], 16) % 16384 for row in loads)
+          PY
+      - name: Run real C ABI offline on Android emulator
+        if: matrix.abi == 'x86_64'
+        run: |
+          bash tool/lokinet_c_api_lab/test_offline_loader.sh \
+            "$RUNNER_TEMP/lokinet-c-api-build/build-x86_64/llarp/liblokinet.so" \
+            "$RUNNER_TEMP/libmessenger_lokinet_capi_lab.so"
