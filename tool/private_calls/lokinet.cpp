@@ -24,7 +24,7 @@ struct Session {
     PeerGate gate;
     CallbackLease lease;
     std::mutex lock;
-    std::atomic<bool> stop{false}, bound{false};
+    std::atomic<bool> stop{false}, bound{false}, peerSeen{false};
     std::string local, remote;
     uint16_t port = 0;
     std::deque<std::vector<uint8_t>> urgent, video;
@@ -69,6 +69,10 @@ struct Session {
             if (!rc || rc==EADDRINUSE) {bound=true; break;}
             std::this_thread::sleep_for(250ms);
         }
+        // Binding can finish on the other phone several seconds later.
+        // Allow only fresh probes during that skew. The Dart proof watchdog
+        // still owns acceptance, and the first inbound packet ends grace.
+        const auto graceEnd = std::chrono::steady_clock::now() + 14s;
         unsigned losses = 0;
         while (!stop) {
             std::vector<uint8_t> data;
@@ -85,7 +89,9 @@ struct Session {
             if (!sent) { losses=0; continue; }
             // An introduction can turn over while the socket stays valid.
             // Never replay stale media or bypass the peer proof on a miss.
-            if (sent!=ENETUNREACH || ++losses>=3) break;
+            if (sent!=ENETUNREACH) break;
+            const bool probing = !peerSeen && std::chrono::steady_clock::now() < graceEnd;
+            if (++losses >= (probing ? 16u : 3u)) break;
         }
         gate.close(id);
         lokinet_udp_close(socket.socket_id,ctx.get());
@@ -148,6 +154,7 @@ extern "C" int messenger_io(uint64_t id,int op,uint8_t* buf,int size,int port) n
         if (op==4 && size>=1200) {
             Datagram data{};
             if (!s->gate.pop(id,data)) return 0;
+            s->peerSeen=true;
             std::copy_n(data.data.begin(),data.size,buf); return int(data.size);
         }
     } catch (...) {}

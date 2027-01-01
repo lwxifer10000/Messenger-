@@ -13,8 +13,9 @@ int main(){
  assert(cmd(2,12)<0); b[0]='d';assert(cmd(2,57)==1);
  for(int i=0;i<100 && cmd(6)==0;i++)std::this_thread::sleep_for(2ms);
  assert(cmd(6)==1);assert(cmd(3,1201)<0);
- // Two lost probes are disposable. Only the next fresh packet may arrive.
- transient_send=2;
+ // Four lost probes are disposable. Only the next fresh packet may arrive.
+ transient_send=4;
+ for(int i=0;i<2;i++)assert(cmd(3,80)==1);
  b[0]=17;
  assert(cmd(3,80)==1);
  assert(cmd(3,80)==1);
@@ -79,6 +80,10 @@ int main(){
  assert(next(2,57)==1);
  for(int i=0;i<100 && next(6)==0;i++)std::this_thread::sleep_for(2ms);
  assert(next(6)==1);
+ callbacks=0;
+ assert(next(3,80)==1);
+ drained(1);
+ assert(next(4)==80);
  transient_send=3;
  for(int i=0;i<3;i++)assert(next(3,80)==1);
  assert(retired() && transient_send==0 && next(3,80)<0);
