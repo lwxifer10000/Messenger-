@@ -1,0 +1,84 @@
+name: Lokinet embedded Android link probe
+on:
+  workflow_dispatch:
+  push:
+    branches: ['build/messenger-smp-241-lokinet-lab']
+    paths:
+      - '.github/workflows/lokinet-embedded-probe.yml'
+      - 'tool/lokinet_embedded_probe.cpp'
+permissions:
+  contents: read
+jobs:
+  embedded:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned experimental embedded source
+        run: |
+          set -euo pipefail
+          commit=50054886959ba43d8f8647b923b18df23c98b60a
+          src="$RUNNER_TEMP/lokinet-embedded"
+          git init "$src"
+          git -C "$src" remote add origin https://github.com/oxen-io/lokinet.git
+          git -C "$src" fetch --depth=1 origin "$commit"
+          git -C "$src" checkout --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = "$commit"
+          git -C "$src" submodule update --init --recursive
+          cp tool/lokinet_embedded_probe.cpp "$src/messenger_lokinet_probe.cpp"
+          cat >> "$src/CMakeLists.txt" <<'CMAKE'
+          # Link the real C++ API rather than assuming old C/JNI headers work.
+          add_library(messenger_lokinet_probe SHARED messenger_lokinet_probe.cpp)
+          target_link_libraries(messenger_lokinet_probe PRIVATE lokinet::liblokinet)
+          target_link_options(messenger_lokinet_probe PRIVATE -Wl,--no-undefined -Wl,-z,max-page-size=16384)
+          CMAKE
+      - name: Cross-compile and link without VPN or daemon
+        env:
+          ABI: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential cmake autoconf automake libtool libtool-bin pkg-config ninja-build gettext python3 unzip zip
+          ndk_version=27.2.12479018
+          "${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk_version"
+          export NDK="$ANDROID_HOME/ndk/$ndk_version"
+          src="$RUNNER_TEMP/lokinet-embedded"
+          build="$RUNNER_TEMP/lokinet-embedded-build"
+          cmake -S "$src" -B "$build" -G 'Unix Makefiles' \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-23 \
+            -DANDROID_STL=c++_static -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_BUILD_TYPE=Release \
+            -DLOKINET_FULL=OFF -DLOKINET_DAEMON=OFF -DLOKINET_PACKAGE=OFF \
+            -DBUILD_STATIC_DEPS=ON -DBUILD_SHARED_LIBS=OFF -DSTATIC_LINK=ON \
+            -DLOKINET_NATIVE_BUILD=OFF -DLOKINET_TESTS=OFF -DBUILD_TESTING=OFF \
+            -DLOKINET_JEMALLOC=OFF -DWITH_SYSTEMD=OFF -DWITH_LTO=OFF
+          grep -x 'LOKINET_FULL:BOOL=OFF' "$build/CMakeCache.txt"
+          grep -x 'LOKINET_DAEMON:BOOL=OFF' "$build/CMakeCache.txt"
+          cmake --build "$build" --target messenger_lokinet_probe --parallel 2
+      - name: Verify native ABI, symbols and alignment (no runtime approval)
+        env:
+          ABI: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          binary="$RUNNER_TEMP/lokinet-embedded-build/libmessenger_lokinet_probe.so"
+          test -s "$binary"
+          sha256sum "$binary"
+          readelf -h "$binary"
+          readelf -d "$binary"
+          readelf --dyn-syms -W "$binary" | grep -E 'GLOBAL.*DEFAULT.*messenger_lokinet_probe_link$'
+          python3 - "$binary" "$ABI" <<'PY'
+          import subprocess, sys
+          binary, abi = sys.argv[1:]
+          hdr = subprocess.check_output(['readelf', '-h', binary], text=True)
+          machine = {'arm64-v8a': 'AArch64', 'x86_64': 'Advanced Micro Devices X86-64'}[abi]
+          assert machine in hdr and 'DYN (Shared object file)' in hdr, 'incorrect ELF ABI/type'
+          phdr = subprocess.check_output(['readelf', '-lW', binary], text=True)
+          loads = [line.split() for line in phdr.splitlines() if line.strip().startswith('LOAD ')]
+          assert loads and all(int(row[-1], 16) >= 16384 and int(row[1], 16) % 16384 == int(row[2], 16) % 16384 for row in loads), '16 KiB ELF alignment required'
+          PY
+          echo 'Experimental embedded UDP API link probe only. No APK, no VPN, no live route, no production eligibility.'

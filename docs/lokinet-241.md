@@ -55,3 +55,36 @@ Real GrapheneOS/Android 17 Wi-Fi, cellular, CGNAT, IP/DNS leak capture, mixed
 profile/device, background, media quality and battery tests remain required.
 Full traffic-shape padding, UDP media, FEC negotiation, new Lokinet codec/bitrate
 targets and automated live failover are not implemented in this candidate.
+
+## Follow-up: embedded API eligibility, 2027-01-01
+
+The v0.9.14 Android JNI build succeeded for arm64-v8a and x86_64 at Messenger
+commit `c1cf7f4` (Actions run `53072528764`). A successful native build is not a
+working route. Source review found that its sample `LokinetDaemon` starts a VPN
+with an IPv4 default route, `exit.loki`, and DNS `1.1.1.1` (Cloudflare); IPv6 is
+left as a TODO. It also ignores the results of native Configure and socket protect
+before running its loop. This is incompatible with Messenger's no-Cloudflare,
+app-scoped, fail-closed requirements. Do not copy or start that service.
+
+The pinned experimental development revision
+`50054886959ba43d8f8647b923b18df23c98b60a` contains a C++ `lokinet::Lokinet`
+embedded client with asynchronous UDP tunnel establishment and connection
+callbacks. Its checked-in older C API headers do not establish that the C API
+has working implementations, and the reviewed C++ API does not expose a
+public Internet exit/SOCKS proxy or a complete incoming-call interface. It
+cannot be substituted for SMP/XFTP or authenticated bidirectional media yet.
+
+The isolated `lokinet-embedded-probe.yml` now builds a link-only probe for both
+Android ABIs against that exact revision with full VPN and daemon disabled. It
+checks real C++ API link dependencies, ELF architecture and 16 KiB alignment.
+It does not package, start or publish Lokinet; a green run would only establish
+native link eligibility. Production readiness remains false. If the probe fails,
+record the concrete upstream/native dependency failure rather than adding an
+unverified binary to the app.
+
+A live runtime prototype still needs authenticated endpoint discovery and
+receiving media, explicit private return routes, timeout and shutdown ownership,
+network handover and IP/DNS traffic capture on real Android. Keep signaling,
+messages and files on the verified Tor route unless a safe bidirectional exit
+provider is separately implemented and verified. Maximum Privacy remains Tor
+only. Stable is unchanged.
