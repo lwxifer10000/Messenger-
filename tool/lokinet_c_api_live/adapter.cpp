@@ -71,6 +71,10 @@ int main(int argc,char** argv) {
     auto op=[&](int code,int n=3072){return messenger_io(1,code,data,n,24001);};
     require(path.size()<sizeof(data),"path");
     std::copy(path.begin(),path.end(),data);
+    // Mirror an authenticated offer followed by the answering cold start.
+    // Only the isolated test harness exchanges addresses via marker files.
+    if (!sender) await_file(dir/"sender.addr",155s);
+    const auto started = std::chrono::steady_clock::now();
     require(op(0,path.size())==1,"start");
     auto wait=[&](int code,int expected,std::chrono::milliseconds limit){
       auto until=std::chrono::steady_clock::now()+limit;
@@ -82,9 +86,13 @@ int main(int argc,char** argv) {
       }while(std::chrono::steady_clock::now()<until);
       return false;
     };
-    require(wait(1,57,90s),"local readiness within Messenger deadline");
+    const auto ready = wait(1,57,startupLimit);
+    std::cerr << "ready=" << ready << " local_ms="
+              << std::chrono::duration_cast<std::chrono::milliseconds>(
+                     std::chrono::steady_clock::now()-started).count() << "\n";
+    require(ready,"local readiness within Messenger deadline");
     publish(dir/(side+".addr"),std::string(reinterpret_cast<char*>(data),57));
-    auto remote=await_file(dir/(other+".addr"),95s);
+    auto remote=await_file(dir/(other+".addr"),155s);
     require(canonicalPeer(remote),"address");
     std::copy(remote.begin(),remote.end(),data);
     require(op(2,57)==1,"peer");

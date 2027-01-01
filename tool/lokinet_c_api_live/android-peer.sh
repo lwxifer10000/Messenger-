@@ -45,11 +45,7 @@ python3 -c 'import secrets; print(secrets.token_hex(32))' > "$work/token"
 "$adb" push "$work/token" "$root/token" >/dev/null
 "$adb" push "$so" "$root/liblokinet.so" >/dev/null
 "$adb" push "$peer" "$root/lokinet-peer" >/dev/null
-if curl --fail --location --retry 1 --max-time 25 'https://seed.lokinet.org' -o "$work/mainnet.signed" && test -s "$work/mainnet.signed" && [[ "$(head -c 1 "$work/mainnet.signed")" == l || "$(head -c 1 "$work/mainnet.signed")" == d ]] && [[ "$(stat -c %s "$work/mainnet.signed")" -lt 1048576 ]]; then
-    "$adb" push "$work/mainnet.signed" "$root/mainnet.signed" >/dev/null
-else
-    echo 'Official bootstrap refresh not in expected signed format; using pinned built-in bootstrap only.'
-fi
+# Match the APK: use the pinned native bootstrap. No unused network fetch.
 # Verify Android actually has an Internet-capable network before invoking
 # the native C API; the emulator boot flag alone does not establish this.
 for _ in {1..30}; do
