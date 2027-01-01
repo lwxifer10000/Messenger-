@@ -792,6 +792,42 @@ void main() {
       voiceA.say(7);
       voiceB.say(8);
       await waitFor(() => voiceB.played.contains(7) && voiceA.played.contains(8));
+      // Lose the whole authenticated transport in both a protected/protected
+      // call and a mixed Performance/protected call. Resume the same call
+      // without new consent, a new invitation, or any direct ICE connection.
+      if ((profiles.$1 == SecurityProfile.balanced &&
+              profiles.$2 == SecurityProfile.maximum) ||
+          (profiles.$1 == SecurityProfile.performance &&
+              profiles.$2 == SecurityProfile.balanced)) {
+        final session = a.state.call!.id;
+        await waitFor(() => proxy.sockets.length >= 4 &&
+            a.state.call?['reserveRoute'] == 'Tor · Onion Video' &&
+            b.state.call?['reserveRoute'] == 'Tor · Onion Video', 5000);
+        proxy.cutAllMedia();
+        int connections(User u) =>
+            u.core.rtc.torReport?['torConnections'] as int? ?? 0;
+        await waitFor(() => connections(a) >= 2 && connections(b) >= 2,
+            20000);
+        final speech = Timer.periodic(const Duration(milliseconds: 150), (_) {
+          voiceA.say(17);
+          voiceB.say(18);
+        });
+        try {
+          await waitFor(() => voiceB.played.contains(17) &&
+              voiceA.played.contains(18), 5000);
+        } finally {
+          speech.cancel();
+        }
+        await waitFor(() => a.state.call?['reserveRoute'] == 'Tor · Onion Video' &&
+            b.state.call?['reserveRoute'] == 'Tor · Onion Video', 8000);
+        expect(a.state.call?.id, session);
+        expect(b.state.call?.id, session);
+        expect(a.core.rtc.torReport?['mode'], 'Tor only');
+        expect(b.core.rtc.torReport?['mode'], 'Tor only');
+        expect(left.started || right.started, false);
+        expect(directApprovals, profiles.$1 == SecurityProfile.performance
+            ? [a.id] : isEmpty);
+      }
       final message = await a.core.sendText(b.id, 'Protected message');
       await waitFor(() => message.status == 'delivered', 10000);
       expect(message['deliveredViaTor'], true);
@@ -799,7 +835,7 @@ void main() {
       proxy.expectHangup();
       a.core.hangUp();
       await waitFor(() => b.state.call == null || b.state.call?.status == 'ended');
-    });
+    }, timeout: const Timeout(Duration(seconds: 65)));
   }
 
   for (final mode in ['allow', 'decline', 'tls', 'hot', 'hotOneSided', 'onion', 'onionAckLoss', 'forced', '236 lost onion offer', 'forcedOffline', '227 video recovery', '230 delayed video EOF']) {

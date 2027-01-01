@@ -106,3 +106,15 @@ its IP; ordinary accept/decline and identity checks remain mandatory. Added
 four simulated mixed-profile direction tests (Performance with Balanced and
 Maximum Privacy), retaining the two existing protected-profile tests. Runtime
 Lokinet is still disabled.
+
+### Tor-only media recovery follow-up
+
+The enhanced audio path already enables recovery when it opens. The reserve
+proposal now advertises the negotiated resume capability explicitly. During an
+active Tor-only call, a half-open audio channel is retired after the existing
+network-change/silence grace period; a replacement that never connects is
+retired after 15 seconds. The original 30-second recovery budget remains
+unchanged, with no attempt to use direct ICE. Added complete private audio/video
+transport-loss tests in both protected/protected and Performance/protected
+calls, checking restoration of the same call ID, two-way voice, video route,
+SMP delivery and no direct RTC. The stress workflow explicitly selects 241 tests.

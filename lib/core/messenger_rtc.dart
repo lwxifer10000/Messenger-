@@ -709,6 +709,13 @@ class SimplexCalls {
     // The remote device may have moved even if this phone did not.
     // Request recovery on the first missed heartbeat window on either side.
     if (!available(peer)) return true;
+    // A mobile handover can leave a half-open TCP tunnel on one phone.
+    // Retire that stale private route only after the media silence grace
+    // period. Recovery must publish a fresh onion, never probe direct ICE.
+    if (s.torTest && s.hot && s.resumable && s.reserve && s.connected &&
+        silenceMs >= (changed ? 3500 : 6000)) {
+      _lostReserve(s);
+    }
     if (!s.reserve && s.hot && _rescue(s)) return true;
     if (s.torTest) return true;
     if (s.caller) {

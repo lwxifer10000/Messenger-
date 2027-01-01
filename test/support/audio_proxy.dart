@@ -22,6 +22,15 @@ class AudioProxy implements AudioOnionControl {
     return allowReset && code == 104;
   }
 
+  // Simulate loss of the complete private media route, not just video.
+  // Mark both ends before closing so only deliberate resets are accepted.
+  void cutAllMedia() {
+    final active = sockets.where((socket) => !_cut.contains(socket)).toList();
+    expect(active.length, greaterThanOrEqualTo(2));
+    _cut.addAll(active);
+    for (final socket in active) { socket.destroy(); }
+  }
+
   void cutVideo() {
     expect(sockets.length, greaterThanOrEqualTo(4));
     expect(sockets.length.isEven, isTrue);

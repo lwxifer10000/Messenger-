@@ -94,6 +94,9 @@ extension _ReserveCalls on SimplexCalls {
       'k': 'reserve192',
       if (s.torTest) 'torOnly200': 1,
       if (s.enhanced) 'enhanced193': 1,
+      // A Tor-only caller receives reserve192 rather than the ordinary
+      // ICE accept, so advertise negotiated recovery on this path as well.
+      if (s.resumable) 'resume': 1,
       if (s.enhanced) 'manualVideo228': 1,
       if (s.enhanced && _core.calls.camera is AndroidCallCamera) 'codec239': 1,
       'voice': true, 'attempt': attempt,
@@ -147,6 +150,7 @@ extension _ReserveCalls on SimplexCalls {
 
   void _openedReserve(_RtcSession s, String label) {
     if (!_eligible(s) || !s.reserve || !_switchable(s)) return;
+    s.deadline?.cancel();
     s.connected = true;
     s.generation = _core.internet.generation;
     s.metrics.setup.stop();
@@ -207,6 +211,23 @@ extension _ReserveCalls on SimplexCalls {
         () => _openedReserve(s, 'Tor · Onion Audio'),
         (data) => s.enhanced ? _onionPacket(s, data, false) : _packet(s, data),
         () { if (identical(s.onion, channel)) _lostReserve(s); }, feedback: s.enhanced);
+    // During an established private call, a failed replacement host/dial
+    // must not strand the session in reserve=true/connected=false. The
+    // original call manager still owns the total recovery deadline.
+    if (s.ready.isCompleted && s.torTest && s.resumable) {
+      final attempt = s.attempt;
+      s.deadline?.cancel();
+      s.deadline = Timer(const Duration(seconds: 15), () {
+        // Retiring a stalled private transport is safe even if Tor or the
+        // network is temporarily unavailable; do not require eligibility
+        // to close it. The next retry must revalidate the route.
+        if (!identical(_session, s) || _core.state.call?.id != s.id ||
+            !s.reserve || s.connected || !identical(s.onion, channel) ||
+            s.attempt != attempt) return;
+        _releaseReserve(s);
+        _core.calls.repairingControl(s.peer, s.id);
+      });
+    }
     if (!s.caller) {
       fire(channel.host((id, key) => _announce(s, {'onion': id, 'token': key})));
     }
@@ -246,6 +267,9 @@ extension _ReserveCalls on SimplexCalls {
           s.torTest = true;
           _core.state.call = {...?_core.state.call, 'torTest': true};
         }
+        // The authenticated reserve proposal is the accept message in
+        // Tor-only setup. Never lose the bilateral resume capability.
+        if (msg['resume'] == 1) s.resumable = true;
         if (s.reserve) {
           // The previous ACK may have been lost. A newer authenticated
           // proposal can only refresh the ACK, never restart media or ICE.
