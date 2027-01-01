@@ -128,3 +128,12 @@ branch adds an exact-match, build-only PIC patch to the pinned Lokinet and
 oxen-libquic dependency configuration. No runtime source, library version,
 privacy requirement, or release configuration changes. This permits testing the
 native link without cancelling the main Messenger 241 communication tests.
+
+### Android zstd cross-compile follow-up
+
+The ARM64 attempt (`53078099151`) reached the final shared-library link but
+failed because zstd's nested CMake configuration selected Linux host GNU
+13.3.0 rather than the Android NDK Clang toolchain. The experimental probe
+now passes the pinned NDK toolchain, ABI, platform, PIC and flexible page-size
+settings explicitly to zstd. It checks every zstd archive object's ELF machine
+before linking the full probe. This does not activate Lokinet in the APK.

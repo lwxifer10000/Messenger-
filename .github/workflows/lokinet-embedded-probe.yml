@@ -48,6 +48,22 @@ jobs:
                   old = 'CONFIGURE_COMMAND ./configure ${libevent_build_host} --prefix=${DEPS_DESTDIR}'
                   assert text.count(old) == 1, relative
                   text = text.replace(old, old + ' --with-pic')
+              else:
+                  # ExternalProject's DEFAULT_CMAKE does not inherit the
+                  # Android toolchain. Explicitly cross-compile zstd instead
+                  # of silently taking the Linux host's GCC archive.
+                  old = 'CONFIGURE_COMMAND DEFAULT_CMAKE\n        -DZSTD_BUILD_PROGRAMS=OFF'
+                  new = ('CONFIGURE_COMMAND DEFAULT_CMAKE\n'
+                         '        -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}\n'
+                         '        -DANDROID_ABI=${CMAKE_ANDROID_ARCH_ABI}\n'
+                         '        -DANDROID_PLATFORM=android-23\n'
+                         '        -DANDROID_STL=c++_static\n'
+                         '        -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON\n'
+                         '        -DCMAKE_POSITION_INDEPENDENT_CODE=ON\n'
+                         '        -DCMAKE_BUILD_TYPE=Release\n'
+                         '        -DZSTD_BUILD_PROGRAMS=OFF')
+                  assert text.count(old) == 1, (relative, old)
+                  text = text.replace(old, new)
               file.write_text(text)
           PY
           git -C "$src" diff -- cmake/StaticBuild.cmake
@@ -85,6 +101,16 @@ jobs:
             -DLOKINET_JEMALLOC=OFF -DWITH_SYSTEMD=OFF -DWITH_LTO=OFF
           grep -x 'LOKINET_FULL:BOOL=OFF' "$build/CMakeCache.txt"
           grep -x 'LOKINET_DAEMON:BOOL=OFF' "$build/CMakeCache.txt"
+          # Fail early and explicitly if a nested build produces host objects.
+          cmake --build "$build" --target zstd_external --parallel 2
+          python3 - "$build/static-deps/lib/libzstd.a" "$TARGET_ABI" <<'PY'
+          import re, subprocess, sys
+          archive, abi = sys.argv[1:]
+          expected = {'arm64-v8a': 'AArch64', 'x86_64': 'Advanced Micro Devices X86-64'}[abi]
+          headers = subprocess.check_output(['readelf', '-h', archive], text=True)
+          machines = re.findall(r'^\s*Machine:\s*(.+?)\s*$', headers, flags=re.M)
+          assert machines and all(m == expected for m in machines), (archive, set(machines))
+          PY
           cmake --build "$build" --target messenger_lokinet_probe --parallel 2
       - name: Verify native ABI, symbols and alignment (no runtime approval)
         env:
