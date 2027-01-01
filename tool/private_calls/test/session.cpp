@@ -13,7 +13,19 @@ int main(){
  assert(cmd(2,12)<0); b[0]='d';assert(cmd(2,57)==1);
  for(int i=0;i<100 && cmd(6)==0;i++)std::this_thread::sleep_for(2ms);
  assert(cmd(6)==1);assert(cmd(3,1201)<0);
+ // Two lost probes are disposable. Only the next fresh packet may arrive.
+ transient_send=2;
+ b[0]=17;
+ assert(cmd(3,80)==1);
+ assert(cmd(3,80)==1);
  b[0]=42;assert(cmd(3,1200)==1); b[0]=0;
+ // The real callback uses try_lock. Wait for this synthetic burst to
+ // finish before asserting exact queue order without competing for its lock.
+ auto drained=[](int count){
+   for(int i=0;i<500 && callbacks<count;i++)std::this_thread::sleep_for(1ms);
+   assert(callbacks==count);
+ };
+ drained(1);
  int n=0;
  for(int i=0;i<100 && !n;i++){n=cmd(4);std::this_thread::sleep_for(2ms);}
  assert(n==1200 && b[0]==42);
@@ -28,6 +40,7 @@ int main(){
  for(int i=0;i<8;i++){b[0]=20+i;assert(cmd(3,80)==1);}
  assert(cmd(3,80)==0 && cmd(7,1200)==0);
  block_send=false;
+ drained(18);
  // The in-flight datagram finishes first, then voice/control, then video.
  for(int i=-1;i<16;++i){
    int bytes=0;
@@ -48,5 +61,25 @@ int main(){
  block_send=false;
  assert(cmd(7,1200)<0);
  assert(cmd(3,10)<0);
- std::this_thread::sleep_for(50ms);
+ auto retired=[]{
+   for(int i=0;i<500;i++){
+     { std::lock_guard guard(owner); if(!current)return true; }
+     std::this_thread::sleep_for(2ms);
+   }
+   return false;
+ };
+ assert(retired());
+ // A third consecutive miss retires the worker and rejects new media.
+ std::memcpy(b,"/tmp",4);
+ auto next=[&](int op,int n=3072){return messenger_io(2,op,b,n,24001);};
+ assert(next(0,4)==1);
+ for(int i=0;i<100 && next(1)==0;i++)std::this_thread::sleep_for(2ms);
+ assert(next(1)==57 && cmd(5)<0);
+ b[0]='d';
+ assert(next(2,57)==1);
+ for(int i=0;i<100 && next(6)==0;i++)std::this_thread::sleep_for(2ms);
+ assert(next(6)==1);
+ transient_send=3;
+ for(int i=0;i<3;i++)assert(next(3,80)==1);
+ assert(retired() && transient_send==0 && next(3,80)<0);
 }

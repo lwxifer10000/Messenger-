@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <cerrno>
 #include <condition_variable>
 #include <deque>
 #include <memory>
@@ -53,24 +54,22 @@ struct Session {
             || socket.socket_id<=0) return;
         { std::lock_guard guard(lock); local=addr.get(); }
         lokinet_udp_flowinfo peer{};
-        while (!stop) {
-            {
-                std::lock_guard guard(lock);
-                if (!remote.empty()) {
-                    if (!gate.open(Profile::balanced,true,true,id,remote,port,socket.socket_id)) return;
-                    std::copy(remote.begin(),remote.end(),peer.remote_host);
-                    peer.remote_port=port;
-                    peer.socket_id=socket.socket_id;
-                    break;
-                }
+        {
+            std::unique_lock guard(lock);
+            wake.wait(guard,[this]{ return stop || !remote.empty(); });
+            if (!stop) {
+                if (!gate.open(Profile::balanced,true,true,id,remote,port,socket.socket_id)) return;
+                std::copy(remote.begin(),remote.end(),peer.remote_host);
+                peer.remote_port=port;
+                peer.socket_id=socket.socket_id;
             }
-            std::this_thread::sleep_for(20ms);
         }
         while (!stop) {
             const auto rc=lokinet_udp_establish(kCreate,&lease,&peer,ctx.get());
             if (!rc || rc==EADDRINUSE) {bound=true; break;}
             std::this_thread::sleep_for(250ms);
         }
+        unsigned losses = 0;
         while (!stop) {
             std::vector<uint8_t> data;
             {
@@ -81,7 +80,12 @@ struct Session {
                 data=std::move(queue.front());
                 queue.pop_front();
             }
-            if (stop || lokinet_udp_flow_send(&peer,data.data(),data.size(),ctx.get())) break;
+            if (stop) break;
+            const auto sent = lokinet_udp_flow_send(&peer,data.data(),data.size(),ctx.get());
+            if (!sent) { losses=0; continue; }
+            // An introduction can turn over while the socket stays valid.
+            // Never replay stale media or bypass the peer proof on a miss.
+            if (sent!=ENETUNREACH || ++losses>=3) break;
         }
         gate.close(id);
         lokinet_udp_close(socket.socket_id,ctx.get());
@@ -126,7 +130,9 @@ extern "C" int messenger_io(uint64_t id,int op,uint8_t* buf,int size,int port) n
         if (op==2 && s->remote.empty() && !s->local.empty() && port>0 && port<=65535) {
             std::string name(reinterpret_cast<char*>(buf),size);
             if (!canonicalPeer(name) || name==s->local) return -1;
-            s->remote=name; s->port=uint16_t(port); return 1;
+            s->remote=name; s->port=uint16_t(port);
+            s->wake.notify_one();
+            return 1;
         }
         if (op==6) return s->bound ? 1 : 0;
         if (!s->bound) return -1;
