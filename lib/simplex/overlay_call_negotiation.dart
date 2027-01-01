@@ -34,7 +34,7 @@ class OverlayCallEndpoint {
   }
 
   Map<String, Object> get frame => {
-    'route': transport.name, 'endpoint': value, if (port != null) 'port': port!,
+    'route': transport.name, 'endpoint': value, 'port': ?port,
   };
 }
 
