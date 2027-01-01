@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -67,9 +68,21 @@ void main() {
       {'route':'veilid','endpoint':veil.value,'port':1},
       {'route':'veilid','endpoint':'https://example.com'},
       {'route':'veilid','endpoint':'${veil.value}='},
-      {'route':'veilid','endpoint':List.filled(2049,'A').join()},
+      {'route':'veilid','endpoint':List.filled(4097,'B').join()},
       {'route':'direct','endpoint':lok.value,'port':1234},
     ]) { expect(OverlayCallEndpoint.parse(item), isNull); }
+  });
+  test('real-sized private route descriptors round-trip within a hard limit', () {
+    for (final size in [1780, 3072, 3073]) {
+      final endpoint = base64Url.encode(List<int>.filled(size, 7)).replaceAll('=', '');
+      final parsed = OverlayCallEndpoint.parse({'route':'veilid', 'endpoint':endpoint});
+      if (size > 3072) {
+        expect(parsed, isNull);
+      } else {
+        expect(parsed?.value, endpoint);
+        expect(OverlayCallEndpoint.parse(parsed!.frame)?.value, endpoint);
+      }
+    }
   });
   for (final (ap,bp,expected) in [
     (TransportProfile.performance, TransportProfile.performance, PrivateTransport.veilid),

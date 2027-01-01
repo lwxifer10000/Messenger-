@@ -17,6 +17,10 @@ class OverlayCallEndpoint {
   final String value;
   final int? port;
 
+  /// Canonical base64url of at most 3072 bytes. Actual two-way private route
+  /// blobs can exceed 1536 bytes; keep a hard cap within the SMP control budget.
+  static const maxVeilidEndpointChars = 4096;
+
   static OverlayCallEndpoint? parse(Object? raw) {
     if (raw is! Map || raw.length < 2 || raw.length > 3) return null;
     final route = raw['route'], value = raw['endpoint'], port = raw['port'];
@@ -28,7 +32,7 @@ class OverlayCallEndpoint {
       return OverlayCallEndpoint._(PrivateTransport.lokinet, value, port);
     }
     if (route == 'veilid' && raw.length == 2 && value.length >= 32 &&
-        value.length <= 2048 && RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value)) {
+        value.length <= maxVeilidEndpointChars && RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value)) {
       try {
         final bytes = base64Url.decode(base64Url.normalize(value));
         // Native import must independently prove this is a private RouteId.
