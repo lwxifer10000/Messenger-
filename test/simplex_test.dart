@@ -1,6 +1,6 @@
 import 'package:ripplo/simplex/tor.dart';
 import 'package:ripplo/util/qr_multipart_codec.dart';
-import 'dart:async' show Completer, StreamController;
+import 'dart:async' show Completer, StreamController, StreamSubscription, unawaited;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -15,6 +15,7 @@ import 'package:ripplo/util/js_compat.dart' as clock;
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/simplex/chat.dart';
 import 'package:ripplo/simplex/transport_policy.dart';
+import 'package:ripplo/simplex/overlay_sdk_routing.dart';
 import 'support/retired/native_simplex.dart';
 import 'package:ripplo/util/byte_encoding.dart'
     show hex, random, b64url, unb64url;
@@ -285,6 +286,84 @@ class DualMailbox extends Mailbox {
 
 // Native integration uses a private loopback broker exclusively.
 
+// The real SDK fixture has no external route. Each SDK instance receives its
+// own disposable loopback listener forwarding only to the actual isolated
+// overlay bridge; revocation destroys every accepted stream. Proof here is
+// ONLY for the fixture's SMP/XFTP operators, never public production gateways.
+class _FixtureOverlayProvider implements OverlaySmpProvider {
+  @override
+  Future<OverlaySmpLease?> acquire(OverlaySmpRequest request) async {
+    if (!_liveOverlayFixture) throw StateError('isolated fixture only');
+    final wanted = Platform.environment['MESSENGER_LAB_PROXY_CONTRACT'] == 'veilid'
+        ? PrivateTransport.veilid : PrivateTransport.lokinet;
+    if (request.transport != wanted || !request.current()) return null;
+    final user = Platform.environment['MESSENGER_LAB_AUTH_USER']!;
+    final pass = Platform.environment['MESSENGER_LAB_AUTH_PASS']!;
+    final listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final sockets = <Socket>{};
+    var revoked = false;
+    void revoke() {
+      if (revoked) return;
+      revoked = true;
+      for (final socket in sockets.toList()) { socket.destroy(); }
+      sockets.clear();
+      unawaited(listener.close());
+    }
+    if (!request.current()) { revoke(); return null; }
+    listener.listen((client) async {
+      if (revoked || !request.current()) { client.destroy(); return; }
+      sockets.add(client);
+      Socket? peer;
+      void fail() {
+        client.destroy();
+        sockets.remove(client);
+        final upstream = peer;
+        if (upstream != null) {
+          upstream.destroy();
+          sockets.remove(upstream);
+        }
+      }
+      try {
+        final upstream = peer = await Socket.connect(
+          InternetAddress.loopbackIPv4, 9150, timeout: const Duration(seconds: 3),
+        );
+        sockets.add(upstream);
+        if (revoked || !request.current()) { fail(); return; }
+        var ended = 0;
+        void forward(Socket input, Socket output) {
+          late StreamSubscription<Uint8List> sub;
+          sub = input.listen((bytes) {
+            if (revoked || !request.current()) { fail(); return; }
+            try {
+              sub.pause();
+              output.add(bytes);
+              output.flush().then((_) {
+                if (!revoked) sub.resume();
+              }, onError: (Object _) => fail());
+            } catch (_) { fail(); }
+          }, onDone: () {
+            unawaited(output.close());
+            if (++ended == 2) fail();
+          }, onError: (Object _) => fail(), cancelOnError: true);
+        }
+        forward(client, upstream);
+        forward(upstream, client);
+      } catch (_) { fail(); }
+    }, onError: (Object _) => revoke());
+    return OverlaySmpLease(
+      request: request, port: listener.port, username: user, password: pass,
+      lokinet: const LokinetReadiness(
+          nativeVerified: true, exitVerified: true, peerVerified: false,
+          smpVerified: true, xftpVerified: true, signalingVerified: true),
+      veilid: const VeilidReadiness(
+          nativeVerified: true, privateRouteVerified: true,
+          gatewayAuthenticated: true, exitVerified: true,
+          smpVerified: true, xftpVerified: true, signalingVerified: true),
+      live: () => !revoked, revoke: revoke,
+    );
+  }
+}
+
 class LocalEngine extends SimplexChat {
   LocalEngine(this.native, this.smp, {String? folder})
     : super(native, filesFolder: folder);
@@ -305,6 +384,7 @@ class LocalEngine extends SimplexChat {
   // activation API on the local packet fixture, never a public exit.
   @override
   Future<void> configureProxy(int? port) async {
+    if (_liveOverlayFixture) throw StateError('live fixture must use a verified overlay lease, not pretend Tor');
     final user = Platform.environment['MESSENGER_LAB_AUTH_USER'];
     final pass = Platform.environment['MESSENGER_LAB_AUTH_PASS'];
     if (port == null || (user == null && pass == null)) {
@@ -468,11 +548,19 @@ Future<User> phone(
       'smpRetry': client is LocalEngine ? 120000 : 3000,
     },
     mobileFactory: () async => client,
+    overlaySmpProvider: _liveOverlayFixture && client is LocalEngine
+        ? _FixtureOverlayProvider() : null,
     notifier: (_) {},
   );
   await core.init();
   addTearDown(core.close);
   await core.createProfile(name);
+  if (_liveOverlayFixture && client is LocalEngine) {
+    await core.changeSecurityProfile(
+      Platform.environment['MESSENGER_LAB_PROXY_CONTRACT'] == 'veilid'
+          ? SecurityProfile.performance : SecurityProfile.balanced,
+    );
+  }
   final u = User(mesh, core, core.state.profile!.ripploId, core.myInviteLink());
   path(u, 'wifi', 1);
   return u;
@@ -500,6 +588,13 @@ Future<(User, User)> pair(
     () => a.core.mobile.available(b.id) && b.core.mobile.available(a.id),
     18000,
   );
+  if (_liveOverlayFixture) {
+    final wanted = Platform.environment['MESSENGER_LAB_PROXY_CONTRACT'] == 'veilid'
+        ? PrivateTransport.veilid : PrivateTransport.lokinet;
+    expect(a.core.verifiedMessageTransport, wanted);
+    expect(b.core.verifiedMessageTransport, wanted);
+    debugPrint('PASS: active Messenger SDK coordinator selected ${wanted.name} on both endpoints');
+  }
   return (a, b);
 }
 

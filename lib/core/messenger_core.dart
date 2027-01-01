@@ -7,6 +7,7 @@ import '../routing/delivery_speed.dart';
 import '../simplex/onion.dart';
 import '../simplex/tor.dart';
 import '../simplex/transport_policy.dart';
+import '../simplex/overlay_sdk_routing.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart' show ChangeNotifier, listEquals;
 import 'group_media.dart';
@@ -430,6 +431,7 @@ abstract class _Base {
     CallCamera? camera,
     this.raw,
     this.mobileFactory,
+    this.overlaySmpProvider,
     bool legacyRouteAdapters = true,
     this.torGateway,
     this.rtcFactory,
@@ -782,9 +784,9 @@ abstract class _Base {
   // media follows the selected profile, never an old direct-route preference.
   bool get privateOnlineCalls => !legacyRouteAdapters &&
       onlineTransportPolicy.requiresPrivateMedia;
-  PrivateTransport? get verifiedMessageTransport =>
-      onlineTransportPolicy.select(TransportPurpose.messaging,
-          torVerified: mobile.torReady);
+  PrivateTransport? get verifiedMessageTransport => mobile.actualSmpTransport;
+  // Native provider injection only; default production continues using Tor.
+  final OverlaySmpProvider? overlaySmpProvider;
   final TorGateway? torGateway;
   final Future<SimplexChat> Function()? mobileFactory;
   late MobileFallback mobile;
@@ -3868,6 +3870,7 @@ class Core extends _Base with _Msgs, _Contacts {
     super.camera,
     super.raw,
     super.mobileFactory,
+    super.overlaySmpProvider,
     super.legacyRouteAdapters,
     super.torGateway,
     super.rtcFactory,

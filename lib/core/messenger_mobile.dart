@@ -14,7 +14,13 @@ typedef _HeldEnvelope = ({
 
 /// Native Briar chat and sealed Messenger fallback use distinct BSP groups.
 class MobileFallback {
-  MobileFallback._(this._core, this._open);
+  MobileFallback._(this._core, this._open)
+      : _overlayRouting = OverlaySdkRouting(provider: _core.overlaySmpProvider);
+  final OverlaySdkRouting _overlayRouting;
+  // Report only a configured, currently verified route, never a preference.
+  PrivateTransport? get actualSmpTransport => !torReady
+      ? null
+      : _overlayRouting.activeOverlay ?? PrivateTransport.tor;
   final _Base _core;
   final Future<SimplexChat> Function()? _open;
   SimplexChat? _client;
@@ -1055,7 +1061,8 @@ class MobileFallback {
 
   // A prior snapshot timeout is not a failure of a freshly checked
   // circuit. Inbound scans must not discard the first page after recovery.
-  bool get _verifiedSmpRoute => _verifiedTorEpoch == _epoch && torProxyReady(
+  bool get _verifiedSmpRoute => _overlayRouting.usable &&
+      _verifiedTorEpoch == _epoch && torProxyReady(
     permitted: _tor && _maintain && !offline,
     running: enabled ? _client?.running == true : _privateAllowed && briarTor,
     port: _torPort == _verifiedGatewayPort ? _torPort : null,
@@ -1112,7 +1119,9 @@ class MobileFallback {
     }
   }
 
-  // _torPort belongs to the running SMP client. Optional Bramble Tor must
+  // _torPort anchors the running SDK to the verified Tor reserve, also
+  // used by onion/Bramble and mixed-profile controls. An active overlay
+  // has its own generation-owned authenticated proxy lease. Optional Bramble Tor must
   // track its own verified endpoint even when SMP is direct or disabled.
   int? _verifiedGatewayPort;
   int? _verifiedBinding;
@@ -1218,11 +1227,11 @@ class MobileFallback {
     if (!current() || _tor != (port != null)) return;
     if (port == null || _core.torGateway == null) throw StateError('Tor required');
     _syncStage = 'proxy';
-    await engine.configureProxy(port);
-    if (!current() || !_tor) return;
-    _syncStage = 'start';
-    await engine.start();
-    if (current()) _torPort = port;
+    await _overlayRouting.start(engine, torPort: port,
+        profile: _core.onlineTransportPolicy.profile, generation: _epoch,
+        current: () => current() && _tor,
+        starting: () => _syncStage = 'start');
+    if (current() && engine.running && _overlayRouting.usable) _torPort = port;
   }
 
   Future<void> _pauseForPrivacy() async {
@@ -1505,7 +1514,7 @@ class MobileFallback {
   }
 
   bool available(String id) =>
-      _allowed &&
+      _allowed && _overlayRouting.usable &&
       (!_tor ||
           (_torPort != null &&
               _torPort == _verifiedGatewayPort &&
@@ -2160,6 +2169,7 @@ class MobileFallback {
   Completer<void>? _pendingHint;
 
   void _invalidateRoute() {
+    _overlayRouting.invalidate();
     _nextContactSnapshot = 0;
     _epoch++;
     _pairProofDue.clear();
@@ -2326,6 +2336,7 @@ class MobileFallback {
   }
 
   Future<void> _shutdownClient() async {
+    _overlayRouting.invalidate();
     _closeOnion();
     final starting = _starting;
     if (starting != null) {
@@ -2352,7 +2363,10 @@ class MobileFallback {
     _drainFailures = _drainAfter = 0;
     await receiver?.cancel();
     final client = _client;
-    if (client == null || !client.running) return;
+    if (client == null || (!client.running && !_overlayRouting.needsStop)) {
+      _overlayRouting.stopped();
+      return;
+    }
     try {
       // A network hint must not prevent the actual stop. Keep the exclusive
       // barrier until stop itself confirms completion.
@@ -2360,7 +2374,10 @@ class MobileFallback {
     } on TimeoutException {
       diagLog('SimpleX offline hint timed out before stop');
     } finally {
+      // Even if an overlay start returned an uncertain outcome, the
+      // concrete SDK must acknowledge stop before the Tor reserve starts.
       await client.stop();
+      _overlayRouting.stopped();
     }
   }
 
@@ -2650,7 +2667,7 @@ class MobileFallback {
       _syncStage = 'open';
       final engine = await _engine();
       if (!current()) return;
-      if (engine.running && _torPort != port) {
+      if (_overlayRouting.needsStop || (engine.running && _torPort != port)) {
         await _shutdownClient();
         if (!current()) return;
         // Shutdown invalidates the previous listener check. Reconfirm the
