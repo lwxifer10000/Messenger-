@@ -828,13 +828,18 @@ void main() {
         }
         int connections(User u) =>
             u.core.rtc.torReport?['torConnections'] as int? ?? 0;
-        await waitFor(() => connections(a) >= 2 && connections(b) >= 2,
-            20000);
+        // Keep real media flowing across the fault, so blackholing cannot
+        // pass merely because an already-idle call hit the silence timer.
         final speech = Timer.periodic(const Duration(milliseconds: 150), (_) {
           voiceA.say(17);
           voiceB.say(18);
         });
         try {
+          if (!activeCameras) {
+            await waitFor(() => proxy.blackholedPackets > 0, 3000);
+          }
+          await waitFor(() => connections(a) >= 2 && connections(b) >= 2,
+              20000);
           await waitFor(() => voiceB.played.contains(17) &&
               voiceA.played.contains(18), 5000);
         } finally {
