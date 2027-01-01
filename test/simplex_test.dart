@@ -3531,7 +3531,7 @@ void main() {
       final received = await waitFor(
         () => b.state
             .msgs(a.id)
-            ?.where((m) => m['deliveryRoute'] == 'xftp')
+            ?.where((m) => m['deliveryRoute'] == 'xftp' && m.from == a.id)
             .firstOrNull,
         20000,
       );
