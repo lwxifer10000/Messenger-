@@ -60,7 +60,7 @@ class _OverlayProvider implements OverlayCallProvider {
     fixture.allocations[side]++;
     final endpoint = OverlayCallEndpoint.parse(route == PrivateTransport.lokinet
         ? {'route':route.name, 'endpoint':'${side == 0 ? 'b' : 'd'}${List.filled(50, 'y').join()}o.loki', 'port':24201 + side}
-        : {'route':route.name, 'endpoint':convert.base64Url.encode(Uint8List.fromList(List.filled(24, side + 1)))})!;
+        : {'route':route.name, 'endpoint':convert.base64Url.encode(Uint8List.fromList(List.filled(1780, side + 1))).replaceAll('=', '')})!;
     final lease = _OverlayReservation(fixture, endpoint, callId, generation);
     fixture.leases[endpoint.value] = lease;
     return lease;
