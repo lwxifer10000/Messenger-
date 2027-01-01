@@ -468,3 +468,50 @@ receipt timeout on the first attempt. The unchanged rerun verified both
 file directions, bytes and receipts. These are isolated functional tests.
 Public message and file delivery remains on the existing Tor path.
 Physical-device calls, battery and IP/DNS egress remain unverified.
+
+
+### 2027-01-01 — Local Tor access, Veilid recovery and concurrent Lokinet binding
+
+App commit `afbf8842842b8c8bfbee9f99b8e738700d7038b9`. The server-free client design
+uses the embedded Tor SOCKS client to access public operators, independent
+of a contact's availability. It does not depend on running any CI gateway.
+Verified overlay media can run independently. No persistent third-party
+Veilid/Lokinet gateway was identified or enabled. The public SDK fallback
+checks current Tor configuration before and after starting. An intermediate
+change broke pairing for private pools by requiring Tor readback on those
+adapters. Scoping that check to public operators restored pairing.
+
+* [Local operator test 53183497879](https://github.com/lwxifer10000/Messenger-/actions/runs/53183497879)
+  verified the catalog from the app on Linux with isolated client networking
+  and a local Tor Unix socket. All 29 enabled onion endpoints passed CA and
+  chain checks. One needed two retries. This does not test the Android Tor binary.
+* [Private route lab 53183083527](https://github.com/lwxifer10000/Messenger-/actions/runs/53183083527)
+  at `015effe3d7545eb8379153f978c4f64b642276ab` verified 29/29 via Veilid
+  and 29/29 via Lokinet after the latter first timed out on two Flux services.
+  Both still used temporary private gateways and a Tor final hop. No public
+  messages, files or queues were created. Veilid now caches the last reply per
+  direction and retries lost RPC responses once. The stream test verifies
+  duplicate writes and reads, changed payload rejection and closed IDs.
+* [SDK lab 53183083551](https://github.com/lwxifer10000/Messenger-/actions/runs/53183083551)
+  passed Veilid, Lokinet and mixed tests with disposable SMP/XFTP servers.
+  Lokinet initially failed private address resolution and passed on rerun.
+* [Android Veilid 53183370301](https://github.com/lwxifer10000/Messenger-/actions/runs/53183370301)
+  completed 12 exact round trips and revocation. Both native media senders
+  tolerate isolated send losses without retransmitting stale ciphertext.
+* [Android Lokinet 53185314066](https://github.com/lwxifer10000/Messenger-/actions/runs/53185314066)
+  verified 12 packets each direction on the final adapter. Local readiness
+  took 63.590/63.335 s and parallel totals were 80.228/68.262 s. The previous
+  81.913 s measurement also used parallel native processes. No robust latency
+  improvement can be inferred from these samples. Older run 53183362613
+  failed during polling and then at the startup deadline. App signaling now
+  starts the second bind before the first completes, while still requiring
+  a matching final answer and reciprocal encrypted proof. Marker-based native
+  timing excludes real SimpleX signaling and is not time to first audio.
+
+[Communication 53185307675](https://github.com/lwxifer10000/Messenger-/actions/runs/53185307675)
+passed 2,346 primary tests, 131 additional checks and clean analysis.
+[Instrumentation 53185307615](https://github.com/lwxifer10000/Messenger-/actions/runs/53185307615)
+passed 10 tests. [ARM64 Dev 53185307669](https://github.com/lwxifer10000/Messenger-/actions/runs/53185307669)
+verified the 93 MB APK with both native call adapters, Tor and SimpleX.
+SHA-256 `3e817b28ada2cf98651ad579f561d54decec56c6e6d158c46335bffa9d5fce3f`.
+No physical-device calls, battery measurements or Stable publication.
