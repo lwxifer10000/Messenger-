@@ -45,8 +45,8 @@ impl Header {
 
 struct Flow {
     port: u16,
-    reader: Mutex<(OwnedReadHalf,u32)>,
-    writer: Mutex<(OwnedWriteHalf,u32)>,
+    reader: Mutex<(OwnedReadHalf,u32,Option<(u8,Vec<u8>)>)>,
+    writer: Mutex<(OwnedWriteHalf,u32,Vec<u8>)>,
 }
 #[derive(Default)]
 struct Stats { smp_up: AtomicU64, smp_down: AtomicU64, xftp_up: AtomicU64, xftp_down: AtomicU64 }
@@ -69,6 +69,8 @@ impl Stats {
 struct Gateway {
     root: PathBuf,
     flows: Mutex<HashMap<u64,Arc<Flow>>>,
+    // Never reopen a closed stream from a delayed duplicate OPEN.
+    opened: Mutex<std::collections::HashSet<u64>>,
     stats: Stats,
 }
 fn service_path(root: &Path, port: u16) -> Option<PathBuf> {
@@ -81,10 +83,18 @@ impl Gateway {
             let port = u16::from_be_bytes(data.try_into()?);
             let path = service_path(&self.root,port).ok_or_else(invalid)?;
             let mut flows = self.flows.lock().await;
-            if flows.len() >= MAX_STREAMS || flows.contains_key(&h.id) { return Err(invalid().into()) }
+            if let Some(existing) = flows.get(&h.id) {
+                if existing.port != port { return Err(invalid().into()); }
+                return Ok((OK,vec![]));
+            }
+            let mut opened = self.opened.lock().await;
+            if flows.len() >= MAX_STREAMS || opened.len() >= 4096 || !opened.insert(h.id) {
+                return Err(invalid().into());
+            }
+            drop(opened);
             let socket = timeout(Duration::from_secs(3),UnixStream::connect(path)).await??;
             let (r,w) = socket.into_split();
-            flows.insert(h.id,Arc::new(Flow {port,reader:Mutex::new((r,0)),writer:Mutex::new((w,0))}));
+            flows.insert(h.id,Arc::new(Flow {port,reader:Mutex::new((r,0,None)),writer:Mutex::new((w,0,vec![]))}));
             return Ok((OK,vec![]));
         }
         if h.op == CLOSE {
@@ -97,16 +107,30 @@ impl Gateway {
             PUSH => {
                 if data.is_empty() || data.len()>CHUNK { return Err(invalid().into()) }
                 let mut w=flow.writer.lock().await;
-                if w.1 != h.seq || !self.stats.count(flow.port,true,data.len()) {
+                // Lost ACK: compare the full previous chunk while holding
+                // the stream lock. An uncertain write is never reissued.
+                if w.1.checked_sub(1) == Some(h.seq) && w.2.as_slice() == data {
+                    return Ok((OK,vec![]));
+                }
+                if w.1 == u32::MAX || w.1 != h.seq || !self.stats.count(flow.port,true,data.len()) {
                     return Err(invalid().into())
                 }
-                timeout(Duration::from_secs(5),w.0.write_all(data)).await??;
+                if !matches!(timeout(Duration::from_secs(5),w.0.write_all(data)).await, Ok(Ok(()))) {
+                    // Poison the writer before releasing its lock.
+                    w.1 = u32::MAX;
+                    w.2.clear();
+                    return Err(invalid().into());
+                }
+                w.2 = data.to_vec();
                 w.1=w.1.checked_add(1).ok_or_else(invalid)?;
                 Ok((OK,vec![]))
             }
             PULL => {
                 if !data.is_empty() { return Err(invalid().into()) }
                 let mut r=flow.reader.lock().await;
+                if r.1.checked_sub(1) == Some(h.seq) {
+                    return r.2.clone().ok_or_else(|| invalid().into());
+                }
                 if r.1!=h.seq { return Err(invalid().into()) }
                 let mut b=vec![0;CHUNK];
                 let reply = match timeout(Duration::from_millis(250),r.0.read(&mut b)).await {
@@ -120,6 +144,7 @@ impl Gateway {
                     Ok(Err(e)) => return Err(e.into())
                 };
                 r.1=r.1.checked_add(1).ok_or_else(invalid)?;
+                r.2 = Some(reply.clone());
                 Ok(reply)
             }
             _ => Err(invalid().into())
@@ -137,7 +162,16 @@ struct Client {
 }
 impl Client {
     async fn rpc(&self,h:Header,data:&[u8])->Result<(u8,Vec<u8>),Err>{
-        let reply=private_call(&self.ctx,self.route.clone(),h.encode(&self.token,data)).await?;
+        let packet = h.encode(&self.token,data);
+        let send = || private_call(&self.ctx,self.route.clone(),packet.clone());
+        let reply = match send().await {
+            Ok(reply) => reply,
+            Err(_) if h.op != CLOSE => {
+                sleep(Duration::from_millis(120)).await;
+                send().await?
+            }
+            Err(error) => return Err(error),
+        };
         let (actual,payload)=Header::parse(&reply,&self.token).ok_or_else(invalid)?;
         if actual!=h || payload.is_empty() || payload[0]>REJECT ||
             payload.len()-1>CHUNK || (payload[0]!=OK && payload.len()!=1) {
@@ -224,7 +258,7 @@ async fn main()->Result<(),Err>{
     let local=new_private_route(&server).await?;
     let remote=client.import_remote_private_route(local.blob)?;
     let server_id=local.route_id;
-    let gateway=Arc::new(Gateway{root:root.clone(),flows:Mutex::new(HashMap::new()),stats:Stats::default()});
+    let gateway=Arc::new(Gateway{root:root.clone(),flows:Mutex::new(HashMap::new()),opened:Mutex::default(),stats:Stats::default()});
     let gateway_stats=gateway.clone();
     tokio::spawn(async move{loop{sleep(Duration::from_secs(3)).await;gateway_stats.stats.print();}});
     let dispatch_slots=Arc::new(Semaphore::new(64));
@@ -272,6 +306,38 @@ async fn main()->Result<(),Err>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[tokio::test]
+    async fn lost_replies_never_duplicate_or_skip_stream_bytes() {
+        let root = std::env::temp_dir().join(format!("veilid-ack-{}",std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let listener = UnixListener::bind(root.join("smp.sock")).unwrap();
+        let g = Gateway{root:root.clone(),flows:Mutex::default(),opened:Mutex::default(),stats:Stats::default()};
+        let open = Header{id:1,seq:0,op:OPEN};
+        let port = 5223u16.to_be_bytes();
+        g.dispatch(open,&port).await.unwrap();
+        g.dispatch(open,&port).await.unwrap();
+        let (mut peer,_) = listener.accept().await.unwrap();
+        let push = Header{op:PUSH,..open};
+        let (a,b) = tokio::join!(g.dispatch(push,b"one"), g.dispatch(push,b"one"));
+        assert_eq!(a.unwrap(), b.unwrap());
+        assert!(g.dispatch(push,b"two").await.is_err());
+        g.dispatch(Header{seq:1,..push},b"two").await.unwrap();
+        let mut buf = [0;6];
+        peer.read_exact(&mut buf).await.unwrap();
+        assert_eq!(&buf,b"onetwo");
+        let pull = Header{op:PULL,..open};
+        peer.write_all(b"first").await.unwrap();
+        let reply = g.dispatch(pull,&[]).await.unwrap();
+        assert_eq!(reply,(OK,b"first".to_vec()));
+        peer.write_all(b"next").await.unwrap();
+        assert_eq!(g.dispatch(pull,&[]).await.unwrap(),reply);
+        assert_eq!(g.dispatch(Header{seq:1,..pull},&[]).await.unwrap(),(OK,b"next".to_vec()));
+        assert_eq!(g.stats.smp_up.load(Ordering::Relaxed),6);
+        assert_eq!(g.stats.smp_down.load(Ordering::Relaxed),9);
+        g.dispatch(Header{op:CLOSE,..open},&[]).await.unwrap();
+        assert!(g.dispatch(open,&port).await.is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test] fn strict_frame(){
         let token=[9;32];let h=Header{id:3,seq:4,op:PUSH};
         let b=h.encode(&token,b"data");
