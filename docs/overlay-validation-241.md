@@ -420,3 +420,51 @@ Lokinet, Tor and SimpleX. SHA-256 for that CI build was
 This workflow only checks the APK in the runner. No Stable release.
 Physical Android calls through the app, IP/DNS egress, battery,
 handover and compatible public SimpleX operator gateways remain unverified.
+
+
+### Public operator interoperability and overlapping Lokinet startup
+
+Application `78f1df790ed9f93e53ba632900f6786faee433e6`. An authenticated preparation
+hint on an accepted Tor call now lets the other side start local Lokinet
+publication while the first side is still starting. It carries no address,
+cannot bind a peer, and cannot start media. The validated offer, matching
+generation and existing two-way proof remain mandatory. Maximum Privacy
+does not participate. Legacy peers can still start from the full offer.
+
+[Android session timing](https://github.com/lwxifer10000/Messenger-/actions/runs/53172062054)
+used two emulator processes and a local test marker in place of signaling.
+The two private bindings completed at 81.913 s and 68.416 s respectively
+including local readiness (62.344 s and 63.869 s). Each side verified all
+12 datagrams and closed. The earlier sequential estimate from the component
+times is about 144 s. The runs used different live routes, so this is not
+a controlled benchmark or a measured time to first audio.
+
+[Communication suite](https://github.com/lwxifer10000/Messenger-/actions/runs/53172701921)
+passed 2,343 primary tests, 131 additional stress/regression cases and
+static analysis. [Instrumentation](https://github.com/lwxifer10000/Messenger-/actions/runs/53172701971)
+passed 10 tests. [ARM64 Dev](https://github.com/lwxifer10000/Messenger-/actions/runs/53172701889)
+built the 93 MB APK with both native call providers, Tor and SimpleX.
+
+The public SDK lease now requires current coverage for 20 SMP and 12 XFTP
+preset records, including legacy queue destinations. Public tests only
+contact the 29 enabled services. Disabled SMP 4/5/6 are excluded. The relay
+catalog does not grant operator consent, change the SDK pool or rewrite queues.
+A temporary CI gateway connects only to pinned operator onion addresses
+via Tor. The isolated client validates the exact operator CA fingerprint
+and chain and requires HTTP/2 for XFTP. One-use service tickets and a
+maximum of two transport retries are enforced. No public SDK queue creation,
+messages or file operations were performed on these operators.
+
+[Public TLS run](https://github.com/lwxifer10000/Messenger-/actions/runs/53176420159)
+at `2513de4e2d0c96ed7530321b643b3541d9f71f82` remains red. Lokinet initially failed
+private address resolution and then passed 29/29. Veilid passed 28/29
+on each attempt. The first attempt missed smp10.simplex.im and the next
+missed smp5.simplexonflux.com. Cumulative coverage is not simultaneous
+availability. No production gateway is provisioned or enabled.
+
+[Separate SDK tests](https://github.com/lwxifer10000/Messenger-/actions/runs/53176420088)
+against disposable SMP and XFTP servers passed after a mixed-profile
+receipt timeout on the first attempt. The unchanged rerun verified both
+file directions, bytes and receipts. These are isolated functional tests.
+Public message and file delivery remains on the existing Tor path.
+Physical-device calls, battery and IP/DNS egress remain unverified.
