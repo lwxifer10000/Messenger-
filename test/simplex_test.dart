@@ -294,35 +294,27 @@ class LocalEngine extends SimplexChat {
   );
   bool configured = false;
 
-  // Dedicated isolated test only. The existing app still uses the verified
-  // Tor policy; this test exercises actual SDK readback and fixed RFC 1929
-  // credentials on the userspace packet fixture.
+  // Dedicated isolated test only: exercise the exact checked SDK
+  // activation API on the local packet fixture, never a public exit.
   @override
   Future<void> configureProxy(int? port) async {
-    await super.configureProxy(port);
     final user = Platform.environment['MESSENGER_LAB_AUTH_USER'];
     final pass = Platform.environment['MESSENGER_LAB_AUTH_PASS'];
-    if (user == null && pass == null) return;
-    if (port == null) return;
+    if (port == null || (user == null && pass == null)) {
+      return super.configureProxy(port);
+    }
     if (user == null || pass == null) {
       throw StateError('missing isolated proxy credential');
     }
-    const ready = LokinetReadiness(
-      nativeVerified: true, exitVerified: true, peerVerified: false,
-      smpVerified: true, xftpVerified: true, signalingVerified: true,
+    await configureLokinetProxy(port,
+      profile: TransportProfile.balanced,
+      readiness: const LokinetReadiness(
+        nativeVerified: true, exitVerified: true, peerVerified: false,
+        smpVerified: true, xftpVerified: true, signalingVerified: true,
+      ),
+      username: user, password: pass, current: () => true,
     );
-    final policy = SmpProxyConfig.lokinet(port, ready,
-        username: user, password: pass);
-    final current = (await native.command('/network'))['result']['networkConfig'] as Map;
-    final target = policy.apply(current);
-    final applied = await native.command('/_network ${jsonEncode(target)}');
-    if (applied['result']?['type'] != 'cmdOk') {
-      throw StateError('isolated SDK proxy configuration rejected');
-    }
-    final actual = (await native.command('/network'))['result']['networkConfig'] as Map;
-    if (!policy.matches(actual)) {
-      throw StateError('isolated SDK proxy readback mismatch');
-    }
+    expect(configuredProxyTransport, PrivateTransport.lokinet);
   }
 
   @override

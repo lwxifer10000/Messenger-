@@ -44,6 +44,18 @@ class SimplexChat {
   SimplexChat(this._transport, {this.filesFolder, this.operatorTerms});
   final String? operatorTerms;
   bool _verifiedProxy = false;
+  PrivateTransport? _configuredProxyTransport;
+  PrivateTransport? get configuredProxyTransport => _configuredProxyTransport;
+  int _proxyGeneration = 0;
+  bool _proxyConfiguring = false;
+
+  // Revocation is immediate; a stale asynchronous SDK readback cannot
+  // authorize future sends after a profile or connection generation changes.
+  void revokeProxy() {
+    _proxyGeneration++;
+    _verifiedProxy = false;
+    _configuredProxyTransport = null;
+  }
   // Preset operators apply one allowance across all queues of the same
   // recipient. The production SDK may contact a public server even when
   // our own receive queue is private. Do not infer this from local hosts.
@@ -189,8 +201,8 @@ class SimplexChat {
   }
 
   Future<void> stop() async {
+    revokeProxy();
     if (!running) return;
-    _verifiedProxy = false;
     await _ask('/_stop', {'chatStopped'});
     running = false;
   }
@@ -613,24 +625,65 @@ class SimplexChat {
   /// Configure SimpleX before /_start. Never assume a command acknowledgment
   /// means the effective transport matches the requested proxy policy.
   Future<void> configureProxy(int? port) async {
-    _verifiedProxy = false;
+    revokeProxy();
     if (operatorTerms != null && port == null) throw StateError('Tor required');
     if (running || (port != null && (port < 1 || port > 65535))) {
       throw StateError('invalid proxy transition');
+    }
+    await _configureChecked(SmpProxyConfig.tor(port), () => true);
+  }
+
+  /// Candidate activation point for a verified native provider. The caller
+  /// must stop the SDK first and supply live generation/profile evidence.
+  /// This is not called by the production coordinator until the provider
+  /// has passed actual public-route verification.
+  Future<void> configureLokinetProxy(int port, {
+    required TransportProfile profile,
+    required LokinetReadiness readiness,
+    required String username,
+    required String password,
+    required bool Function() current,
+  }) async {
+    revokeProxy();
+    if (profile != TransportProfile.balanced || running || !current()) {
+      throw StateError('invalid protected proxy transition');
+    }
+    final policy = SmpProxyConfig.lokinet(port, readiness,
+        username: username, password: password);
+    await _configureChecked(policy, current);
+  }
+
+  Future<void> _configureChecked(
+      SmpProxyConfig policy, bool Function() current) async {
+    if (_proxyConfiguring) throw StateError('proxy transition already pending');
+    _proxyConfiguring = true;
+    final generation = _proxyGeneration;
+    void check() {
+      if (running || generation != _proxyGeneration || !current()) {
+        throw StateError('retired proxy transition');
+      }
     }
     Future<Map> read() async {
       final result = await _ask('/network', {'networkConfig'});
       return result['networkConfig'] as Map;
     }
 
-    final policy = SmpProxyConfig.tor(port);
-    final config = policy.apply(await read());
-    await _ask('/_network ${jsonEncode(config)}', {'cmdOk'});
-    final actual = await read();
-    if (!policy.matches(actual)) {
-      throw StateError('unconfirmed proxy policy');
+    try {
+      check();
+      final config = policy.apply(await read());
+      check();
+      await _ask('/_network ${jsonEncode(config)}', {'cmdOk'});
+      check();
+      final actual = await read();
+      check();
+      if (!policy.matches(actual)) {
+        throw StateError('unconfirmed proxy policy');
+      }
+      _verifiedProxy = policy.port != null;
+      _configuredProxyTransport = _verifiedProxy ? policy.transport : null;
+    } finally {
+      _proxyConfiguring = false;
     }
-    _verifiedProxy = port != null;
   }
 }
 

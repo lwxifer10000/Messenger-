@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -103,6 +104,23 @@ func newWire(a,b *virtualNode) (*packetWire,error) {
 	}
 	return w,nil
 }
+// The Go pump has its own worker, not the native overlay event-loop
+// thread. On a full datagram queue use a small bounded POLLOUT retry
+// instead of immediately dropping a burst. Preserve packet order and
+// cancel promptly; never grow an unbounded queue or block the router.
+func sendVirtualPacket(ctx context.Context,fd int,data []byte) bool {
+	deadline:=time.Now().Add(20*time.Millisecond)
+	for attempts:=0;attempts<6 && ctx.Err()==nil;attempts++ {
+		count,err:=unix.SendmsgN(fd,data,nil,nil,unix.MSG_DONTWAIT|unix.MSG_NOSIGNAL)
+		if err==nil{return count==len(data)}
+		if err!=unix.EAGAIN&&err!=unix.ENOBUFS&&err!=unix.EINTR{return false}
+		if time.Now().After(deadline){return false}
+		poll:=[]unix.PollFd{{Fd:int32(fd),Events:unix.POLLOUT}}
+		if _,err=unix.Poll(poll,3);err!=nil&&err!=unix.EINTR{return false}
+		if poll[0].Revents&(unix.POLLERR|unix.POLLHUP|unix.POLLNVAL)!=0{return false}
+	}
+	return false
+}
 func (w *packetWire) out(ctx context.Context,i int,n *virtualNode) {
 	defer w.wg.Done()
 	for {
@@ -112,8 +130,7 @@ func (w *packetWire) out(ctx context.Context,i int,n *virtualNode) {
 		pkt.DecRef()
 		data:=view.AsSlice()
 		if validIPv4(data) {
-			count,err:=unix.SendmsgN(w.fd[i],data,nil,nil,unix.MSG_DONTWAIT|unix.MSG_NOSIGNAL)
-			if err==nil && count==len(data) { w.tx[i].Add(1) } else { w.drops.Add(1) }
+			if sendVirtualPacket(ctx,w.fd[i],data) { w.tx[i].Add(1) } else { w.drops.Add(1) }
 		} else {w.drops.Add(1)}
 		view.Release()
 	}

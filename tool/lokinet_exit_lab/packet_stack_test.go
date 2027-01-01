@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"testing"
 	"time"
+	"golang.org/x/sys/unix"
 )
 
 func TestVirtualTCP(t *testing.T) {
@@ -61,4 +62,28 @@ func TestSdkLoopbackAuthCompatibility(t *testing.T){
 	if e=writeAll(c,[]byte{5,1,0,1,127,0,0,1,0x14,0x67});e!=nil{t.Fatal(e)}
 	got:=<-done
 	if got.e!=nil||got.r.port!=5223||got.r.host!="127.0.0.1"{t.Fatal(got)}
+}
+
+func TestVirtualPacketBackpressureBounded(t *testing.T){
+	fds,e:=unix.Socketpair(unix.AF_UNIX,unix.SOCK_DGRAM|unix.SOCK_NONBLOCK|unix.SOCK_CLOEXEC,0);if e!=nil{t.Fatal(e)}
+	defer unix.Close(fds[0]);defer unix.Close(fds[1])
+	_ = unix.SetsockoptInt(fds[0],unix.SOL_SOCKET,unix.SO_SNDBUF,4096)
+	data:=make([]byte,1400)
+	full:=false
+	for i:=0;i<10000;i++{
+		_,e:=unix.SendmsgN(fds[0],data,nil,nil,unix.MSG_DONTWAIT)
+		if e==unix.EAGAIN{full=true;break}
+		if e!=nil{t.Fatal(e)}
+	}
+	if !full{t.Fatal("did not saturate private queue")}
+	ctx,cancel:=context.WithCancel(context.Background());cancel()
+	if sendVirtualPacket(ctx,fds[0],data){t.Fatal("cancelled send succeeded")}
+	start:=time.Now()
+	if sendVirtualPacket(context.Background(),fds[0],data){t.Fatal("full queue send succeeded")}
+	if time.Since(start)>250*time.Millisecond{t.Fatal("private worker blocked")}
+	drained:=make(chan struct{})
+	go func(){defer close(drained);time.Sleep(time.Millisecond);buf:=make([]byte,1400);for{_,e:=unix.Read(fds[1],buf);if e!=nil{return}}}()
+	ok:=sendVirtualPacket(context.Background(),fds[0],data)
+	<-drained
+	if !ok{t.Fatal("did not recover from short backpressure")}
 }
