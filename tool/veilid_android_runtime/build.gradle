@@ -1,6 +1,8 @@
 plugins {
     id 'com.android.application' version '9.3.1'
 }
+def labAbi = System.getenv('VEILID_LAB_ABI') ?: 'x86_64'
+if (!(labAbi in ['x86_64', 'arm64-v8a'])) throw new GradleException('Unsupported lab ABI')
 android {
     namespace 'org.meshchat.veilidlab'
     compileSdk 35
@@ -10,7 +12,7 @@ android {
         targetSdk 35
         versionCode 1
         versionName '1'
-        ndk { abiFilters 'x86_64' }
+        ndk { abiFilters labAbi }
     }
     sourceSets {
         main {
