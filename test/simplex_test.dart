@@ -20,7 +20,14 @@ import 'package:ripplo/util/byte_encoding.dart'
     show hex, random, b64url, unb64url;
 import 'package:crypto/crypto.dart' as digest;
 
-import 'core_msgs_test.dart' hide main;
+import 'core_msgs_test.dart' hide main, waitFor;
+import 'core_msgs_test.dart' as fixture show waitFor;
+
+// Only the explicitly isolated public-overlay experiment gets the wider
+// latency budget. The normal regression suite retains its exact thresholds.
+final _liveOverlayFixture = Platform.environment['LIVE_OVERLAY_LAB'] == '1';
+Future<T> waitFor<T extends Object>(T? Function() fn, [int ms = 15000]) =>
+    fixture.waitFor(fn, _liveOverlayFixture ? ms * 4 : ms);
 import 'internet_routes_test.dart' show StableMesh;
 
 const localPolicy = (
@@ -307,8 +314,9 @@ class LocalEngine extends SimplexChat {
       throw StateError('missing isolated proxy credential');
     }
     if (Platform.environment['MESSENGER_LAB_PROXY_CONTRACT'] == 'veilid') {
-      // These flags describe a closed test fixture, NOT public Veilid
-      // availability. Real native SMP and XFTP exercise the SDK contract.
+      // These flags describe the closed fixture's disposable services,
+      // NOT a verified public production exit. The live overlay lab also
+      // exercises the native SDK over its restricted peer gateway.
       await configureVeilidProxy(port,
         profile: TransportProfile.performance,
         readiness: const VeilidReadiness(
@@ -3405,6 +3413,6 @@ void main() {
       );
       await b.core.removeMessage(a.id, received.id);
       expect(File('${two.filesFolder}/${sent.id}.mxf').existsSync(), false);
-    }, timeout: const Timeout(Duration(seconds: 180)));
+    }, timeout: Timeout(Duration(seconds: _liveOverlayFixture ? 600 : 180)));
   }
 }

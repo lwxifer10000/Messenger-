@@ -1,0 +1,118 @@
+name: Private overlays real SimpleX SDK lab
+on:
+  workflow_dispatch:
+  push:
+    branches: ['lab/messenger-241-live-overlays']
+    paths:
+      - 'tool/overlay_live_lab/**'
+      - 'test/simplex_test.dart'
+      - '.github/workflows/live-overlay-sdk-lab.yml'
+permissions:
+  contents: read
+concurrency:
+  group: live-overlay-sdk-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  real-sdk:
+    name: ${{ matrix.overlay }} real SMP and XFTP
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        overlay: [veilid, lokinet]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Fetch pinned real SimpleX SDK and servers
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mail"
+          bash tool/simplex/fetch_loopback.sh "$RUNNER_TEMP/mail"
+          flutter pub get --enforce-lockfile
+          flutter test --no-pub test/delivery_plan_test.dart
+      - name: Install namespace and overlay prerequisites
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends iproute2 iptables dnsutils xz-utils capnproto build-essential pkg-config libdbus-1-dev libssl-dev clang
+      - name: Build genuine Veilid 0.6.0 private stream fixture
+        if: matrix.overlay == 'veilid'
+        working-directory: tool/overlay_live_lab/veilid
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup override set 1.95.0
+          rustc --version
+          cargo test --bin messenger-private-stream-lab
+          cargo build --bin messenger-private-stream-lab
+      - name: Real isolated SDK text, receipts, and XFTP via public private routes
+        env:
+          OVERLAY: ${{ matrix.overlay }}
+        run: |
+          set -euo pipefail
+          bash tool/overlay_live_lab/run.sh "$OVERLAY" "$RUNNER_TEMP/mail"
+  veilid-native:
+    name: Veilid Android native link ${{ matrix.abi }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            target: aarch64-linux-android
+            cc: aarch64-linux-android26-clang
+          - abi: x86_64
+            target: x86_64-linux-android
+            cc: x86_64-linux-android26-clang
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Setup pinned Rust and Android NDK
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends capnproto build-essential pkg-config clang cmake ninja-build
+          version=27.2.12479018
+          "${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$version" >> "$GITHUB_ENV"
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup target add --toolchain 1.95.0 "${{ matrix.target }}"
+      - name: Cross-link the actual provider code (not a shipped APK)
+        working-directory: tool/overlay_live_lab/veilid
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+          ANDROID_CC: ${{ matrix.cc }}
+        run: |
+          set -euo pipefail
+          bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$bin/$ANDROID_CC"
+          export PATH="$bin:$PATH"
+          target_env="${RUST_TARGET//-/_}"
+          upper="${target_env^^}"
+          export "CC_$target_env=$bin/$ANDROID_CC"
+          export "CXX_$target_env=$bin/${ANDROID_CC}++"
+          export "AR_$target_env=$bin/llvm-ar"
+          export "CARGO_TARGET_${upper}_LINKER=$bin/$ANDROID_CC"
+          export "CARGO_TARGET_${upper}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384"
+          cargo +1.95.0 build --target "$RUST_TARGET" --bin messenger-private-stream-lab
+          cargo +1.95.0 build --target "$RUST_TARGET" --lib
+          elf="target/$RUST_TARGET/debug/messenger-private-stream-lab"
+          lib="target/$RUST_TARGET/debug/libmessenger_private_stream_lab.so"
+          file "$elf" "$lib"
+          readelf -h "$elf"
+          readelf -d "$elf"
+          readelf -Ws "$lib" | grep messenger_veilid_link_abi
+          python3 - "$elf" "$lib" <<'PY'
+          import sys,subprocess
+          for p in sys.argv[1:]:
+              rows=[r.split() for r in subprocess.check_output(["readelf","-lW",p],text=True).splitlines() if r.strip().startswith("LOAD ")]
+              assert rows and all(int(r[-1],16)>=16384 and int(r[1],16)%16384==int(r[2],16)%16384 for r in rows),p
+          print("16 KiB ELF alignment passed. Link-only Android eligibility; no JVM/context, network or production readiness claim.")
+          PY
