@@ -85,6 +85,11 @@ public:
     }
 
     // Worker only. Queue is bounded and owned by this specific generation.
+    bool queued(uint64_t generation) {
+        std::lock_guard<std::mutex> lock{mutex_};
+        return active_ && generation_ == generation && size_ > 0;
+    }
+
     bool pop(uint64_t generation, Datagram& packet) {
         std::lock_guard<std::mutex> lock{mutex_};
         if (!active_ || generation_ != generation || !size_) return false;

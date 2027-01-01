@@ -95,7 +95,7 @@ int main(int argc,char** argv) {
     auto remote=await_file(dir/(other+".addr"),155s);
     require(canonicalPeer(remote),"address");
     std::copy(remote.begin(),remote.end(),data);
-    require(op(2,57)==1,"peer");
+    require(op(sender ? 2 : 8,57)==1,"peer");
     auto binding=std::chrono::steady_clock::now();
     require(wait(6,1,38000ms),"peer binding within three lookup attempts");
     std::cerr<<"binding_ms="<<std::chrono::duration_cast<std::chrono::milliseconds>(

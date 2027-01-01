@@ -2,7 +2,7 @@ name: Messenger Lokinet session on Android
 on:
   workflow_dispatch:
   push:
-    branches: ['lab/messenger-242-lokinet-e']
+    branches: ['lab/messenger-242-lokinet-f']
     paths:
       - '.github/workflows/lokinet-messenger-adapter.yml'
       - 'tool/lokinet_c_api_live/adapter.cpp'
@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          ref: 03ce1a1294246dbda906cb4560a62c1e21cd7af9
+          ref: 92ca50cf49c3ee33f7f4944a3a3ab43d99a8a784
           path: .adapter
           sparse-checkout: tool/private_calls
       - name: Verify native callback deadline and single completion
