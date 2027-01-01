@@ -379,3 +379,44 @@ Veilid [53148840632](https://github.com/lwxifer10000/Messenger-/actions/runs/531
 Added isolated lab workflow for real ARM64 Veilid JNI compilation (pinned NDK, Rust, and keyring patch), verifying the architecture, all load-segment alignment at least 16 KiB, JNI exports and the ABI-specific debug lab APK. Commit `9dd4ecd2c8779deb14247d8abcf17f057daab436`, [ARM64 53150052185](https://github.com/lwxifer10000/Messenger-/actions/runs/53150052185) and [x86_64 lifecycle rerun 53150052139](https://github.com/lwxifer10000/Messenger-/actions/runs/53150052139). No production native library is bundled in Messenger and no Stable release was made. Existing Tor availability remains the fail-closed production behavior; public SimpleX operator gateway eligibility and physical device tests remain unverified.
 
 Focused regression [53149814553](https://github.com/lwxifer10000/Messenger-/actions/runs/53149814553) completed successfully: zero analyzer issues, 22 unit/contract tests (including 1780 and 3072 bytes accepted, 3073 rejected), and both actual Messenger call-owner integration cases passed with real-sized native descriptors through authenticated SMP signaling and simulated media transports. This is not a native Android call.
+
+
+### Android private call candidate, 2027-01-01
+
+Development commit `dc625430704ca372619ef70511b560f520273147` includes priority
+queues for voice and control on both native adapters. Under contention an
+already submitted datagram finishes first. Each class keeps FIFO order.
+The Lokinet worker now tolerates transient loss between the upstream ready
+and status checks. Android reserves up to 150 s for Lokinet and 90 s for
+Veilid. The answerer prepares authenticated common transports concurrently,
+cancels the unused reservation, and revokes late results. Both ends retain
+Tor through negotiation and media proof.
+
+[Android session run 53166054640](https://github.com/lwxifer10000/Messenger-/actions/runs/53166054640)
+at lab commit `a5eccda424890e779685cd20f5db23ed6d84113f` used two separate emulator
+processes, sequential cold starts, the APK's pinned native bootstrap and
+synthetic address markers. The two local readiness times were 63,866 and
+64,298 ms. Binding took 16,234 and 14,250 ms. Each endpoint sent 9,040
+bytes and verified 8,960 bytes across 12 packets before successful close.
+The previous workflow 53161436143 missed the 90 s startup deadline on
+both attempts. Both new startup measurements were below 90 s, so this
+success does not establish that the longer window fixed network reliability.
+The [Veilid Android session](https://github.com/lwxifer10000/Messenger-/actions/runs/53161432486)
+at the earlier queue change verified 12 exact round trips and revocation.
+
+[Communication tests](https://github.com/lwxifer10000/Messenger-/actions/runs/53166017713)
+finished green with 2,338 primary tests (566 + 611 + 552 + 609), 131
+separate regression/stress cases and clean analysis. The initial 609-test
+shard hit ECONNRESET on loopback in AudioProxy._run during hotOneSided.
+The unchanged rerun passed, so retain this as a possible intermittent issue.
+[Android instrumentation](https://github.com/lwxifer10000/Messenger-/actions/runs/53166017796)
+passed 10 tests. [SMP and XFTP](https://github.com/lwxifer10000/Messenger-/actions/runs/53166017736)
+passed the isolated fixture tests.
+
+[Private ARM64 build](https://github.com/lwxifer10000/Messenger-/actions/runs/53166017695)
+verified the 93 MB Dev APK archive and presence of both call adapters,
+Lokinet, Tor and SimpleX. SHA-256 for that CI build was
+`84eabfdd86908411ae6ade76e3066c707a4dcfaa1211577803fa4c4b729bb6ce`.
+This workflow only checks the APK in the runner. No Stable release.
+Physical Android calls through the app, IP/DNS egress, battery,
+handover and compatible public SimpleX operator gateways remain unverified.
