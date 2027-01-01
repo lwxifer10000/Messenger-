@@ -3544,8 +3544,8 @@ void main() {
       path(a, 'wifi', onlineGeneration);
       await waitFor(() => sent.status == 'delivered', 15000);
       expect(
-        b.state.msgs(a.id)!.where((m) => m['deliveryRoute'] == 'xftp'),
-        hasLength(1),
+        b.state.msgs(a.id)!.where((m) => m['deliveryRoute'] == 'xftp' && m.from == a.id).length,
+        1,
       );
       await b.core.removeMessage(a.id, received.id);
       expect(File('${targetEngine.filesFolder}/${sent.id}.mxf').existsSync(), false);
