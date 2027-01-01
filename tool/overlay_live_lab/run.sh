@@ -37,7 +37,22 @@ for n in "${names[@]}"; do
     sudo ip -n "$n" link set lo up
 done
 # Separate server namespace, with no veth, no default route and no public socket.
+if [[ "${OPERATOR_PROBE:-}" == 1 ]]; then
+    [[ "$mode" != mixed ]]
+    mkdir -m 700 "$root/tor"
+    tor --DataDirectory "$root/tor" --SocksPort "unix:$root/tor.sock OnionTrafficOnly" \
+        --ClientOnly 1 --AvoidDiskWrites 1 --Log "notice stdout" >"$root/tor.log" 2>&1 & pids+=("$!")
+    for _ in {1..120}; do
+        if grep -q 'Bootstrapped 100%' "$root/tor.log"; then break; fi
+        if ! kill -0 "${pids[-1]}" 2>/dev/null; then tail -10 "$root/tor.log"; exit 1; fi
+        sleep 2
+    done
+    grep -q 'Bootstrapped 100%' "$root/tor.log" || { tail -5 "$root/tor.log"; exit 1; }
+    sudo ip netns exec mlservers runuser -u "$runner" -- env OVERLAY_LAB_ROOT="$root" OVERLAY_LAB_TOKEN="$OVERLAY_LAB_TOKEN" \
+        /usr/bin/python3 "$repo/tool/overlay_live_lab/operators.py" gateway >"$root/servers.log" 2>&1 & pids+=("$!")
+else
 sudo ip netns exec mlservers runuser -u "$runner" -- env PATH="$PATH" HOME="$HOME"     bash "$repo/tool/overlay_live_lab/servers.sh" "$root" "$repo/tool/overlay_live_lab/bridge.py" "$sdk"     >"$root/servers.log" 2>&1 & pids+=("$!")
+fi
 for _ in {1..100}; do
     [[ -e "$root/servers.ready" ]] && break
     sleep .3
@@ -134,6 +149,24 @@ CONFIG
     for _ in {1..60}; do [[ -S "$root/lokinet.sock" ]] && break; sleep .2; done
     test -S "$root/lokinet.sock"
     echo "Remote .loki mapped and SOCKS sockets bound to its private overlay interface; inter-namespace underlay packets forbidden."
+fi
+
+if [[ "${OPERATOR_PROBE:-}" == 1 ]]; then
+    test -z "$(sudo ip -n mlsdk route)"
+    test -z "$(sudo ip -n mlsdk -6 route show default)"
+    test "$(sudo ip -n mlsdk -o link show | wc -l)" = 1
+    test -z "$(sudo ip -n mlservers route)"
+    result=0
+    for index in 0 1 2 3; do
+        sudo ip netns exec mlsdk runuser -u "$runner" -- env \
+            OVERLAY_LAB_ROOT="$root" OVERLAY_LAB_TOKEN="$OVERLAY_LAB_TOKEN" \
+            MESSENGER_LAB_AUTH_USER="$MESSENGER_LAB_AUTH_USER" MESSENGER_LAB_AUTH_PASS="$MESSENGER_LAB_AUTH_PASS" \
+            timeout 105 /usr/bin/python3 "$repo/tool/overlay_live_lab/operators.py" "$mode" "$index" || result=1
+    done
+    sleep 4
+    tail -10 "$root/servers.log"
+    grep private_bytes "$root/$mode.log" | tail -1
+    exit "$result"
 fi
 
 # No external interfaces and no direct TCP access to server. Flutter uses

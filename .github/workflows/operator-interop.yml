@@ -1,0 +1,47 @@
+name: Pinned SimpleX operator TLS via private route and Tor
+on:
+  workflow_dispatch:
+  push:
+    branches: ['lab/messenger-241-live-overlays']
+    paths:
+      - 'tool/overlay_live_lab/**'
+      - 'test/simplex_test.dart'
+      - '.github/workflows/operator-interop.yml'
+permissions:
+  contents: read
+concurrency:
+  group: operator-interop-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  real-sdk:
+    name: ${{ matrix.overlay }} public operator TLS
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        overlay: [veilid, lokinet]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install namespace and overlay prerequisites
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends tor python3-openssl iproute2 iptables dnsutils xz-utils capnproto build-essential pkg-config libdbus-1-dev libssl-dev clang
+      - name: Build genuine Veilid 0.6.0 private stream fixture
+        if: matrix.overlay == 'veilid' || matrix.overlay == 'mixed'
+        working-directory: tool/overlay_live_lab/veilid
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup override set 1.95.0
+          rustc --version
+          cargo test --bin messenger-private-stream-lab
+          cargo build --bin messenger-private-stream-lab
+      - name: Verify public onion certificate chains from an isolated client
+        env:
+          OPERATOR_PROBE: "1"
+          OVERLAY: ${{ matrix.overlay }}
+        run: |
+          set -euo pipefail
+          bash tool/overlay_live_lab/run.sh "$OVERLAY" "$RUNNER_TEMP"
