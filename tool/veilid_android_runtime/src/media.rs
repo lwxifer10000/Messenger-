@@ -119,7 +119,7 @@ fn bind(api: &VeilidAPI, local: RouteId, remote_blob: Vec<u8>,
     -> Result<(PrivateSender, PrivateReceiver), Err> {
     // Match the bounded canonical base64url offer field in the Dart owner.
     // Report only the size if the pinned SDK changes its route encoding.
-    if remote_blob.is_empty() || remote_blob.len() > 1536 ||
+    if remote_blob.is_empty() || remote_blob.len() > 3072 ||
         remote_blob.iter().all(|b| *b == 0) {
         return Err(io::Error::other(format!("private route blob length={}", remote_blob.len())).into());
     }
