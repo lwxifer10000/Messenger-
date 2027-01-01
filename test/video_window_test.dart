@@ -4,6 +4,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/simplex/video_window.dart';
 
 void main() {
+  test('242 path switch drops old video receipts and preserves audio pause', () {
+    var now = 0;
+    final w = VideoWindow(clock: () => now)..codecMode = true;
+    final frame = Uint8List(500)..last = 11;
+    expect(w.admit(frame), isTrue);
+    w.congested(audio: true);
+    w.routeChanged();
+    now = 300;
+    w.receipt(Uint8List(17)..first = 5..last = 11);
+    expect(w.codecMode, isTrue);
+    expect(w.diagnostics['torVideoPending'], 0);
+    expect(w.rtt, 0);
+    expect(w.height, 144);
+    expect(w.admit(frame), isFalse);
+    now = 1900;
+    expect(w.admit(frame), isTrue);
+  });
+
   test('240 stable 680ms hardware route recovers from 144p with measured ACK', () {
     var now = 0, tag = 0;
     final w = VideoWindow(clock: () => now)..codecMode = true;

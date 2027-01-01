@@ -125,6 +125,15 @@ class OverlaySdkRouting {
   /// losing health, generation or SDK readback is immediately retired.
   bool get usable {
     final lease = _lease;
+    final engine = _engine;
+    // A public SDK can remain running after a proxy was revoked. Require
+    // the same stop/readback/restart barrier as a lost overlay lease.
+    if (!_starting && !_retired && lease == null && engine != null &&
+        engine.operatorTerms != null && engine.running &&
+        engine.configuredProxyTransport != PrivateTransport.tor) {
+      engine.revokeProxy();
+      _retired = true;
+    }
     if (lease != null && (!lease.live ||
         (!_starting && _engine?.configuredProxyTransport != lease.request.transport))) {
       invalidate();

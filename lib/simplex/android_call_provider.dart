@@ -20,7 +20,50 @@ OverlayCallProvider? androidCallProvider() =>
     const bool.fromEnvironment('MESSENGER_PRIVATE_CALLS') && Platform.isAndroid
     ? _AndroidCalls() : null;
 
-class _AndroidCalls implements PendingCallProvider {
+/// Local publication only. The handle can be claimed once, by the same
+/// accepted call, and cannot bind until normal authenticated negotiation.
+abstract interface class LocalCallWarmup {
+  void Function()? warm(String call, String peer, bool Function() current);
+}
+
+class _AndroidCalls implements PendingCallProvider, LocalCallWarmup {
+  ({String call, String peer, _Session session, Future<bool> started,
+      bool Function() current, Timer limit})? _warm;
+
+  Future<bool> _prepare(_Session session) async {
+    try {
+      final dir = await _channel.invokeMethod<String>('prepare', session.transport.name)
+          .timeout(const Duration(seconds: 1));
+      if (dir != null && dir.startsWith('/') && await session.start(dir)) {
+        return true;
+      }
+    } catch (_) {
+      // Local startup failure leaves the existing Tor channel untouched.
+    }
+    session.revoke();
+    return false;
+  }
+
+  @override
+  void Function()? warm(String call, String peer, bool Function() current) {
+    const route = PrivateTransport.lokinet;
+    if (_warm != null || !current() || !ready(route)) { return null; }
+    final session = _Session(route, _drivers[route]!);
+    void cancel() {
+      if (_warm?.session != session) { return; }
+      _warm?.limit.cancel();
+      _warm = null;
+      session.revoke();
+    }
+    final started = _prepare(session);
+    _warm = (call: call, peer: peer, session: session, started: started,
+        current: current, limit: Timer(const Duration(seconds: 30), cancel));
+    unawaited(started.then((ok) {
+      if (!ok || !current()) { cancel(); }
+    }));
+    return cancel;
+  }
+
   final _drivers = <PrivateTransport, _Io>{};
 
   @override
@@ -60,16 +103,19 @@ class _AndroidCalls implements PendingCallProvider {
     }
     final key = (callId, peer, generation, transport);
     if (_pending.containsKey(key)) { return null; }
-    final session = _Session(transport, _drivers[transport]!);
+    final candidate = _warm;
+    final warm = transport == PrivateTransport.lokinet && candidate != null &&
+        candidate.call == callId && candidate.peer == peer && candidate.current()
+        ? candidate : null;
+    if (warm != null) {
+      warm.limit.cancel();
+      _warm = null;
+    }
+    final session = warm?.session ?? _Session(transport, _drivers[transport]!);
     _pending[key] = session;
     try {
-      final dir = await _channel.invokeMethod<String>('prepare', transport.name)
-        .timeout(const Duration(seconds: 1));
-      if (dir != null && dir.startsWith('/') && await session.start(dir)) {
-        return session;
-      }
-    } catch (_) {
-      // The coordinator keeps Tor active on any native failure.
+      final started = await (warm?.started ?? _prepare(session));
+      if (started && session.live) { return session; }
     } finally {
       if (identical(_pending[key], session)) { _pending.remove(key); }
     }
@@ -146,14 +192,23 @@ class _Session implements OverlayCallReservation, OverlayMediaDatagrams, VideoAd
       revoke();
       return null;
     }
-    _timer = Timer.periodic(const Duration(milliseconds: 10), (_) {
+    var idle = 0;
+    void drain() {
+      if (!live) { return; }
+      var received = false;
       for (var i = 0; i < 16 && live; i++) {
         final n = _op(4);
         if (n == 0) { break; }
         if (n < 0 || n > 1200) { revoke(); break; }
+        received = true;
         _events.add(Uint8List.fromList(_buffer.asTypedList(n)));
       }
-    });
+      idle = received ? 0 : idle + 1;
+      if (live) {
+        _timer = Timer(Duration(milliseconds: idle < 10 ? 10 : 30), drain);
+      }
+    }
+    _timer = Timer(Duration.zero, drain);
     return this;
   }
 

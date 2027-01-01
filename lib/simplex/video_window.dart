@@ -57,6 +57,19 @@ class VideoWindow {
     _lastSlowAudio = null;
   }
 
+  // Receipts on the old path can arrive after the new private path wins.
+  // Never apply old delivery estimates or in-flight tags to a different
+  // route. Keep audio protection and the negotiated codec intact.
+  void routeChanged() {
+    final codec = codecMode;
+    final promotions = _promotions;
+    final demotions = _demotions;
+    reset(preserveAudio: true);
+    codecMode = codec;
+    _promotions = promotions;
+    _demotions = demotions;
+  }
+
   int _slowAudio = 0;
   int? _lastSlowAudio;
 

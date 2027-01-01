@@ -84,6 +84,7 @@ struct Session {
     remote: Mutex<RemoteRoute>,
     outbox: Mutex<Outbox>,
     wake: tokio::sync::Notify,
+    cancelled: tokio::sync::Notify,
     inbox: Mutex<VecDeque<Vec<u8>>>,
 }
 impl Session {
@@ -95,7 +96,8 @@ impl Session {
             *self.local.lock().unwrap()=r.blob;
             let blob=loop {
                 if let Some(b)=self.remote.lock().unwrap().blob.take(){break b;}
-                sleep(Duration::from_millis(10)).await;
+                // notify_one retains the permit if a peer arrived before await.
+                self.wake.notified().await;
             };
             let generation=(self.id as u128).to_be_bytes();
             let (sender,mut receiver)=bind(&api,r.route_id,blob,generation,rx)?;
@@ -127,7 +129,7 @@ impl Session {
             Ok::<(),Err>(())
         };
         let cancel=async {
-            while !self.stop.load(Ordering::Acquire) {sleep(Duration::from_millis(10)).await;}
+            if !self.stop.load(Ordering::Acquire) { self.cancelled.notified().await; }
         };
         let result=tokio::select! { _=cancel=>Ok(()), r=work=>r };
         self.stop.store(true,Ordering::Release);
@@ -144,7 +146,8 @@ pub unsafe extern "C" fn messenger_io(id:u64,op:i32,ptr:*mut u8,len:i32,_port:i3
         if owner.is_some() || !buf.starts_with(b"/") || buf.contains(&0) {return -1;}
         let Ok(path)=String::from_utf8(buf.to_vec()) else {return -1};
         let s=Arc::new(Session{id,outbox:Mutex::new(Outbox::default()),
-            wake:tokio::sync::Notify::new(),stop:AtomicBool::new(false),ready:AtomicBool::new(false),
+            wake:tokio::sync::Notify::new(),cancelled:tokio::sync::Notify::new(),
+            stop:AtomicBool::new(false),ready:AtomicBool::new(false),
             local:Mutex::new(vec![]),remote:Mutex::new(RemoteRoute::default()),inbox:Mutex::new(VecDeque::new())});
         let worker=s.clone();
         if std::thread::Builder::new().spawn(move || {
@@ -170,7 +173,10 @@ pub unsafe extern "C" fn messenger_io(id:u64,op:i32,ptr:*mut u8,len:i32,_port:i3
         }
         2 if !ready && !buf.is_empty() => {
             let Ok(mut remote)=s.remote.lock() else {return -1};
-            if remote.offer(buf) { 1 } else { -1 }
+            if !remote.offer(buf) { return -1; }
+            drop(remote);
+            s.wake.notify_one();
+            1
         }
         3 | 7 if ready && (1..=1200).contains(&len) => {
             let Ok(mut q) = s.outbox.lock() else { return -1 };
@@ -184,7 +190,11 @@ pub unsafe extern "C" fn messenger_io(id:u64,op:i32,ptr:*mut u8,len:i32,_port:i3
             let Some(v)=q.pop_front() else {return 0};
             buf[..v.len()].copy_from_slice(&v); v.len() as i32
         }
-        5 => {s.stop.store(true,Ordering::Release); 1}
+        5 => {
+            s.stop.store(true,Ordering::Release);
+            s.cancelled.notify_one();
+            1
+        }
         6 => i32::from(ready),
         _ => -1,
     }

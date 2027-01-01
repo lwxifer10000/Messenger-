@@ -582,7 +582,8 @@ abstract class _Base {
         if (n == null) {
           if (rtc.active(id) || canInviteRtc(id)) {
             final meter = rtc._session?.feedback;
-            final rtt = meter?.rttMs ?? 0;
+            final measured = meter?.rttMs ?? 0;
+            final rtt = measured > 0 ? measured : (rtc.activeMediaFor(id)?.rttMs ?? 0);
             return (
               medium: internet.path == InternetPath.mobile
                   ? 'mobile'
@@ -792,7 +793,7 @@ abstract class _Base {
   PrivateTransport? get verifiedMessageTransport => mobile.actualSmpTransport;
   // Native provider injection only; default production continues using Tor.
   final OverlaySmpProvider? overlaySmpProvider;
-  // Experimental private-call negotiation; no production provider by default.
+  // Android packages with private calls enabled supply the native provider.
   final OverlayCallProvider? overlayCallProvider;
   final TorGateway? torGateway;
   final Future<SimplexChat> Function()? mobileFactory;
