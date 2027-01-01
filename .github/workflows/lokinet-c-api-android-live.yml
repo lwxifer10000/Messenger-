@@ -1,0 +1,75 @@
+name: Lokinet explicit-directory Android private UDP
+on:
+  workflow_dispatch:
+  push:
+    branches: ['lab/messenger-241-lokinet-live']
+    paths:
+      - '.github/workflows/lokinet-c-api-android-live.yml'
+      - 'tool/lokinet_c_api_live/android-peer.sh'
+permissions:
+  contents: read
+jobs:
+  native:
+    name: Android private C API ${{ matrix.abi }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    env:
+      ABIS: ${{ matrix.abi }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Fetch and verify exact Lokinet source and C API isolation fix
+        run: |
+          set -euo pipefail
+          commit=90f2fde60009691cfe58eb5b8d90fc4a71c18347
+          src="$RUNNER_TEMP/lokinet-c-api"
+          git init "$src"
+          git -C "$src" remote add origin https://github.com/oxen-io/lokinet.git
+          git -C "$src" fetch --depth=1 origin "$commit"
+          git -C "$src" checkout --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = "$commit"
+          git -C "$src" submodule update --init --recursive
+          python3 tool/lokinet_c_api_lab/patch_upstream.py "$src"
+          git -C "$src" diff --check
+      - name: Build patched embedded C ABI and actual peer fixture for Android
+        run: |
+          set -euo pipefail
+          unset ABI
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential cmake autoconf automake libtool pkg-config libtool-bin ninja-build gettext python3 unzip zip
+          ndk_version=27.2.12479018
+          "${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk_version"
+          export NDK="$ANDROID_HOME/ndk/$ndk_version"
+          src="$RUNNER_TEMP/lokinet-c-api"
+          build="$RUNNER_TEMP/lokinet-c-api-build"
+          bash "$src/contrib/android-configure.sh" "$src" "$build"             -DBUILD_LIBLOKINET=ON -DBUILD_PACKAGE=OFF             -DCMAKE_POSITION_INDEPENDENT_CODE=ON             -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON             -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--no-undefined -Wl,-z,max-page-size=16384"
+          grep -x 'BUILD_LIBLOKINET:BOOL=ON' "$build/build-$ABIS/CMakeCache.txt"
+          cmake --build "$build/build-$ABIS" --target lokinet-shared --parallel 2
+          so="$build/build-$ABIS/llarp/liblokinet.so"
+          test -s "$so"
+          case "$ABIS" in
+            arm64-v8a) target=aarch64 ;;
+            x86_64) target=x86_64 ;;
+            *) exit 1 ;;
+          esac
+          compiler="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/$target-linux-android26-clang++"
+          "$compiler" -std=c++17 -O2 -Wall -Wextra -Werror -pthread -static-libstdc++             -I "$src/include" tool/lokinet_c_api_live/peer.cpp             -L "$(dirname "$so")" -llokinet -Wl,--no-undefined -Wl,-z,max-page-size=16384             -o "$RUNNER_TEMP/lokinet-peer"
+          readelf --dyn-syms -W "$so" | grep lokinet_context_new_in_dir
+          readelf -d "$RUNNER_TEMP/lokinet-peer" | grep -F '[liblokinet.so]'
+          python3 - "$so" "$RUNNER_TEMP/lokinet-peer" <<'PY'
+          import sys,subprocess
+          for p in sys.argv[1:]:
+              rows=[r.split() for r in subprocess.check_output(["readelf","-lW",p],text=True).splitlines() if r.strip().startswith("LOAD ")]
+              assert rows and all(int(r[-1],16)>=16384 and int(r[1],16)%16384==int(r[2],16)%16384 for r in rows),p
+          print("16 KiB ELF alignment passed, real explicit-directory C API linked.")
+          PY
+      - name: Real private C API peer exchange on Android emulator
+        if: matrix.abi == 'x86_64'
+        timeout-minutes: 15
+        run: |
+          bash tool/lokinet_c_api_live/android-peer.sh             "$RUNNER_TEMP/lokinet-c-api-build/build-x86_64/llarp/liblokinet.so"             "$RUNNER_TEMP/lokinet-peer"
