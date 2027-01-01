@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 	"gvisor.dev/gvisor/pkg/buffer"
@@ -135,6 +136,18 @@ func (w *packetWire) in(ctx context.Context,i int,n *virtualNode) {
 		n.inject(buf[:count])
 	}
 }
+// Linux/Android identifies an unnamed AF_UNIX address by the returned
+// sockaddr length (only sa_family_t). The x/sys string representation
+// can conflate an unnamed address and an empty abstract namespace name.
+// Inspect the kernel's raw length, not an ambiguous string.
+// A connected datagram has to pass this check at BOTH endpoints.
+func unnamedUnixAddress(fd int, op uintptr) bool {
+	var addr unix.RawSockaddrUnix
+	size:=uint32(unsafe.Sizeof(addr))
+	_,_,errno:=unix.Syscall(op,uintptr(fd),uintptr(unsafe.Pointer(&addr)),uintptr(unsafe.Pointer(&size)))
+	return errno==0 && addr.Family==unix.AF_UNIX && size==uint32(unsafe.Sizeof(addr.Family))
+}
+
 // Attach a descriptor handed off by the native packet platform. The
 // duplicate is owned by Go; the caller retains ownership of its original.
 // Validate on the duplicate before starting a pump; no host/IP socket.
@@ -146,11 +159,7 @@ func attachPrivateFD(n *virtualNode, fd int) (*packetWire,error) {
 	defer func(){if !ok{_ = unix.Close(owned)}}()
 	kind,err:=unix.GetsockoptInt(owned,unix.SOL_SOCKET,unix.SO_TYPE)
 	if err!=nil || kind!=unix.SOCK_DGRAM{return nil,fmt.Errorf("not a packet datagram descriptor")}
-	local,e1:=unix.Getsockname(owned)
-	peer,e2:=unix.Getpeername(owned)
-	l,lok:=local.(*unix.SockaddrUnix)
-	r,rok:=peer.(*unix.SockaddrUnix)
-	if e1!=nil || e2!=nil || !lok || !rok || l.Name!="" || r.Name!="" {
+	if !unnamedUnixAddress(owned,unix.SYS_GETSOCKNAME) || !unnamedUnixAddress(owned,unix.SYS_GETPEERNAME) {
 		return nil,fmt.Errorf("not an unnamed connected Unix socketpair")
 	}
 	flags,err:=unix.FcntlInt(uintptr(owned),unix.F_GETFL,0)

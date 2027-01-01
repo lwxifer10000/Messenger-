@@ -13,6 +13,8 @@ import (
 	"math/big"
 	"net"
 	"net/netip"
+	"os"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -109,6 +111,12 @@ func TestPrivateDescriptorRejectsOtherSockets(t *testing.T){
 		if w,e:=attachPrivateFD(n,fds[0]);e==nil{w.close();t.Fatal("accepted wrong type/blocking socket")}
 		_ = unix.Close(fds[0]);_ = unix.Close(fds[1])
 	}
+	// Named abstract sockets, even connected ones, are not private pairs.
+	named,e:=unix.Socketpair(unix.AF_UNIX,unix.SOCK_DGRAM|unix.SOCK_NONBLOCK|unix.SOCK_CLOEXEC,0);if e!=nil{t.Fatal(e)}
+	defer unix.Close(named[0]);defer unix.Close(named[1])
+	name:=fmt.Sprintf("@messenger-lab-%d",os.Getpid())
+	if e=unix.Bind(named[0],&unix.SockaddrUnix{Name:name});e!=nil{t.Fatal(e)}
+	for _,fd:=range named{if w,e:=attachPrivateFD(n,fd);e==nil{w.close();t.Fatal("accepted named abstract address")}}
 	fd,e:=unix.Socket(unix.AF_INET,unix.SOCK_DGRAM|unix.SOCK_NONBLOCK|unix.SOCK_CLOEXEC,0)
 	if e==nil{defer unix.Close(fd);if w,e:=attachPrivateFD(n,fd);e==nil{w.close();t.Fatal("accepted IP socket")}}
 	for _,host:=range []string{"127.0.0.1","abc.onion","xyz.loki","host.local","foo..bar","-bad.test","foo/bar.test","foo.test:443"}{
