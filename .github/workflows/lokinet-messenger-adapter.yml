@@ -2,7 +2,7 @@ name: Messenger Lokinet session on Android
 on:
   workflow_dispatch:
   push:
-    branches: ['lab/messenger-242-lokinet']
+    branches: ['lab/messenger-242-lokinet-b']
     paths:
       - '.github/workflows/lokinet-messenger-adapter.yml'
       - 'tool/lokinet_c_api_live/adapter.cpp'

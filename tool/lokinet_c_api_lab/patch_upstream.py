@@ -164,7 +164,7 @@ patch_file("include/lokinet/lokinet_context.h", [
 # bounded headroom for those sessions while they are still connected.
 patch_file("llarp/config/config.cpp", [
     ("    config->bootstrap.files.clear();",
-     "    config->bootstrap.files.clear();\n    config->router.m_maxConnectedRouters += 6;"),
+     "    config->bootstrap.files.clear();\n    config->router.m_maxConnectedRouters += 8;"),
 ])
 patch_file("llarp/router/router.cpp", [
     ("    // find all deregistered relays",
@@ -175,24 +175,7 @@ patch_file("llarp/router/router.cpp", [
      "      if (session->IsRelay() and not _rcLookupHandler.SessionIsAllowed(pk))"),
     ("    if (strictConnect > 0 && connectToNum > strictConnect)",
      "    if (not isSvcNode and strictConnect == 0 and m_Config->network.m_endpointType == \"null\")\n"
-     "      connectToNum += std::min<size_t>(6, bootstrapLinks.size());\n"
+     "    {\n      connectToNum += std::min<size_t>(6, bootstrapLinks.size());\n      // Cover two pending handshakes only while first hops are scarce.\n      if (NumberOfConnectedRouters() < bootstrapLinks.size() + 2)\n        connectToNum += 2;\n    }\n"
      "    if (strictConnect > 0 && connectToNum > strictConnect)"),
 ])
 
-# Local descriptors can exist before any router stores them. Wait for
-# publication on the C ABI only, keeping router readiness independent.
-patch_file("llarp/service/endpoint.hpp", [
-    ("#include <optional>", "#include <atomic>\n#include <optional>"),
-    ("      IsReady() const;", "      IsReady() const;\n\n"
-     "      bool HasPublishedIntro() const { return firstPublish.load(); }"),
-    ("      bool m_PublishIntroSet = true;", "      std::atomic<bool> firstPublish{false};\n      bool m_PublishIntroSet = true;"),
-])
-patch_file("llarp/service/endpoint.cpp", [
-    ("      m_state->m_LastPublish = now;", "      m_state->m_LastPublish = now;\n      firstPublish.store(true);"),
-])
-patch_file("llarp/lokinet_shared.cpp", [
-    ("    while (not ep->IsReady() and iterations > 0)",
-     "    while ((not ep->HasPublishedIntro() or not ep->IsReady()) and iterations > 0)"),
-    ("    return ep->IsReady() ? 0 : -1;",
-     "    return ep->HasPublishedIntro() and ep->IsReady() ? 0 : -1;"),
-])
