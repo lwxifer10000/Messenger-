@@ -1,0 +1,32 @@
+name: Veilid Android runtime API probe
+on:
+  workflow_dispatch:
+  push:
+    branches: ['lab/messenger-241-veilid-android-runtime']
+    paths:
+      - '.github/workflows/veilid-android-runtime.yml'
+      - 'tool/veilid_android_runtime/**'
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify the exact Android JNI and protected store contract
+        working-directory: tool/overlay_live_lab/veilid
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95.0 --profile minimal
+          cargo +1.95.0 fetch --target x86_64-linux-android
+          core=$(find "$HOME/.cargo/registry/src" -maxdepth 2 -name veilid-core-0.6.0 -type d -print -quit)
+          test -d "$core"
+          echo "Exact Android setup API"
+          grep -R -n -A 42 'pub fn veilid_core_setup_android' "$core/src"
+          grep -n -A 5 'dependencies.jni\]' "$core/Cargo.toml"
+          echo "Android secure storage contract"
+          find "$core/src" -iname '*android*' -o -iname '*protected_store*' | head -30
+          grep -R -n -E 'AndroidKeyStore|Keyring|keyring|android_keystore' "$core/src/protected_store" | head -40 || true
