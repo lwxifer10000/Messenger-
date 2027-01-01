@@ -207,7 +207,9 @@ class OverlayCallNegotiation {
   void prepareLokinet(Object? generation) {
     if (caller || _started || !_valid || _generation != null ||
         provider is! PendingCallProvider || !validGeneration(generation) ||
-        !_allowed.contains(PrivateTransport.lokinet)) return;
+        !_allowed.contains(PrivateTransport.lokinet)) {
+      return;
+    }
     _generation = generation as String;
     _warming = _reserve(PrivateTransport.lokinet);
   }

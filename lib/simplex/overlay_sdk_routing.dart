@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'chat.dart';
+import 'public_operator_routes.dart';
 import 'transport_policy.dart';
 
 /// A trusted, in-process native provider. This is not a user-configurable
@@ -17,11 +18,19 @@ class OverlaySmpRequest {
     required this.profile,
     required this.generation,
     required this.current,
+    this.publicOperators = false,
   });
   final PrivateTransport transport;
   final TransportProfile profile;
   final int generation;
   final bool Function() current;
+  final bool publicOperators;
+
+  List<OperatorRoute> get destinations =>
+      publicOperators ? publicOperatorRoutes : const [];
+
+  OperatorRoute? resolve(String host, int port) =>
+      publicOperators && current() ? operatorDestination(host, port) : null;
 }
 
 /// One authenticated, generation-owned, loopback-only SDK socket. The
@@ -36,6 +45,7 @@ class OverlaySmpLease {
     required this.password,
     required bool Function() live,
     required void Function() revoke,
+    this.verifiedDestinations = const {},
     this.lokinet = const LokinetReadiness.unavailable(),
     this.veilid = const VeilidReadiness(),
   }) : _live = live, _revoke = revoke;
@@ -43,6 +53,9 @@ class OverlaySmpLease {
   final OverlaySmpRequest request;
   final int port;
   final String username, password;
+  // Coverage of this particular authenticated gateway session. Test
+  // endpoints or peer media alone cannot authorize production SDK traffic.
+  final Set<OperatorRoute> verifiedDestinations;
   final LokinetReadiness lokinet;
   final VeilidReadiness veilid;
   final bool Function() _live;
@@ -52,7 +65,12 @@ class OverlaySmpLease {
   bool get live {
     if (_revoked) return false;
     try {
-      if (request.current() && _live()) return true;
+      if (request.current() && _live() &&
+          (!request.publicOperators ||
+              (verifiedDestinations.length == publicOperatorRoutes.length &&
+               verifiedDestinations.containsAll(publicOperatorRoutes)))) {
+        return true;
+      }
     } catch (_) {
       // A provider exception is not evidence that the route still works.
     }
@@ -171,6 +189,7 @@ class OverlaySdkRouting {
           var acquiring = true;
           final request = OverlaySmpRequest(
             transport: transport, profile: profile, generation: generation,
+            publicOperators: engine.operatorTerms != null,
             // A lease remains current after acquisition, until retired.
             current: () => valid() && (acquiring || _lease?.request.transport == transport),
           );

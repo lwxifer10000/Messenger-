@@ -1,5 +1,5 @@
 /// Internet transport policy. Preference is not evidence that a route works.
-/// Android Veilid and Lokinet providers are not bundled in this candidate.
+/// Native media adapters in the Dev APK grant no public operator access.
 /// Never represent a successful private peer RPC as an SMP/XFTP gateway.
 enum PrivateTransport { tor, lokinet, direct, veilid }
 enum TransportProfile { performance, balanced, maximum }

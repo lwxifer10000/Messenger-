@@ -7,6 +7,9 @@ on:
       - '.github/workflows/private-calls.yml'
       - 'tool/private_calls/**'
       - 'lib/simplex/android_call_provider.dart'
+      - 'lib/simplex/overlay_call_negotiation.dart'
+      - 'lib/simplex/public_operator_routes.dart'
+      - 'lib/simplex/overlay_sdk_routing.dart'
       - 'lib/simplex/overlay_media_link.dart'
       - 'test/overlay_media_link_test.dart'
 permissions:
@@ -36,7 +39,7 @@ jobs:
         run: |
           flutter pub get --enforce-lockfile
           flutter analyze --no-pub lib/simplex/android_call_provider.dart lib/core/messenger_core.dart
-          flutter test --no-pub test/overlay_call_negotiation_test.dart test/overlay_call_media_test.dart test/overlay_media_link_test.dart
+          flutter test --no-pub test/overlay_sdk_routing_test.dart test/overlay_call_negotiation_test.dart test/overlay_call_media_test.dart test/overlay_media_link_test.dart
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
