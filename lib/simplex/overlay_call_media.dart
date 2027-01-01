@@ -27,6 +27,11 @@ class OverlayCallMedia {
   Timer? _timer;
   Uint8List? _pending, _reply;
   bool _closed = false, _ticking = false, _published = false, _everReady = false;
+  int? _roundTripMs;
+  int _sentAt = -1;
+  bool _ambiguous = false;
+  int _sampleAt = -1;
+  int? get roundTripMs => ready && _fresh(_sampleAt) ? _roundTripMs : null;
   int _ackAt = -1, _peerAt = -1, _remoteReadyAt = -1;
 
   /// Native binding has already matched the private endpoint. This confirms
@@ -98,6 +103,23 @@ class OverlayCallMedia {
     try { _changed(value); } catch (_) {}
   }
 
+  // Reply without waiting for the next periodic challenge. Responses
+  // never elicit responses and the existing control mailbox stays bounded.
+  bool _replying = false;
+  Future<void> _flushReply() async {
+    final reply = _reply;
+    if (!_valid || reply == null || _replying) return;
+    _replying = true;
+    try {
+      if (await _link!.send(OverlayMediaPacketKind.control, _control(_response, reply)) &&
+          _valid) {
+        _peerAt = _clock.elapsedMilliseconds;
+        if (identical(reply, _reply)) _reply = null;
+        _report();
+      }
+    } catch (_) { _fail(); } finally { _replying = false; }
+  }
+
   Future<void> _tick() async {
     if (_ticking || _closed) return;
     if (!_valid || _link?.live != true) { _fail(); return; }
@@ -109,14 +131,11 @@ class OverlayCallMedia {
     }
     _ticking = true;
     try {
-      final reply = _reply;
-      if (reply != null && await _link!.send(OverlayMediaPacketKind.control, _control(_response, reply))) {
-        if (!_valid) return;
-        _peerAt = _clock.elapsedMilliseconds;
-        if (identical(reply, _reply)) _reply = null;
-      }
-      if (!_valid) return;
+      await _flushReply();
+      if (!_valid || _replying) return;
       final nonce = _pending ??= _newNonce();
+      if (_sentAt >= 0) _ambiguous = true;
+      _sentAt = _clock.elapsedMilliseconds;
       await _link!.send(OverlayMediaPacketKind.control, _control(_challenge, nonce));
       _report();
     } catch (_) { _fail(); } finally { _ticking = false; }
@@ -141,8 +160,17 @@ class OverlayCallMedia {
       // Bounded single reply slot. Retransmissions use a fresh outer AEAD
       // sequence but the same challenge, so cannot prove a new local nonce.
       _reply = nonce;
+      unawaited(_flushReply());
       if (data[1] == 1) _remoteReadyAt = now;
     } else if (data.first == _response && _same(_pending, nonce)) {
+      if (!_ambiguous && _sentAt >= 0) {
+        final sample = max(1, now - _sentAt);
+        if (!_fresh(_sampleAt)) _roundTripMs = null;
+        _sampleAt = now;
+        _roundTripMs = _roundTripMs == null ? sample : (3 * _roundTripMs! + sample + 2) ~/ 4;
+      }
+      _sentAt = -1;
+      _ambiguous = false;
       _pending = null;
       _ackAt = now;
       if (data[1] == 1) _remoteReadyAt = now;

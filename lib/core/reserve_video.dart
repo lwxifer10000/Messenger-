@@ -274,6 +274,7 @@ extension _ReserveVideo on SimplexCalls {
       if (!identical(audio, s.onion) || !_eligible(s)) return false;
       final ok = await audio.send(data);
       if (!identical(audio, s.onion)) return false;
+      if (ok && candidate) s.torFallback..reset()..start();
       if (ok) s.metrics.txAudio += data.length;
       if (!ok) {
         s.window.congested(audio: true);
@@ -299,6 +300,7 @@ extension _ReserveVideo on SimplexCalls {
     }
     final ok = await channel.send(data);
     if (!identical(channel, s.visual)) return false;
+    if (ok && candidate) s.torFallback..reset()..start();
     if (ok) s.metrics.txVideo += data.length;
     if (!ok) s.window.discard(data);
     return ok;
@@ -318,7 +320,10 @@ extension _ReserveVideo on SimplexCalls {
         s.window.receipt(receipt);
       } else {
         final sample = s.feedback?.receive(receipt);
-        if (sample != null) s.window.audioSample(sample);
+        if (sample != null) {
+          s.window.audioSample(sample);
+          s.metrics.peakRtt = max(s.metrics.peakRtt, s.feedback?.rttMs ?? 0);
+        }
       }
       return;
     }
@@ -336,6 +341,7 @@ extension _ReserveVideo on SimplexCalls {
     }
     void ack() {
       if (!current()) return;
+      s.privateTraffic..reset()..start();
       if (video) {
         s.overlayRxVideo += bytes.length;
         final receipt = Uint8List(17)..first = CallFeedback.receiptTag;

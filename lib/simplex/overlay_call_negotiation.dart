@@ -128,6 +128,15 @@ class OverlayCallNegotiation {
       .preference(TransportPurpose.media)
       .where((r) => r == PrivateTransport.veilid || r == PrivateTransport.lokinet)
       .toList();
+  /// Only the opposite role can replace an already negotiated generation.
+  /// A delayed SMP control from the previous network must be a no-op.
+  static bool mayRefresh({required bool caller, required bool request,
+      required String? active, required Object? previous, required Object? next,
+      required int? elapsedMs}) =>
+      caller == request && validGeneration(active) && previous == active &&
+      (elapsedMs == null || elapsedMs >= 8000) &&
+      (request ? next == null : validGeneration(next) && next != active);
+
   static bool validGeneration(Object? value) => value is String &&
       value.length == 32 && RegExp(r'^[0-9a-f]{32}$').hasMatch(value) &&
       value != List.filled(32, '0').join();

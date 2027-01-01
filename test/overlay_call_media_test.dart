@@ -66,11 +66,14 @@ void main() {
       final changes = <bool>[];
       final left = (await start(a, 0, changed: changes.add))!;
       addTearDown(left.close);
+      expect(left.roundTripMs, isNull);
       expect(left.ready, false);
       expect(await left.send(OverlayMediaPacketKind.audio, Uint8List(80)), false);
       final right = (await start(b, 1, packet: (kind, data) => received.add((kind, data))))!;
       addTearDown(right.close);
       await until(() => left.ready && right.ready);
+      await until(() => left.roundTripMs != null && right.roundTripMs != null);
+      expect(left.roundTripMs, greaterThan(0));
       expect(left.transport, route); expect(right.transport, route);
       final audio = Uint8List.fromList(List.generate(80, (i) => i));
       final video = Uint8List.fromList(List.generate(5030, (i) => i % 251));

@@ -148,6 +148,8 @@ class _Monitor extends StatelessWidget {
     final viaSmp = smp ? ids.where(core.mobile.contactReady).length : 0;
     final route = smp && !group ? core.mobile.monitorRoute(id) : null;
     final tor = smp && prefs.torSmp;
+    final media = !group && online && state.call?.peer == id
+        ? core.rtc.activeMediaFor(id) : null;
     final overlay = smp ? _verifiedOverlayName(core.verifiedMessageTransport) : null;
     final queued = state.outbox.values
         .where((m) => m.chatId == id && m.waiting)
@@ -285,6 +287,14 @@ class _Monitor extends StatelessWidget {
         RSection(t('monitorTransport')),
         RCard(
           children: [
+            if (media != null)
+              row(
+                LucideIcons.shieldCheck,
+                locale.value == 'ro' ? 'Apel privat' : 'Private call',
+                media.name,
+                media.rttMs == null ? t('connected') : 'RTT ${media.rttMs} ms',
+                c.ok,
+              ),
             if (smp)
               row(
                 LucideIcons.shieldCheck,

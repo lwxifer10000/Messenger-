@@ -80,6 +80,24 @@ class DelayedBackup extends Pending {
 }
 
 void main() {
+  test('242 private handover rejects old, conflicting and repeated generations', () {
+    final fresh = 'b' * 32;
+    final old = 'a' * 32;
+    bool refresh({bool caller = false, bool request = false, String? prior,
+        String? next, int? elapsed}) => OverlayCallNegotiation.mayRefresh(
+            caller: caller, request: request, active: old, previous: prior,
+            next: next, elapsedMs: elapsed);
+    expect(refresh(prior: old, next: fresh), isTrue);
+    expect(refresh(prior: old, next: fresh, elapsed: 7999), isFalse);
+    expect(refresh(prior: old, next: fresh, elapsed: 8000), isTrue);
+    expect(refresh(prior: old, next: old), isFalse);
+    expect(refresh(prior: fresh, next: old), isFalse);
+    expect(refresh(prior: old, next: 'bad'), isFalse);
+    expect(refresh(prior: old, request: true), isFalse);
+    expect(refresh(prior: old, caller: true, request: true), isTrue);
+    expect(refresh(prior: old, caller: true, request: true, next: fresh), isFalse);
+  });
+
   test('parallel bind overlaps native lookup but waits for exact final answer', () async {
     final p = Pending();
     final n = negotiation(p, TransportProfile.balanced, true);
