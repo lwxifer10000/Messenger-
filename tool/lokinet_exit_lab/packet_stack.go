@@ -79,6 +79,7 @@ type packetWire struct {
 	fd [2]int
 	cancel context.CancelFunc
 	wg sync.WaitGroup
+	closeOnce sync.Once
 	tx [2]atomic.Uint64
 	rx [2]atomic.Uint64
 	drops atomic.Uint64
@@ -134,4 +135,37 @@ func (w *packetWire) in(ctx context.Context,i int,n *virtualNode) {
 		n.inject(buf[:count])
 	}
 }
-func (w *packetWire) close() {w.cancel();w.wg.Wait();unix.Close(w.fd[0]);unix.Close(w.fd[1])}
+// Attach a descriptor handed off by the native packet platform. The
+// duplicate is owned by Go; the caller retains ownership of its original.
+// Validate on the duplicate before starting a pump; no host/IP socket.
+func attachPrivateFD(n *virtualNode, fd int) (*packetWire,error) {
+	if n==nil || fd<0 {return nil,fmt.Errorf("missing virtual node or packet descriptor")}
+	owned,err:=unix.FcntlInt(uintptr(fd),unix.F_DUPFD_CLOEXEC,0)
+	if err!=nil{return nil,err}
+	ok:=false
+	defer func(){if !ok{_ = unix.Close(owned)}}()
+	kind,err:=unix.GetsockoptInt(owned,unix.SOL_SOCKET,unix.SO_TYPE)
+	if err!=nil || kind!=unix.SOCK_DGRAM{return nil,fmt.Errorf("not a packet datagram descriptor")}
+	local,e1:=unix.Getsockname(owned)
+	peer,e2:=unix.Getpeername(owned)
+	l,lok:=local.(*unix.SockaddrUnix)
+	r,rok:=peer.(*unix.SockaddrUnix)
+	if e1!=nil || e2!=nil || !lok || !rok || l.Name!="" || r.Name!="" {
+		return nil,fmt.Errorf("not an unnamed connected Unix socketpair")
+	}
+	flags,err:=unix.FcntlInt(uintptr(owned),unix.F_GETFL,0)
+	if err!=nil || flags&unix.O_NONBLOCK==0{return nil,fmt.Errorf("blocking packet descriptor")}
+	ctx,cancel:=context.WithCancel(context.Background())
+	w:=&packetWire{fd:[2]int{owned,-1},cancel:cancel}
+	ok=true
+	w.wg.Add(2)
+	go w.out(ctx,0,n)
+	go w.in(ctx,0,n)
+	return w,nil
+}
+func (w *packetWire) close() {
+	w.closeOnce.Do(func(){
+		w.cancel();w.wg.Wait()
+		for _,fd:=range w.fd{if fd>=0{_ = unix.Close(fd)}}
+	})
+}

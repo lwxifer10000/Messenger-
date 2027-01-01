@@ -40,3 +40,26 @@ RFC1929 session-isolation handling (including empty credentials accepted by
 that fixture), add diagnostic counters and a fixture compatibility test. This
 is not acceptable production authentication and is confined to the isolated
 loopback test. Re-run the real SMP/XFTP suite, not just the virtual echo.
+
+## Confirmed loopback result and next integration stage
+Run 53085685436 passed all SDK loopback scenarios using the private TCP packet
+wire: 33 SOCKS connections (31 SMP/2 XFTP), 38,413 emitted and received packets
+and zero reported packet drops; 20 simulated handovers, 40 messages and receipts
+and 40 reads. Separately run 53084945532 passed native builds and offline Android
+instrumentation.
+
+The new protected DNS prototype uses only the userspace TCP dialer, an explicit
+resolver IPv4 address, explicit CA trust and checked TLS hostname. It performs
+length-bounded DNS-over-TLS queries, rejects mismatched responses and follows
+only bounded CNAME chains for the authorized name. The relay dialer refuses
+unknown host/port pairs and any disallowed returned address, with no system DNS,
+IP socket fallback or direct route. Synthetic resolver and relay test use a
+private certificate and documentation IP addresses; no production DNS/exit
+provider is selected. An external file-descriptor adapter accepts only an
+unnamed connected nonblocking Unix datagram socketpair, duplicates the descriptor
+with CLOEXEC, and owns only that duplicate. Tests check the actual virtual DNS
+and relay TCP path via attached FDs and rejection of other socket types.
+
+An Android-only cgo export provides a bounded TCP echo over externally supplied
+packet descriptors without starting a network or VPN context. It is for a
+native offline instrumentation check, never included in the Messenger APK.
