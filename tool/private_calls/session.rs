@@ -2,17 +2,46 @@
 use std::sync::Mutex;
 use std::collections::VecDeque;
 static OWNER: Mutex<Option<Arc<Session>>> = Mutex::new(None);
+// Order only waiting packets. Preserve FIFO within each class.
+#[derive(Default)]
+struct Outbox {
+    urgent: VecDeque<Vec<u8>>,
+    video: VecDeque<Vec<u8>>,
+}
+impl Outbox {
+    fn push(&mut self, video: bool, bytes: &[u8]) -> bool {
+        let limit = if video { 8 } else { 16 };
+        if self.urgent.len() + self.video.len() >= limit { return false; }
+        let queue = if video { &mut self.video } else { &mut self.urgent };
+        queue.push_back(bytes.to_vec());
+        true
+    }
+    fn pop(&mut self) -> Option<Vec<u8>> {
+        self.urgent.pop_front().or_else(|| self.video.pop_front())
+    }
+}
+#[test]
+fn voice_before_waiting_video() {
+    let mut q = Outbox::default();
+    for i in 0..8 { assert!(q.push(true, &[i])); }
+    assert!(!q.push(true, &[99]));
+    for i in 8..16 { assert!(q.push(false, &[i])); }
+    assert!(!q.push(false, &[99]));
+    for i in (8..16).chain(0..8) { assert_eq!(q.pop(), Some(vec![i])); }
+    assert!(q.pop().is_none());
+}
 struct Session {
     id: u64,
     stop: AtomicBool,
     ready: AtomicBool,
     local: Mutex<Vec<u8>>,
     remote: Mutex<Option<Vec<u8>>>,
-    tx: mpsc::Sender<Vec<u8>>,
+    outbox: Mutex<Outbox>,
+    wake: tokio::sync::Notify,
     inbox: Mutex<VecDeque<Vec<u8>>>,
 }
 impl Session {
-    async fn run(&self, path: &str, mut outgoing: mpsc::Receiver<Vec<u8>>) -> Result<(),Err> {
+    async fn run(&self, path: &str) -> Result<(),Err> {
         let (api,rx)=node("MessengerCall", Path::new(path)).await?;
         let work = async {
             let r=route(&api).await?;
@@ -26,7 +55,13 @@ impl Session {
             let (sender,mut receiver)=bind(&api,r.route_id,blob,generation,rx)?;
             self.ready.store(true,Ordering::Release);
             let send_loop=async {
-                while let Some(bytes)=outgoing.recv().await {
+                while !self.stop.load(Ordering::Acquire) {
+                    let next = self.outbox.lock().unwrap().pop();
+                    let Some(bytes) = next else {
+                        // A single consumer drains the queue before sleeping.
+                        self.wake.notified().await;
+                        continue;
+                    };
                     if self.stop.load(Ordering::Acquire) ||
                         !sender.transmit(&generation,bytes,Duration::from_secs(2)).await {break;}
                 }
@@ -60,14 +95,14 @@ pub unsafe extern "C" fn messenger_io(id:u64,op:i32,ptr:*mut u8,len:i32,_port:i3
     if op==0 {
         if owner.is_some() || !buf.starts_with(b"/") || buf.contains(&0) {return -1;}
         let Ok(path)=String::from_utf8(buf.to_vec()) else {return -1};
-        let (tx,rx)=mpsc::channel(16);
-        let s=Arc::new(Session{id,tx,stop:AtomicBool::new(false),ready:AtomicBool::new(false),
+        let s=Arc::new(Session{id,outbox:Mutex::new(Outbox::default()),
+            wake:tokio::sync::Notify::new(),stop:AtomicBool::new(false),ready:AtomicBool::new(false),
             local:Mutex::new(vec![]),remote:Mutex::new(None),inbox:Mutex::new(VecDeque::new())});
         let worker=s.clone();
         if std::thread::Builder::new().spawn(move || {
             let _=std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 if let Ok(rt)=tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
-                    let _=rt.block_on(worker.run(&path,rx));
+                    let _=rt.block_on(worker.run(&path));
                 }
             }));
             worker.stop.store(true,Ordering::Release);
@@ -91,13 +126,11 @@ pub unsafe extern "C" fn messenger_io(id:u64,op:i32,ptr:*mut u8,len:i32,_port:i3
             *remote=Some(buf.to_vec()); 1
         }
         3 | 7 if ready && (1..=1200).contains(&len) => {
-            // OWNER serializes producers. The worker can only free more slots.
-            if op==7 && s.tx.capacity()<=8 {return 0;}
-            match s.tx.try_send(buf.to_vec()) {
-                Ok(()) => 1,
-                Err(mpsc::error::TrySendError::Full(_)) => 0,
-                Err(mpsc::error::TrySendError::Closed(_)) => -1,
-            }
+            let Ok(mut q) = s.outbox.lock() else { return -1 };
+            if !q.push(op==7, buf) { return 0; }
+            drop(q);
+            s.wake.notify_one();
+            1
         },
         4 if ready && len>=1200 => {
             let Ok(mut q)=s.inbox.lock() else {return -1};

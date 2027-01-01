@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <condition_variable>
 #include <deque>
 #include <memory>
 #include <string>
@@ -24,7 +25,8 @@ struct Session {
     std::atomic<bool> stop{false}, bound{false};
     std::string local, remote;
     uint16_t port = 0;
-    std::deque<std::vector<uint8_t>> queue;
+    std::deque<std::vector<uint8_t>> urgent, video;
+    std::condition_variable wake;
     explicit Session(uint64_t n) : id(n), lease{gate,n} {}
     void run(const std::string& path) {
         auto release = [](lokinet_context* p){ lokinet_context_free(p); };
@@ -64,10 +66,13 @@ struct Session {
         while (!stop) {
             std::vector<uint8_t> data;
             {
-                std::lock_guard guard(lock);
-                if (!queue.empty()) { data=std::move(queue.front()); queue.pop_front(); }
+                std::unique_lock guard(lock);
+                wake.wait(guard,[this]{ return stop || !urgent.empty() || !video.empty(); });
+                if (stop) break;
+                auto& queue = urgent.empty() ? video : urgent;
+                data=std::move(queue.front());
+                queue.pop_front();
             }
-            if (data.empty()) {std::this_thread::sleep_for(5ms); continue;}
             if (stop || lokinet_udp_flow_send(&peer,data.data(),data.size(),ctx.get())) break;
         }
         gate.close(id);
@@ -96,7 +101,15 @@ extern "C" int messenger_io(uint64_t id,int op,uint8_t* buf,int size,int port) n
         }
         auto s=current;
         if (!s || s->id!=id || s->stop) return -1;
-        if (op==5) {s->stop=true; s->gate.close(id); return 1;}
+        if (op==5) {
+            {
+                std::lock_guard lock(s->lock);
+                s->stop=true;
+            }
+            s->wake.notify_one();
+            s->gate.close(id);
+            return 1;
+        }
         std::lock_guard lock(s->lock);
         if (op==1 && size>=57) {
             std::copy(s->local.begin(),s->local.end(),buf);
@@ -112,8 +125,11 @@ extern "C" int messenger_io(uint64_t id,int op,uint8_t* buf,int size,int port) n
         if ((op==3 || op==7) && size && size<=1200) {
             // Video must leave space for audio and proof/control datagrams.
             const size_t limit = op==7 ? 8 : 16;
-            if (s->queue.size()>=limit) return 0;
-            s->queue.emplace_back(buf,buf+size); return 1;
+            if (s->urgent.size()+s->video.size()>=limit) return 0;
+            auto& queue = op==7 ? s->video : s->urgent;
+            queue.emplace_back(buf,buf+size);
+            s->wake.notify_one();
+            return 1;
         }
         if (op==4 && size>=1200) {
             Datagram data{};
