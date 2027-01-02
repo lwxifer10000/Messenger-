@@ -242,7 +242,7 @@ class SimplexChat {
   /// A delayed readback cannot revoke a replacement engine generation.
   Future<bool> auditPublicTor(int port, Duration limit) async {
     if (operatorTerms == null || !running ||
-        configuredProxyTransport != PrivateTransport.tor) return false;
+        configuredProxyTransport != PrivateTransport.tor) { return false; }
     final generation = _proxyGeneration;
     try {
       final result = await _ask('/network', {'networkConfig'}).timeout(limit);
@@ -250,7 +250,7 @@ class SimplexChat {
       final config = result['networkConfig'];
       if (config is Map && port > 0 && port <= 65535 &&
           SmpProxyConfig.tor(port).matches(config) &&
-          configuredProxyTransport == PrivateTransport.tor) return true;
+          configuredProxyTransport == PrivateTransport.tor) { return true; }
     } catch (_) {
       // A timeout or malformed response provides no usable route evidence.
     }

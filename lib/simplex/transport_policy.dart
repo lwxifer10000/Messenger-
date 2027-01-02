@@ -71,6 +71,23 @@ class OnlineTransportPolicy {
 
   bool get requiresPrivateMedia => true;
 
+  // Sent inside the accepted contact's authenticated control. Only the
+  // intersection may narrow the local allowlist. No direct-route bit exists.
+  int get mediaCapabilities => switch (profile) {
+    TransportProfile.performance => 3,
+    TransportProfile.balanced => 2,
+    TransportProfile.maximum => 0,
+  };
+
+  TransportProfile commonMedia(Object? remote) {
+    if (remote == null) return profile; // Older peers negotiate descriptors.
+    if (remote is! int || remote < 0 || remote > 3) { return TransportProfile.maximum; }
+    final common = mediaCapabilities & remote;
+    if ((common & 1) != 0) return TransportProfile.performance;
+    if ((common & 2) != 0) return TransportProfile.balanced;
+    return TransportProfile.maximum;
+  }
+
   List<PrivateTransport> preference(TransportPurpose purpose,
       {bool directConsent = false}) {
     if (profile == TransportProfile.maximum) return const [PrivateTransport.tor];

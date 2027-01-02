@@ -96,6 +96,7 @@ extension _ReserveCalls on SimplexCalls {
       'k': 'reserve192',
       if (s.torTest) 'torOnly200': 1,
       if (s.enhanced) 'enhanced193': 1,
+      if (s.enhanced) 'media242': _core.onlineTransportPolicy.mediaCapabilities,
       // A Tor-only caller receives reserve192 rather than the ordinary
       // ICE accept, so advertise negotiated recovery on this path as well.
       if (s.resumable) 'resume': 1,
@@ -208,12 +209,13 @@ extension _ReserveCalls on SimplexCalls {
   void _warmLokinet(_RtcSession s, {bool outgoingRinging = false}) {
     final provider = _core.overlayCallProvider;
     if (provider is! LocalCallWarmup || s.cancelWarmup != null ||
-        !_core.privateOnlineCalls || !_eligible(s)) return;
+        !_core.privateOnlineCalls || !_eligible(s)) { return; }
     final epoch = _core.internet.generation;
     bool valid() => epoch == _core.internet.generation && _eligible(s) &&
         _core.privateOnlineCalls && !_core.state.settings.maximum &&
         _lokinetHistory.mayPrepare(epoch: epoch,
-          profile: _core.onlineTransportPolicy.profile, acceptedHere: s.acceptedHere,
+          profile: _core.onlineTransportPolicy.commonMedia(s.remoteMedia),
+          acceptedHere: s.acceptedHere,
           lowPower: _core.mobile._lowPower, outgoingRinging: outgoingRinging && !s.reserve);
     if (!valid()) return;
     s.cancelWarmup = (provider as LocalCallWarmup).warm(s.id, s.peer, valid);
@@ -300,6 +302,7 @@ extension _ReserveCalls on SimplexCalls {
         }
         s.attempt = attempt;
         _detachIce(s);
+        s.remoteMedia = msg['media242'];
         s.enhanced = msg['enhanced193'] == 1;
         s.manualVideo = s.enhanced && msg['manualVideo228'] == 1;
         s.codec239 = s.enhanced && msg['codec239'] == 1 &&

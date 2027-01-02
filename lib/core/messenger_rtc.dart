@@ -72,6 +72,7 @@ class _RtcSession {
   Timer? overlayGuard;
   void Function()? cancelWarmup;
   int? overlayEpoch, recoveredLokinetEpoch;
+  Object? remoteMedia;
   String? privateGeneration;
   final remoteRefresh = Stopwatch();
   final privateTraffic = Stopwatch();
@@ -1178,6 +1179,7 @@ class SimplexCalls {
         if (s.torTest) 'k': 'torOffer200',
         if (s.capable) 'reserve192': 1,
         if (s.capable) 'enhanced193': 1,
+        if (s.capable) 'media242': _core.onlineTransportPolicy.mediaCapabilities,
         if (s.capable) 'hotOnion': 1,
         'resume': 1,
         'iceRetry': 1,
@@ -1227,6 +1229,7 @@ class SimplexCalls {
   // the existing encrypted call frames can use it; never start ICE.
   bool _overlayCurrent(_RtcSession s) => _core.overlayCallProvider != null &&
       _core.privateOnlineCalls && !_core.state.settings.maximum &&
+      _core.onlineTransportPolicy.commonMedia(s.remoteMedia) != TransportProfile.maximum &&
       _usingReserve(s) && s.generation == _core.internet.generation;
 
   void _retireOverlay(_RtcSession s) {
@@ -1250,10 +1253,10 @@ class SimplexCalls {
     s.overlayEpoch = _core.internet.generation;
     final epoch = s.overlayEpoch;
     final candidate = OverlayCallNegotiation(
-      provider: _core.overlayCallProvider!, profileOnly: true,
+      provider: _core.overlayCallProvider!, profileOnly: s.remoteMedia != null,
       timeout: _core.overlayCallProvider is PendingCallProvider
           ? OverlayCallNegotiation.nativeReservation : const Duration(seconds: 8),
-      profile: _core.onlineTransportPolicy.profile,
+      profile: _core.onlineTransportPolicy.commonMedia(s.remoteMedia),
       callId: s.id, peer: s.peer, caller: s.caller,
       current: () => _overlayCurrent(s) && epoch == _core.internet.generation,
     );
@@ -1492,6 +1495,7 @@ class SimplexCalls {
       _session = _RtcSession(peer, id, false)
         ..replyPath = reply
         ..torTest = private
+        ..remoteMedia = msg['media242']
         ..capable = msg['reserve192'] == 1
         ..hot = msg['hotOnion'] == 1 && msg['enhanced193'] == 1
         ..enhanced = msg['enhanced193'] == 1

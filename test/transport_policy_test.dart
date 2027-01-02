@@ -3,6 +3,26 @@ import 'package:ripplo/simplex/transport_policy.dart';
 import 'package:ripplo/core/call_manager.dart' show onionVoiceBitrate;
 
 void main() {
+  test('242 capability intersection is symmetric and never expands local policy', () {
+    for (final local in TransportProfile.values) {
+      final policy = OnlineTransportPolicy(local);
+      for (final remote in TransportProfile.values) {
+        final peer = OnlineTransportPolicy(remote);
+        final both = [local, remote];
+        final expected = both.contains(TransportProfile.maximum)
+            ? TransportProfile.maximum
+            : both.contains(TransportProfile.balanced)
+                ? TransportProfile.balanced : TransportProfile.performance;
+        expect(policy.commonMedia(peer.mediaCapabilities), expected);
+        expect(peer.commonMedia(policy.mediaCapabilities), expected);
+      }
+      expect(policy.commonMedia(null), local);
+      for (final bad in [-1, 4, '3', 2.0, true, <int>[]]) {
+        expect(policy.commonMedia(bad), TransportProfile.maximum);
+      }
+    }
+  });
+
   test('241 Maximum Privacy never selects Lokinet or a direct route', () {
     const policy = OnlineTransportPolicy(TransportProfile.maximum);
     const ready = LokinetReadiness(
