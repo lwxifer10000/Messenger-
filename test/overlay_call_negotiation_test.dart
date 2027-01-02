@@ -132,6 +132,7 @@ void main() {
     bool eligible(OverlayCallNegotiation side, {String active = generation,
         int? used, bool power = false}) => side.canRecoverLokinet(
           active: active, epoch: 5, recoveredEpoch: used, lowPower: power);
+    expect(first.setupExpired(3600, 420), isFalse);
     expect(eligible(first), isTrue);
     expect(eligible(first, used: 5), isFalse);
     expect(eligible(first, used: 4), isTrue);
@@ -161,6 +162,8 @@ void main() {
     final a = Pending(), b = Pending();
     final caller = negotiation(a, TransportProfile.balanced, true);
     final answerer = negotiation(b, TransportProfile.balanced, false);
+    expect(caller.setupExpired(419, 420), isFalse);
+    expect(caller.setupExpired(420, 420), isTrue);
     final offer = await caller.offer(generation);
     final answer = await answerer.answer(offer!);
     expect(b.reservations.single.listeners, 0);

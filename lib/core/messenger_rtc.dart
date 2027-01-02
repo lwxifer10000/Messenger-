@@ -1267,7 +1267,7 @@ class SimplexCalls {
       if (!identical(s.overlay, candidate)) return;
       ticks++;
       if (!_overlayCurrent(s) || epoch != _core.internet.generation ||
-          (ticks >= maxTicks && !candidate.mediaStarted)) {
+          candidate.setupExpired(ticks, maxTicks)) {
         _retireOverlay(s);
         return;
       }

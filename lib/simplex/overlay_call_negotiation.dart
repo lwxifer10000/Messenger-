@@ -132,6 +132,10 @@ class OverlayCallNegotiation {
       provider is PendingCallProvider && !lowPower && epoch != recoveredEpoch &&
       validGeneration(active) && active == _generation;
   bool get retired => _closed;
+  // A retired media link clears _media. Its loss must still reach recovery
+  // even when the call has lasted longer than the initial setup budget.
+  bool setupExpired(int ticks, int maxTicks) =>
+      !_closed && !mediaStarted && ticks >= maxTicks;
   bool get mediaStarted => _media != null || _mediaStarting;
   OverlayCallMedia? get media => _media;
 
