@@ -13,13 +13,13 @@ int main(){
  // Stop at the retry boundary. No second context may start.
  Session cancelled(89);
  static Session* retiring=&cancelled;
- onWait=[] { FakeClock::elapsed+=40s; retiring->stop=true; };
+ onWait=[] { FakeClock::elapsed+=15s; retiring->stop=true; };
  cancelled.run<FakeClock>("/tmp");
  assert(starts==1 && contexts==0);
  starts=0; FakeClock::elapsed=0s;
  // The replacement publishes normally and remains revocable.
  Session recovered(90);
- onWait=[] { FakeClock::elapsed+=1s; if(FakeClock::elapsed==40s) onWait=nullptr; };
+ onWait=[] { FakeClock::elapsed+=1s; if(FakeClock::elapsed==15s) onWait=nullptr; };
  std::thread worker([&]{recovered.run<FakeClock>("/tmp");});
  for(int i=0;i<500;i++){
    {std::lock_guard guard(recovered.lock); if(!recovered.local.empty())break;}
