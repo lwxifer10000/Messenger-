@@ -71,7 +71,7 @@ class _RtcSession {
   OverlayCallNegotiation? overlay;
   Timer? overlayGuard;
   void Function()? cancelWarmup;
-  int? overlayEpoch;
+  int? overlayEpoch, recoveredLokinetEpoch;
   String? privateGeneration;
   final remoteRefresh = Stopwatch();
   final privateTraffic = Stopwatch();
@@ -1259,12 +1259,31 @@ class SimplexCalls {
     final maxTicks = candidate.provider is PendingCallProvider
         ? OverlayCallNegotiation.negotiationBudget(caller: true).inSeconds + 1
         : 35;
+    final replacing = s.privateGeneration != null;
     var ticks = 0;
     s.overlayGuard = Timer.periodic(const Duration(seconds: 1), (_) {
       // Once the media owner starts the proof, its own bounded challenge
       // watchdog owns liveness. Maintain the Tor reserve in either case.
-      if (!_overlayCurrent(s) || candidate.retired ||
-          (++ticks >= maxTicks && !candidate.mediaStarted)) { _retireOverlay(s); }
+      if (!identical(s.overlay, candidate)) return;
+      ticks++;
+      if (!_overlayCurrent(s) || epoch != _core.internet.generation ||
+          (ticks >= maxTicks && !candidate.mediaStarted)) {
+        _retireOverlay(s);
+        return;
+      }
+      if (!candidate.retired) return;
+      final recover = s.connected && candidate.canRecoverLokinet(
+          active: s.privateGeneration, epoch: _core.internet.generation,
+          recoveredEpoch: s.recoveredLokinetEpoch, lowPower: _core.mobile._lowPower);
+      // A replacement may have just consumed the peer's refresh cooldown.
+      // Keep observing the call so hangup and network changes cancel this wait.
+      if (recover && replacing && ticks < 10) return;
+      _retireOverlay(s);
+      if (recover && _overlayCurrent(s)) {
+        s.recoveredLokinetEpoch = _core.internet.generation;
+        s.overlayAttempted = false;
+        fire(_offerOverlay(s));
+      }
     });
     return candidate;
   }

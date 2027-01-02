@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cryptography/cryptography.dart' show SecretKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/simplex/android_call_provider.dart' show startLokinetRouter;
 import 'package:ripplo/simplex/overlay_call_negotiation.dart';
@@ -18,8 +19,13 @@ class Wire implements OverlayMediaDatagrams {
   Wire(this.transport);
   @override final PrivateTransport transport;
   @override bool live = true;
-  @override Stream<Uint8List> get packets => const Stream.empty();
-  @override Future<bool> send(Uint8List datagram) async => live;
+  Stream<Uint8List>? input;
+  void Function(Uint8List)? deliver;
+  @override Stream<Uint8List> get packets => input ?? const Stream.empty();
+  @override Future<bool> send(Uint8List datagram) async {
+    if (live) deliver?.call(Uint8List.fromList(datagram));
+    return live;
+  }
   @override void revoke() { live = false; }
 }
 class Reservation implements ReturnPathReservation {
@@ -86,6 +92,60 @@ class DelayedBackup extends Pending {
 }
 
 void main() {
+  test('one-way Lokinet loss allows one fresh caller proof per network', () async {
+    final key = SecretKey(List.filled(32, 7));
+    final id = Uint8List.fromList(List.generate(8, (i) => i + 1));
+    Future<void> waitFor(bool Function() check, int seconds) async {
+      final watch = Stopwatch()..start();
+      while (!check() && watch.elapsed < Duration(seconds: seconds)) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect(check(), isTrue);
+    }
+    Future<(OverlayCallNegotiation, OverlayCallNegotiation, Wire)> pair(
+        String nonce) async {
+      final a = Pending(), b = Pending();
+      final left = negotiation(a, TransportProfile.balanced, true);
+      final right = negotiation(b, TransportProfile.balanced, false);
+      addTearDown(left.close);
+      addTearDown(right.close);
+      final offer = await left.offer(nonce);
+      final answer = await right.answer(offer!);
+      expect(await left.accept(answer!), isTrue);
+      final x = a.reservations.single.wire!, y = b.reservations.single.wire!;
+      final incoming = StreamController<Uint8List>.broadcast();
+      final outgoing = StreamController<Uint8List>.broadcast();
+      addTearDown(incoming.close);
+      addTearDown(outgoing.close);
+      x..input = incoming.stream..deliver = outgoing.add;
+      y..input = outgoing.stream..deliver = incoming.add;
+      for (final (role, side) in [left, right].indexed) {
+        expect(await side.startMedia(callKey: key, callId: id, role: role,
+            liveCall: () => true, packet: (_, _) {}, changed: (_) {}), isTrue);
+      }
+      await waitFor(() => left.media?.ready == true && right.media?.ready == true, 6);
+      return (left, right, y);
+    }
+    final (first, peer, returnPath) = await pair(generation);
+    returnPath.deliver = null;
+    await waitFor(() => first.retired && peer.retired, 9);
+    bool eligible(OverlayCallNegotiation side, {String active = generation,
+        int? used, bool power = false}) => side.canRecoverLokinet(
+          active: active, epoch: 5, recoveredEpoch: used, lowPower: power);
+    expect(eligible(first), isTrue);
+    expect(eligible(first, used: 5), isFalse);
+    expect(eligible(first, used: 4), isTrue);
+    expect(eligible(first, power: true), isFalse);
+    expect(eligible(peer), isFalse);
+    final fresh = 'a' * 32;
+    expect(eligible(first, active: fresh), isFalse);
+    final (second, other, _) = await pair(fresh);
+    expect(second.media?.ready, isTrue);
+    second.close();
+    other.close();
+    expect(eligible(second, active: fresh), isFalse);
+  });
+
   test('Lokinet waits only for a retiring native owner', () async {
     var attempts = 0;
     expect(await startLokinetRouter(() => ++attempts == 2 ? 1 : 0), isTrue);

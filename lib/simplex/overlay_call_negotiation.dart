@@ -122,6 +122,15 @@ class OverlayCallNegotiation {
   OverlayMediaDatagrams? _wire;
   OverlayCallMedia? _media;
   bool _mediaStarting = false;
+  bool _lostLokinet = false;
+
+  /// Only a media failure on an accepted call may restart negotiation.
+  /// Explicit close and failed reservations never authorize another offer.
+  bool canRecoverLokinet({required String? active, required int epoch,
+      required int? recoveredEpoch, required bool lowPower}) =>
+      _closed && _lostLokinet && caller && profile == TransportProfile.balanced &&
+      provider is PendingCallProvider && !lowPower && epoch != recoveredEpoch &&
+      validGeneration(active) && active == _generation;
   bool get retired => _closed;
   bool get mediaStarted => _media != null || _mediaStarting;
   OverlayCallMedia? get media => _media;
@@ -358,7 +367,14 @@ class OverlayCallNegotiation {
         current: () => _valid && liveCall() && identical(wire, _wire),
         // The answering peer starts its proof before the caller can bind.
         startup: proofBudget(wire.transport, caller: caller),
-        packet: packet, changed: changed, lost: close);
+        packet: packet, changed: changed, lost: () {
+          try {
+            _lostLokinet = wire.transport == PrivateTransport.lokinet &&
+                identical(_wire, wire) && _valid && liveCall();
+          } finally {
+            close();
+          }
+        });
       if (link == null || !_valid || !liveCall()) {
         link?.close(); close(); return false;
       }
