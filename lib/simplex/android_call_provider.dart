@@ -126,7 +126,7 @@ class _AndroidCalls implements PendingCallProvider, LocalCallWarmup {
 
 // Each handle is scoped to one authenticated negotiation. Only encrypted
 // challenge and media datagrams reach this interface. No socket fallback.
-class _Session implements OverlayCallReservation, OverlayMediaDatagrams, VideoAdmission {
+class _Session implements ReturnPathReservation, OverlayMediaDatagrams, VideoAdmission {
   _Session(this.transport, this._io);
   final _Io _io;
   final _buffer = calloc<Uint8>(3072);
@@ -182,13 +182,20 @@ class _Session implements OverlayCallReservation, OverlayMediaDatagrams, VideoAd
   }
 
   @override
-  Future<OverlayMediaDatagrams?> connect(OverlayCallEndpoint remote) async {
+  Future<OverlayMediaDatagrams?> connect(OverlayCallEndpoint remote) =>
+      _connect(remote, 2);
+
+  @override
+  Future<OverlayMediaDatagrams?> listenFirst(OverlayCallEndpoint remote) =>
+      _connect(remote, _veilid ? 2 : 8);
+
+  Future<OverlayMediaDatagrams?> _connect(OverlayCallEndpoint remote, int operation) async {
     if (!live || _connecting || remote.transport != transport ||
         remote.value == endpoint.value) { return null; }
     _connecting = true;
     final bytes = _veilid ? base64Url.decode(base64Url.normalize(remote.value))
         : ascii.encode(remote.value);
-    if (_op(2, bytes, remote.port ?? 0) != 1 || await _wait(6) != 1 || !live) {
+    if (_op(operation, bytes, remote.port ?? 0) != 1 || await _wait(6) != 1 || !live) {
       revoke();
       return null;
     }

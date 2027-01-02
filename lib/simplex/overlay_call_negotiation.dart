@@ -58,6 +58,12 @@ abstract interface class OverlayCallReservation {
   void revoke();
 }
 
+/// Optional native capability. The receiving socket is still restricted
+/// to the advertised peer and cannot activate media without mutual proof.
+abstract interface class ReturnPathReservation implements OverlayCallReservation {
+  Future<OverlayMediaDatagrams?> listenFirst(OverlayCallEndpoint remote);
+}
+
 abstract interface class OverlayCallProvider {
   /// Return only locally verified native media capabilities. No exit needed.
   bool ready(PrivateTransport transport);
@@ -186,8 +192,17 @@ class OverlayCallNegotiation {
     } catch (_) { close(); return null; }
   }
 
+  Future<OverlayMediaDatagrams?> _connect(
+      OverlayCallReservation local, OverlayCallEndpoint remote) {
+    if (caller && remote.transport == PrivateTransport.lokinet &&
+        local is ReturnPathReservation) {
+      return local.listenFirst(remote);
+    }
+    return local.connect(remote);
+  }
+
   Future<bool> _bind(OverlayCallReservation local, OverlayCallEndpoint remote) async {
-    final future = _dial ?? local.connect(remote);
+    final future = _dial ?? _connect(local, remote);
     try {
       final wire = await future.timeout(timeout);
       if (wire == null) return false;
@@ -248,7 +263,7 @@ class OverlayCallNegotiation {
   Future<OverlayMediaDatagrams?> _connectEarly(
       OverlayCallReservation local, OverlayCallEndpoint endpoint) async {
     try {
-      final wire = await local.connect(endpoint);
+      final wire = await _connect(local, endpoint);
       if (!_valid || !local.live || wire?.transport != endpoint.transport) {
         wire?.revoke();
         return null;

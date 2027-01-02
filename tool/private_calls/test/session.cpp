@@ -87,4 +87,27 @@ int main(){
  transient_send=3;
  for(int i=0;i<3;i++)assert(next(3,80)==1);
  assert(retired() && transient_send==0 && next(3,80)<0);
+
+ // A passive open accepts only the expected flow and preserves its first packet.
+ std::memcpy(b,"/tmp",4);
+ auto passive=[&](int op,int n=3072){return messenger_io(3,op,b,n,24001);};
+ assert(passive(0,4)==1);
+ for(int i=0;i<100 && passive(1)==0;i++)std::this_thread::sleep_for(2ms);
+ assert(passive(1)==57);
+ b[0]='d';
+ lokinet_udp_flowinfo peer{};
+ std::memcpy(peer.remote_host,b,57);
+ peer.socket_id=3; peer.remote_port=24001;
+ assert(passive(8,57)==1 && passive(2,57)<0);
+ auto* lease=static_cast<CallbackLease*>(arg);
+ for(int i=0;i<200 && !lease->gate.accepts(3,&peer);i++)std::this_thread::sleep_for(2ms);
+ assert(lease->gate.accepts(3,&peer));
+ peer.remote_port=24002;
+ receive_cb(&peer,"x",1,arg);
+ assert(!lease->gate.queued(3) && passive(6)==0);
+ peer.remote_port=24001;
+ receive_cb(&peer,"y",1,arg);
+ for(int i=0;i<200 && passive(6)==0;i++)std::this_thread::sleep_for(2ms);
+ assert(passive(6)==1 && passive(4)==1 && b[0]=='y');
+ assert(passive(5)==1 && retired());
 }

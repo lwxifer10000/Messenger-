@@ -21,7 +21,12 @@ class Wire implements OverlayMediaDatagrams {
   @override Future<bool> send(Uint8List datagram) async => live;
   @override void revoke() { live = false; }
 }
-class Reservation implements OverlayCallReservation {
+class Reservation implements ReturnPathReservation {
+  int listeners = 0;
+  @override Future<OverlayMediaDatagrams?> listenFirst(OverlayCallEndpoint remote) {
+    listeners++;
+    return connect(remote);
+  }
   Reservation(this.endpoint);
   @override final OverlayCallEndpoint endpoint;
   @override bool live = true;
@@ -80,6 +85,20 @@ class DelayedBackup extends Pending {
 }
 
 void main() {
+  test('242 only the caller waits for an incoming Lokinet path', () async {
+    final a = Pending(), b = Pending();
+    final caller = negotiation(a, TransportProfile.balanced, true);
+    final answerer = negotiation(b, TransportProfile.balanced, false);
+    final offer = await caller.offer(generation);
+    final answer = await answerer.answer(offer!);
+    expect(b.reservations.single.listeners, 0);
+    expect(await caller.accept(answer!), isTrue);
+    expect(a.reservations.single.listeners, 1);
+    expect(caller.mediaStarted, isFalse);
+    caller.close();
+    answerer.close();
+  });
+
   test('242 private handover rejects old, conflicting and repeated generations', () {
     final fresh = 'b' * 32;
     final old = 'a' * 32;
@@ -112,6 +131,7 @@ void main() {
     n.prepareBind(hint);
     await Future<void>.delayed(Duration.zero);
     expect(r.connects, 1);
+    expect(r.listeners, 1);
     expect(n.boundTransport, isNull);
     expect(n.mediaStarted, isFalse);
     expect(await n.accept({...hint, 'selected': {...remote, 'port': 9999}}), isFalse);

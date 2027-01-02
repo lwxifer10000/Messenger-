@@ -27,6 +27,7 @@ struct Session {
     std::atomic<bool> stop{false}, bound{false}, peerSeen{false};
     std::string local, remote;
     uint16_t port = 0;
+    bool listenFirst = false;
     std::deque<std::vector<uint8_t>> urgent, video;
     std::condition_variable wake;
     explicit Session(uint64_t n) : id(n), lease{gate,n} {}
@@ -63,6 +64,14 @@ struct Session {
                 peer.remote_port=port;
                 peer.socket_id=socket.socket_id;
             }
+        }
+        // The answering peer can open first. Reuse its exact filtered
+        // flow without consuming the initial encrypted proof. If nothing
+        // arrives, fall back to normal outbound establishment.
+        if (listenFirst) {
+            const auto limit = std::chrono::steady_clock::now() + 7500ms;
+            while (!stop && std::chrono::steady_clock::now() < limit &&
+                   !gate.queued(id)) std::this_thread::sleep_for(25ms);
         }
         while (!stop) {
             const auto rc=lokinet_udp_establish(kCreate,&lease,&peer,ctx.get());
@@ -133,9 +142,10 @@ extern "C" int messenger_io(uint64_t id,int op,uint8_t* buf,int size,int port) n
             std::copy(s->local.begin(),s->local.end(),buf);
             return int(s->local.size());
         }
-        if (op==2 && s->remote.empty() && !s->local.empty() && port>0 && port<=65535) {
+        if ((op==2 || op==8) && s->remote.empty() && !s->local.empty() && port>0 && port<=65535) {
             std::string name(reinterpret_cast<char*>(buf),size);
             if (!canonicalPeer(name) || name==s->local) return -1;
+            s->listenFirst=op==8;
             s->remote=name; s->port=uint16_t(port);
             s->wake.notify_one();
             return 1;
