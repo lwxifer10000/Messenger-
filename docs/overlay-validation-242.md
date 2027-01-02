@@ -1,5 +1,28 @@
 # Messenger 0.66.242+6842 validation
 
+## Follow-up · One-way media loss and inbound wait
+
+[Candidate 93d0866](https://github.com/lwxifer10000/Messenger-/tree/93d0866dbb23ccde78f985920827eb6e857dc8b9) keeps the local bootstrap retry at 40 seconds. The caller waits up to 2.5 seconds for a filtered return path before dialing. When an active Balanced call loses the Lokinet proof, the caller may negotiate one new generation per network epoch while Tor is available. The recovery guard excludes low power, explicit retirement and obsolete generations. A fresh bidirectional proof is required again.
+
+[Series A](https://github.com/lwxifer10000/Messenger-/actions/runs/53281998890) used the same native adapter at 7a7811e. [Series B](https://github.com/lwxifer10000/Messenger-/actions/runs/53283273844) used the final candidate. All six Android emulator runs verified 12 synthetic packets in each direction and closed both sessions. Values in seconds are the slower of the two endpoints per column. Times exclude SimpleX signaling, actual audio and video.
+
+| Job | Local ready | Both bound | Both received verified traffic |
+| --- | ---: | ---: | ---: |
+| A1 | 3.121 | 12.250 | 13.049 |
+| A2 | 3.301 | 12.744 | 13.288 |
+| A3 | 3.566 | 13.053 | 13.599 |
+| B5 | 43.504 | 48.727 | 49.143 |
+| B6 | 42.242 | 47.766 | 48.437 |
+| B7 | 4.330 | 9.445 | 10.172 |
+
+Median binding was 12.899 s and median first verified traffic was 13.444 s, rounded to milliseconds. Only one binding and zero bidirectional exchanges met 10 s. This sample does not establish a reliability guarantee.
+
+[Separate 10 s bootstrap experiment](https://github.com/lwxifer10000/Messenger-/actions/runs/53284740719) passed three regular trials with first verified traffic at 22.415, 12.922 and 13.374 s. Forced suppression of the first router's readiness produced a poll failure after one-sided delivery. The harness exercises native sessions without Dart renegotiation. The cause was not isolated and the experimental threshold was not promoted.
+
+[Communication suite](https://github.com/lwxifer10000/Messenger-/actions/runs/53283259680) passed 2,355 sharded and 132 stress executions. The synthetic handover test completed 1,000 cycles with an empty queue. The one-way test cuts a return path, checks retirement and caller eligibility, then manually creates a replacement pair and verifies fresh proof. Automatic signaling on physical devices remains untested. [Android instrumentation](https://github.com/lwxifer10000/Messenger-/actions/runs/53283259731) passed 10 tests. [Loopback](https://github.com/lwxifer10000/Messenger-/actions/runs/53283259734) ran two successful jobs and skipped one. [Standard ARM64](https://github.com/lwxifer10000/Messenger-/actions/runs/53283259739) passed its smoke test. [Private calls ARM64](https://github.com/lwxifer10000/Messenger-/actions/runs/53283259690) built an unsigned 93 MB APK with SHA-256 `136624d940fa221c61008e0af50819d963d6e3ef26b5f772dbcf270bfbfcadad`.
+
+Public SimpleX operator routing is unchanged. An independent permanent gateway remains open.
+
 ## Follow-up · Lokinet startup recovery
 
 [Updated candidate](https://github.com/lwxifer10000/Messenger-/tree/6edf73dc2b49f53cb3929ba41a9fc40556ee84a1) · [Android network trials](https://github.com/lwxifer10000/Messenger-/actions/runs/53278936475)
