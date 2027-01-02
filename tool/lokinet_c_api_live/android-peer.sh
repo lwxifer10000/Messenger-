@@ -44,6 +44,11 @@ done
 if "$adb" shell service check phone | tr -d '\r' | grep -q ': found$'; then
     "$adb" shell svc data enable
 fi
+base=$root
+failed=0
+for trial in 1 2 3 4 5; do
+root="$base-$trial"
+echo "BEGIN_TRIAL=$trial"
 "$adb" shell "mkdir -m 700 '$root' && mkdir -m 700 '$root/home1' '$root/home2'"
 python3 -c 'import secrets; print(secrets.token_hex(32))' > "$work/token"
 "$adb" push "$work/token" "$root/token" >/dev/null
@@ -68,11 +73,14 @@ rc=0
 for p in "${pids[@]}"; do wait "$p" || rc=1; done
 tail -n 60 "$work/sender.log" "$work/receiver.log"
 if [[ "$rc" != 0 ]]; then
-    echo "Native runtime failed; capture emulator-only network and platform diagnostics."
-    "$adb" shell ip route show table all | head -n 20 || true
-    "$adb" logcat -d -v brief | grep -Ei "lokinet|llarp|netlink|socket.*denied|avc: denied|network unreachable" | tail -n 100 || true
-    exit 1
+    echo "FAILED_TRIAL=$trial"
+    failed=1
+    continue
 fi
 grep -q 'PASS real native C API private UDP peer sender .*packets=12 close=success' "$work/sender.log"
 grep -q 'PASS real native C API private UDP peer receiver .*packets=12 close=success' "$work/receiver.log"
 echo "PASS: real embedded Android private C API peer datagrams, synthetic fixture, no APK call-readiness claim."
+
+echo "PASSED_TRIAL=$trial"
+done
+exit "$failed"
