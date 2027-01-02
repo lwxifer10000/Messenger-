@@ -36,7 +36,7 @@ struct Session {
         auto release = [](lokinet_context* p){ lokinet_context_free(p); };
         const auto start = Clock::now();
         const auto until = start + startupLimit;
-        const auto retryAt = start + 40s;
+        const auto retryAt = start + 10s;
         std::unique_ptr<lokinet_context, decltype(release)> ctx(nullptr, release);
         auto launch = [&] {
             // Release all router state before reusing the private directory.
