@@ -85,7 +85,7 @@ struct Session {
         // flow without consuming the initial encrypted proof. If nothing
         // arrives, fall back to normal outbound establishment.
         if (listenFirst) {
-            const auto limit = std::chrono::steady_clock::now() + 7500ms;
+            const auto limit = std::chrono::steady_clock::now() + 2500ms;
             while (!stop && std::chrono::steady_clock::now() < limit &&
                    !gate.queued(id)) std::this_thread::sleep_for(25ms);
         }
