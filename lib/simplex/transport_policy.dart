@@ -175,3 +175,22 @@ class SmpProxyConfig {
   bool matches(Map actual) =>
       fields.entries.every((e) => actual[e.key] == e.value);
 }
+
+/// Volatile scheduling hint. No peer, address, key or proof is reused.
+/// An outgoing call may prewarm before the remote answer only after a
+/// recent bidirectional success on this network. Never grants media access.
+class LokinetWarmupHistory {
+  int? _epoch;
+  final _age = Stopwatch();
+
+  void verified(int epoch) {
+    _epoch = epoch;
+    _age..reset()..start();
+  }
+
+  bool mayPrepare({required int epoch, required TransportProfile profile,
+      required bool acceptedHere, required bool lowPower, required bool outgoingRinging}) =>
+      acceptedHere && !lowPower && profile == TransportProfile.balanced &&
+      (!outgoingRinging || (_epoch == epoch && _age.isRunning &&
+          _age.elapsed < const Duration(minutes: 15)));
+}

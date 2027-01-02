@@ -70,7 +70,9 @@ class _AndroidCalls implements PendingCallProvider, LocalCallWarmup {
     }
     final started = _prepare(session);
     _warm = (call: call, peer: peer, session: session, started: started,
-        current: current, limit: Timer(const Duration(seconds: 30), cancel));
+        current: current, limit: Timer.periodic(const Duration(seconds: 1), (timer) {
+          if (timer.tick >= 30 || !current()) cancel();
+        }));
     unawaited(started.then((ok) {
       if (!ok || !current()) { cancel(); }
     }));
@@ -117,8 +119,13 @@ class _AndroidCalls implements PendingCallProvider, LocalCallWarmup {
     final key = (callId, peer, generation, transport);
     if (_pending.containsKey(key)) { return null; }
     final candidate = _warm;
+    if (candidate != null && !candidate.current()) {
+      candidate.limit.cancel();
+      _warm = null;
+      candidate.session.revoke();
+    }
     final warm = transport == PrivateTransport.lokinet && candidate != null &&
-        candidate.call == callId && candidate.peer == peer && candidate.current()
+        identical(candidate, _warm) && candidate.call == callId && candidate.peer == peer
         ? candidate : null;
     if (warm != null) {
       warm.limit.cancel();

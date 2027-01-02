@@ -86,7 +86,7 @@ abstract interface class PendingCallProvider implements OverlayCallProvider {
 class OverlayCallNegotiation {
   OverlayCallNegotiation({required this.provider, required this.profile,
     required this.callId, required this.peer, required this.caller,
-    required this.current, this.timeout = const Duration(seconds: 8)});
+    required this.current, this.profileOnly = false, this.timeout = const Duration(seconds: 8)});
   static const nativeReservation = Duration(seconds: 154);
   static Duration startupBudget(PrivateTransport route) =>
       route == PrivateTransport.lokinet ? const Duration(seconds: 150)
@@ -114,6 +114,7 @@ class OverlayCallNegotiation {
   final TransportProfile profile;
   final String callId, peer;
   final bool caller;
+  final bool profileOnly;
   final bool Function() current;
   final Duration timeout;
   final _local = <PrivateTransport, OverlayCallReservation>{};
@@ -145,7 +146,8 @@ class OverlayCallNegotiation {
   }
   List<PrivateTransport> get _allowed => OnlineTransportPolicy(profile)
       .preference(TransportPurpose.media)
-      .where((r) => r == PrivateTransport.veilid || r == PrivateTransport.lokinet)
+      .where((r) => r == PrivateTransport.veilid ||
+          (r == PrivateTransport.lokinet && (!profileOnly || profile == TransportProfile.balanced)))
       .toList();
   /// Only the opposite role can replace an already negotiated generation.
   /// A delayed SMP control from the previous network must be a no-op.

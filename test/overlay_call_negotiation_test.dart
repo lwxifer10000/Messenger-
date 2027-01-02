@@ -92,6 +92,51 @@ class DelayedBackup extends Pending {
 }
 
 void main() {
+  for (final profile in TransportProfile.values) {
+    test('242 Android primary only ${profile.name} leaves Tor as reserve', () async {
+      final provider = Pending();
+      final n = OverlayCallNegotiation(provider: provider, profile: profile,
+          callId: 'call', peer: 'peer', caller: true, profileOnly: true,
+          current: () => true);
+      addTearDown(n.close);
+      final offer = await n.offer(generation);
+      final expected = switch (profile) {
+        TransportProfile.balanced => [PrivateTransport.lokinet],
+        TransportProfile.performance => [PrivateTransport.veilid],
+        TransportProfile.maximum => <PrivateTransport>[],
+      };
+      expect(provider.reservations.map((r) => r.endpoint.transport), expected);
+      expect(offer == null, expected.isEmpty);
+    });
+  }
+  test('242 Performance does not await a slow Lokinet backup', () async {
+    final p = DelayedBackup();
+    final n = OverlayCallNegotiation(provider: p, profile: TransportProfile.performance,
+        callId: 'call', peer: 'peer', caller: false, profileOnly: true,
+        current: () => true);
+    addTearDown(n.close);
+    n.prepareLokinet(generation);
+    expect(await n.answer({'generation': generation, 'routes': [lok.frame]}), isNull);
+    expect(p.requested, isEmpty);
+  });
+
+  test('242 scheduling memory is local to a proven Balanced network', () {
+    final history = LokinetWarmupHistory();
+    bool may({int epoch = 5, bool accepted = true, bool power = false,
+        bool ringing = true, TransportProfile profile = TransportProfile.balanced}) =>
+        history.mayPrepare(epoch: epoch, profile: profile, acceptedHere: accepted,
+            lowPower: power, outgoingRinging: ringing);
+    expect(may(), isFalse);
+    expect(may(ringing: false), isTrue);
+    history.verified(5);
+    expect(may(), isTrue);
+    expect(may(epoch: 6), isFalse);
+    expect(may(accepted: false), isFalse);
+    expect(may(power: true), isFalse);
+    expect(may(profile: TransportProfile.maximum), isFalse);
+    expect(may(profile: TransportProfile.performance), isFalse);
+  });
+
   test('one-way Lokinet loss allows one fresh caller proof per network', () async {
     final key = SecretKey(List.filled(32, 7));
     final id = Uint8List.fromList(List.generate(8, (i) => i + 1));

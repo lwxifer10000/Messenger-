@@ -17,6 +17,7 @@ class MobileFallback {
   MobileFallback._(this._core, this._open)
       : _overlayRouting = OverlaySdkRouting(provider: _core.overlaySmpProvider);
   final OverlaySdkRouting _overlayRouting;
+  int _nextTorAudit = 0;
   // Report only a configured, currently verified route, never a preference.
   PrivateTransport? get actualSmpTransport {
     if (!enabled || _client?.running != true || !torReady) return null;
@@ -2671,6 +2672,18 @@ class MobileFallback {
       _syncStage = 'open';
       final engine = await _engine();
       if (!current()) return;
+      // Re-read SOCKS, DNS and fallback policy on handover and periodically
+      // during normal work. Do not schedule an extra background wakeup.
+      if (engine.running && engine.operatorTerms != null && !offline &&
+          port != null && _torPort == port && _starting == null &&
+          engine.configuredProxyTransport == PrivateTransport.tor &&
+          (_reported != epoch || _reportedOffline ||
+              _retryClock.elapsedMilliseconds >= _nextTorAudit)) {
+        _syncStage = 'proxy';
+        await engine.auditPublicTor(port, _networkDeadline);
+        if (!current()) return;
+        _nextTorAudit = _retryClock.elapsedMilliseconds + 300000;
+      }
       if (_overlayRouting.needsStop || (engine.running && _torPort != port)) {
         await _shutdownClient();
         if (!current()) return;
@@ -2696,6 +2709,7 @@ class MobileFallback {
         ).whenComplete(() => _starting = null);
         await start.timeout(Duration(milliseconds: _core.tm('smpSnapshot')));
         if (!current() || !engine.running) return;
+        _nextTorAudit = _retryClock.elapsedMilliseconds + 300000;
         _lastSync = 0;
       }
       if (!current()) return;

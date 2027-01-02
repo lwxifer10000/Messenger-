@@ -139,6 +139,7 @@ class SimplexCalls {
   final _endClock = Stopwatch()..start();
   final _ended = <String, int>{};
   _RtcSession? _session;
+  final _lokinetHistory = LokinetWarmupHistory();
   bool _testArmed = false;
   bool get testArmed => _testArmed;
   void armTorTest(bool value) {
@@ -1171,6 +1172,7 @@ class SimplexCalls {
           s.identity != _core.contactOf(peer)?.ik) {
         return false;
       }
+      if (s.capable && s.torTest) _warmLokinet(s, outgoingRinging: true);
       final sent = await _post(peer, {
         ...msg,
         if (s.torTest) 'k': 'torOffer200',
@@ -1248,7 +1250,7 @@ class SimplexCalls {
     s.overlayEpoch = _core.internet.generation;
     final epoch = s.overlayEpoch;
     final candidate = OverlayCallNegotiation(
-      provider: _core.overlayCallProvider!,
+      provider: _core.overlayCallProvider!, profileOnly: true,
       timeout: _core.overlayCallProvider is PendingCallProvider
           ? OverlayCallNegotiation.nativeReservation : const Duration(seconds: 8),
       profile: _core.onlineTransportPolicy.profile,
@@ -1361,8 +1363,11 @@ class SimplexCalls {
       if (await _core.calls.openPrivateMedia(s.peer, s.id, candidate,
           packet: (kind, data) {
             if (current()) _overlayPacket(s, candidate, kind, data);
-          }, changed: (_) {
+          }, changed: (ready) {
             if (identical(s.overlay, candidate)) {
+              if (ready && current() && candidate.profile == TransportProfile.balanced) {
+                _lokinetHistory.verified(_core.internet.generation);
+              }
               s.window.routeChanged();
               s.privateTraffic.stop();
               s.torFallback.stop();

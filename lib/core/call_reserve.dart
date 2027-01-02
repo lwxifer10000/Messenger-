@@ -82,6 +82,7 @@ extension _ReserveCalls on SimplexCalls {
       return;
     }
     if (!_eligible(s)) return;
+    if (s.enhanced && s.torTest) _warmLokinet(s);
     s.proposed = true;
     final attempt = ++s.attempt;
     s.deadline?.cancel();
@@ -204,17 +205,23 @@ extension _ReserveCalls on SimplexCalls {
     }
   }
 
+  void _warmLokinet(_RtcSession s, {bool outgoingRinging = false}) {
+    final provider = _core.overlayCallProvider;
+    if (provider is! LocalCallWarmup || s.cancelWarmup != null ||
+        !_core.privateOnlineCalls || !_eligible(s)) return;
+    final epoch = _core.internet.generation;
+    bool valid() => epoch == _core.internet.generation && _eligible(s) &&
+        _core.privateOnlineCalls && !_core.state.settings.maximum &&
+        _lokinetHistory.mayPrepare(epoch: epoch,
+          profile: _core.onlineTransportPolicy.profile, acceptedHere: s.acceptedHere,
+          lowPower: _core.mobile._lowPower, outgoingRinging: outgoingRinging && !s.reserve);
+    if (!valid()) return;
+    s.cancelWarmup = (provider as LocalCallWarmup).warm(s.id, s.peer, valid);
+  }
+
   void _voice(_RtcSession s) {
     if (!_eligible(s) || !s.reserve || !_switchable(s) || s.onion != null) return;
-    final provider = _core.overlayCallProvider;
-    if (provider is LocalCallWarmup && s.enhanced && _core.privateOnlineCalls &&
-        !_core.state.settings.maximum && !_core.mobile._lowPower &&
-        _core.onlineTransportPolicy.profile == TransportProfile.balanced) {
-      final epoch = _core.internet.generation;
-      s.cancelWarmup?.call();
-      s.cancelWarmup = (provider as LocalCallWarmup).warm(s.id, s.peer, () =>
-          s.reserve && _eligible(s) && epoch == _core.internet.generation);
-    }
+    if (s.enhanced) _warmLokinet(s);
     s.window.reset();
     s.metrics.setup..reset()..start();
     late final OnionAudio channel;

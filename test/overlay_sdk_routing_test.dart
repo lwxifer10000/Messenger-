@@ -32,7 +32,7 @@ class _Sdk implements SimplexTransport {
     }
     if (cmd == '/network') {
       reads++;
-      if (reads == 2 && readback != null) await readback!.future;
+      if (reads >= 2 && readback != null) await readback!.future;
       return result('networkConfig', {'networkConfig': Map.of(network)});
     }
     if (cmd.startsWith('/_network {')) {
@@ -114,6 +114,60 @@ Future<void> _stop(OverlaySdkRouting route, SimplexChat chat) async {
 }
 
 void main() {
+  for (final drift in <String, Object>{
+    'socksProxy': '127.0.0.1:9999', 'hostMode': 'public',
+    'socksMode': 'onion', 'smpProxyFallback': 'allow',
+    'smpProxyMode': 'always', 'requiredHostMode': true,
+  }.entries) {
+    test('242 running public bridge blocks ${drift.key} drift before reconnect', () async {
+      final backend = _Sdk();
+      final engine = await _engine(backend);
+      final route = OverlaySdkRouting();
+      await _start(route, engine, TransportProfile.balanced);
+      const limit = Duration(seconds: 1);
+      expect(await engine.auditPublicTor(9150, limit), isTrue);
+      backend.network[drift.key] = drift.value;
+      expect(await engine.auditPublicTor(9150, limit), isFalse);
+      expect(route.needsStop, isTrue);
+      await expectLater(engine.reconnect(), throwsStateError);
+      expect(backend.calls, isNot(contains('/reconnect')));
+      await _stop(route, engine);
+      await _start(route, engine, TransportProfile.balanced, generation: 2);
+      expect(await engine.auditPublicTor(9150, limit), isTrue);
+      await _stop(route, engine);
+    });
+  }
+
+  test('242 stale runtime readback cannot retire a restarted bridge', () async {
+    final backend = _Sdk();
+    final engine = await _engine(backend);
+    final route = OverlaySdkRouting();
+    await _start(route, engine, TransportProfile.performance);
+    final gate = Completer<void>();
+    backend.readback = gate;
+    final old = engine.auditPublicTor(9150, const Duration(seconds: 1));
+    backend.readback = null;
+    await _stop(route, engine);
+    await _start(route, engine, TransportProfile.maximum, generation: 2);
+    gate.complete();
+    expect(await old, isFalse);
+    expect(route.usable, isTrue);
+    expect(engine.configuredProxyTransport, PrivateTransport.tor);
+    await _stop(route, engine);
+  });
+
+  test('242 public bridge readback timeout revokes command authorization', () async {
+    final backend = _Sdk();
+    final engine = await _engine(backend);
+    final route = OverlaySdkRouting();
+    await _start(route, engine, TransportProfile.maximum);
+    backend.readback = Completer<void>();
+    expect(await engine.auditPublicTor(9150, const Duration(milliseconds: 15)), isFalse);
+    backend.readback!.complete();
+    expect(route.needsStop, isTrue);
+    await _stop(route, engine);
+  });
+
   test('242 local bridge restarts only after revocation and confirmed stop', () async {
     final backend = _Sdk();
     final engine = await _engine(backend);
