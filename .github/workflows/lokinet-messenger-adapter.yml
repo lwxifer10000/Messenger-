@@ -2,7 +2,7 @@ name: Messenger Lokinet session on Android
 on:
   workflow_dispatch:
   push:
-    branches: ['lab/messenger-242-lokinet-recovery']
+    branches: ['lab/messenger-242-lokinet-confirm']
     paths:
       - '.github/workflows/lokinet-messenger-adapter.yml'
       - 'tool/lokinet_c_api_live/adapter.cpp'
@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         abi: [x86_64]
-        trial: [1, 2, 3, 4]
+        trial: [5, 6, 7]
     env:
       ABIS: ${{ matrix.abi }}
     steps:
@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          ref: b6f8e41451a804acc10394e0bc90932ab07c7494
+          ref: 93d0866dbb23ccde78f985920827eb6e857dc8b9
           path: .adapter
           sparse-checkout: tool/private_calls
       - name: Verify native callback deadline and single completion
