@@ -1,0 +1,163 @@
+name: Messenger Stable 242 ARM64
+on:
+  workflow_dispatch:
+  push:
+    branches: ['build/messenger-smp-stable-242-r2']
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      ABIS: arm64-v8a
+      MESSENGER_SMP: 'true'
+      MESSENGER_STABLE_SEPARATE: 'true'
+      MESSENGER_PRIVATE_CALLS: 'true'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+      - name: Verify integration and Tor fallback
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub lib/simplex/android_call_provider.dart lib/core/messenger_core.dart
+          flutter test --no-pub test/overlay_sdk_routing_test.dart test/overlay_call_negotiation_test.dart test/overlay_call_media_test.dart test/overlay_media_link_test.dart
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: 9dd4ecd2c8779deb14247d8abcf17f057daab436
+          path: .native/veilid
+          sparse-checkout: tool/veilid_android_runtime
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: 5b0562135f3ec939c2c6eb5bad1a5c8b273ddb74
+          path: .native/loki
+          sparse-checkout: tool/lokinet_c_api_lab
+      - name: Prepare call-only Rust entry points
+        run: |
+          bash tool/private_calls/test/check.sh .native/loki/tool/lokinet_c_api_lab
+          mkdir -p "$RUNNER_TEMP/private-jni/$ABIS"
+          echo "PRIVATE_JNI=$RUNNER_TEMP/private-jni" >> "$GITHUB_ENV"
+          cp tool/private_calls/lib.rs .native/veilid/tool/veilid_android_runtime/src/lib.rs
+          cd .native/veilid/tool/veilid_android_runtime/src
+          sed -i '/^fn frame(/,$d' media.rs
+          cat "$GITHUB_WORKSPACE/tool/private_calls/session.rs" >> media.rs
+      - name: Provision exact NDK and Rust
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends capnproto build-essential pkg-config clang cmake ninja-build
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup target add --toolchain 1.95.0 aarch64-linux-android
+      - name: Cross-build and validate 16 KiB ARM64 JNI
+        working-directory: .native/veilid/tool/veilid_android_runtime
+        run: |
+          set -euo pipefail
+          bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export PATH="$bin:$PATH"
+          export CC_aarch64_linux_android="$bin/aarch64-linux-android26-clang"
+          export CXX_aarch64_linux_android="$bin/aarch64-linux-android26-clang++"
+          export AR_aarch64_linux_android="$bin/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
+          cargo +1.95.0 fetch --target aarch64-linux-android
+          keyring=$(find "$HOME/.cargo/registry/src" -maxdepth 2 -name keyring-manager-0.10.0 -type d -print -quit)
+          test -d "$keyring"
+          patched="$RUNNER_TEMP/veilid-keyring-manager"
+          python3 patch_keyring.py "$keyring" "$patched"
+          patch_config="patch.crates-io.keyring-manager.path=\"$patched\""
+          cargo +1.95.0 tree --config "$patch_config" --target aarch64-linux-android -i keyring-manager | tee "$RUNNER_TEMP/keyring-tree"
+          grep -F "$patched" "$RUNNER_TEMP/keyring-tree"
+          cargo +1.95.0 build --config "$patch_config" --target aarch64-linux-android
+          lib="target/aarch64-linux-android/debug/libmessenger_veilid_android_runtime_lab.so"
+          test -s "$lib"
+          readelf -h "$lib" | grep -E 'Machine:.*AArch64'
+          readelf -Ws "$lib" | grep 'Java_org_meshchat_calls_PrivateRuntime'
+          readelf -Wl "$lib" | gawk '/^  LOAD/{n++; if (strtonum($NF)<16384) bad=1} END{exit(n==0||bad)}'
+          readelf -Ws "$lib" | grep ' messenger_io$'
+          "$bin/llvm-strip" --strip-debug -o "$PRIVATE_JNI/$ABIS/libmessenger_veilid.so" "$lib"
+      - name: Verify native callback deadline and single completion
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror -pthread .native/loki/tool/lokinet_c_api_lab/bounded_result_test.cpp -o "$RUNNER_TEMP/bounded-result-test"
+          "$RUNNER_TEMP/bounded-result-test"
+      - name: Fetch and verify exact Lokinet source and C API isolation fix
+        run: |
+          set -euo pipefail
+          commit=90f2fde60009691cfe58eb5b8d90fc4a71c18347
+          src="$RUNNER_TEMP/lokinet-c-api"
+          git init "$src"
+          git -C "$src" remote add origin https://github.com/oxen-io/lokinet.git
+          git -C "$src" fetch --depth=1 origin "$commit"
+          git -C "$src" checkout --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = "$commit"
+          git -C "$src" submodule update --init --recursive
+          python3 .native/loki/tool/lokinet_c_api_lab/patch_upstream.py "$src"
+          git -C "$src" diff --check
+      - name: Build Lokinet and Messenger call adapter for Android
+        run: |
+          set -euo pipefail
+          unset ABI
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential cmake autoconf automake libtool pkg-config libtool-bin ninja-build gettext python3 unzip zip
+          ndk_version=27.2.12479018
+          "${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk_version"
+          export NDK="$ANDROID_HOME/ndk/$ndk_version"
+          src="$RUNNER_TEMP/lokinet-c-api"
+          build="$RUNNER_TEMP/lokinet-c-api-build"
+          bash "$src/contrib/android-configure.sh" "$src" "$build"             -DBUILD_LIBLOKINET=ON -DBUILD_PACKAGE=OFF             -DCMAKE_POSITION_INDEPENDENT_CODE=ON             -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON             -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--no-undefined -Wl,-z,max-page-size=16384"
+          grep -x 'BUILD_LIBLOKINET:BOOL=ON' "$build/build-$ABIS/CMakeCache.txt"
+          cmake --build "$build/build-$ABIS" --target lokinet-shared --parallel 2
+          so="$build/build-$ABIS/llarp/liblokinet.so"
+          test -s "$so"
+          case "$ABIS" in
+            arm64-v8a) target=aarch64 ;;
+            x86_64) target=x86_64 ;;
+            *) exit 1 ;;
+          esac
+          compiler="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/$target-linux-android26-clang++"
+          cp "$so" "$PRIVATE_JNI/$ABIS/"
+          "$compiler" -std=c++17 -O2 -Wall -Wextra -Werror -pthread -static-libstdc++ -shared -fPIC \
+            -I "$src/include" -I .native/loki/tool/lokinet_c_api_lab tool/private_calls/lokinet.cpp \
+            -L "$(dirname "$so")" -llokinet -Wl,--no-undefined -Wl,-z,max-page-size=16384 \
+            -o "$PRIVATE_JNI/$ABIS/libmessenger_lokinet.so"
+          for file in "$PRIVATE_JNI/$ABIS/"*.so; do
+            readelf -h "$file" | grep -E 'Machine:.*AArch64'
+            readelf -Wl "$file" | gawk '/^  LOAD/{n++; if (strtonum($NF)<16384) bad=1} END{exit(n==0||bad)}'
+            readelf -d "$file" | grep NEEDED
+          done
+      - name: Build Messenger Stable and check packaged transports
+        run: |
+          set -euo pipefail
+          bash tool/simplex/smp.sh
+          bash tool/simplex/tor_core.sh
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358"
+          flutter build apk --release --flavor full --target-platform android-arm64 --no-pub --dart-define=MESSENGER_COMMIT="$GITHUB_SHA" --dart-define=MESSENGER_SMP=true --dart-define=MESSENGER_PRIVATE_CALLS=true
+          apk=build/app/outputs/flutter-apk/app-full-release.apk
+          unzip -tq "$apk"
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/entries"
+          for name in messenger_veilid messenger_lokinet lokinet tor simplex; do
+            grep -Fx "lib/arm64-v8a/lib$name.so" "$RUNNER_TEMP/entries"
+          done
+          sha256sum "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$apk" > "$RUNNER_TEMP/manifest"
+          grep -F "package: name='org.meshchat.messenger.stable' versionCode='6842' versionName='0.66.242'" "$RUNNER_TEMP/manifest"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: messenger-stable-242-unsigned
+          path: build/app/outputs/flutter-apk/app-full-release.apk
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
