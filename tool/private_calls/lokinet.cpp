@@ -31,23 +31,39 @@ struct Session {
     std::deque<std::vector<uint8_t>> urgent, video;
     std::condition_variable wake;
     explicit Session(uint64_t n) : id(n), lease{gate,n} {}
+    template<class Clock = std::chrono::steady_clock>
     void run(const std::string& path) {
         auto release = [](lokinet_context* p){ lokinet_context_free(p); };
-        std::unique_ptr<lokinet_context, decltype(release)> ctx(
-            lokinet_context_new_in_dir(path.c_str()), release);
-        if (!ctx || stop || lokinet_context_start(ctx.get())) return;
-        const auto until = std::chrono::steady_clock::now()+startupLimit;
-        // Publication can lapse between the two upstream readiness checks.
-        // Retry only transient path loss, never a stopped or stalled router.
+        const auto start = Clock::now();
+        const auto until = start + startupLimit;
+        const auto retryAt = start + 40s;
+        std::unique_ptr<lokinet_context, decltype(release)> ctx(nullptr, release);
+        auto launch = [&] {
+            // Release all router state before reusing the private directory.
+            ctx.reset();
+            if (stop || Clock::now() >= until) return false;
+            ctx.reset(lokinet_context_new_in_dir(path.c_str()));
+            return ctx && !stop && !lokinet_context_start(ctx.get());
+        };
+        if (!launch()) return;
+        bool retried = false;
         while (!stop) {
-            if (std::chrono::steady_clock::now() >= until) return;
-            if (lokinet_wait_for_ready(100,ctx.get())) continue;
+            if (Clock::now() >= until) return;
+            if (lokinet_wait_for_ready(100,ctx.get())) {
+                // A single new bootstrap attempt before publishing any local
+                // address. Never restart a bound session or extend the deadline.
+                if (!retried && Clock::now() >= retryAt) {
+                    retried = true;
+                    if (!launch()) return;
+                }
+                continue;
+            }
             const auto status = lokinet_status(ctx.get());
             if (!status) break;
             if (status != -1) return;
             std::this_thread::sleep_for(20ms);
         }
-        if (stop || std::chrono::steady_clock::now() >= until) return;
+        if (stop || Clock::now() >= until) return;
         std::unique_ptr<char, decltype(&std::free)> addr(lokinet_address(ctx.get()),&std::free);
         if (!addr || !canonicalPeer(addr.get())) return;
         lokinet_udp_bind_result socket{};

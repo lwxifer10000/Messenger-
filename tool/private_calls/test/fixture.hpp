@@ -12,10 +12,12 @@ using lokinet_udp_flow_filter=int(*)(void*,const lokinet_udp_flowinfo*,void**,in
 using lokinet_udp_flow_recv_func=void(*)(const lokinet_udp_flowinfo*, const char*,size_t,void*);
 using lokinet_udp_flow_timeout_func=void(*)(const lokinet_udp_flowinfo*,void*);
 using lokinet_udp_create_flow_func=void(void*,void**,int*);
-inline auto lokinet_context_new_in_dir(const char*){return new lokinet_context;}
-inline void lokinet_context_free(lokinet_context*p){delete p;}
-inline int lokinet_context_start(lokinet_context*){return 0;}
-inline int lokinet_wait_for_ready(int,lokinet_context*){return 0;}
+inline std::atomic<int> starts{0}, contexts{0};
+inline void (*onWait)() = nullptr;
+inline auto lokinet_context_new_in_dir(const char*){if (++contexts != 1) std::abort(); return new lokinet_context;}
+inline void lokinet_context_free(lokinet_context*p){delete p; --contexts;}
+inline int lokinet_context_start(lokinet_context*){++starts; return 0;}
+inline int lokinet_wait_for_ready(int,lokinet_context*){if(onWait){onWait();return 1;} return 0;}
 inline std::atomic<int> transient_status{0};
 inline int lokinet_status(lokinet_context*){return transient_status.exchange(0);}
 inline auto lokinet_address(lokinet_context*){return strdup("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbo.loki");}

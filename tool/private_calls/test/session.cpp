@@ -1,6 +1,39 @@
 #include "../lokinet.cpp"
 #include <cassert>
+struct FakeClock {
+ static inline std::chrono::seconds elapsed{0};
+ static auto now(){return elapsed;}
+};
 int main(){
+ onWait=[] { FakeClock::elapsed+=1s; };
+ Session stuck(88);
+ stuck.run<FakeClock>("/tmp");
+ assert(starts==2 && contexts==0 && FakeClock::elapsed==150s && stuck.local.empty());
+ starts=0; FakeClock::elapsed=0s;
+ // Stop at the retry boundary. No second context may start.
+ Session cancelled(89);
+ static Session* retiring=&cancelled;
+ onWait=[] { FakeClock::elapsed+=40s; retiring->stop=true; };
+ cancelled.run<FakeClock>("/tmp");
+ assert(starts==1 && contexts==0);
+ starts=0; FakeClock::elapsed=0s;
+ // The replacement publishes normally and remains revocable.
+ Session recovered(90);
+ onWait=[] { FakeClock::elapsed+=1s; if(FakeClock::elapsed==40s) onWait=nullptr; };
+ std::thread worker([&]{recovered.run<FakeClock>("/tmp");});
+ for(int i=0;i<500;i++){
+   {std::lock_guard guard(recovered.lock); if(!recovered.local.empty())break;}
+   std::this_thread::sleep_for(1ms);
+ }
+ {
+   std::lock_guard guard(recovered.lock);
+   assert(recovered.local.size()==57 && starts==2 && contexts==1);
+   recovered.stop=true;
+ }
+ recovered.wake.notify_one();
+ worker.join();
+ assert(contexts==0);
+ starts=0;
  uint8_t b[3072]="/tmp";
  auto cmd=[&](int op,int n=3072){return messenger_io(1,op,b,n,24001);};
  // A ready signal followed by a transient loss must not retire the call.
@@ -8,7 +41,7 @@ int main(){
  assert(cmd(0,4)==1); assert(cmd(0,4)<0);
  assert(messenger_io(2,5,b,0,0)<0);
  for(int i=0;i<100 && cmd(1)==0;i++)std::this_thread::sleep_for(2ms);
- assert(transient_status==0);
+ assert(transient_status==0 && starts==1);
  assert(cmd(1)==57);assert(cmd(2,57)<0);
  assert(cmd(2,12)<0); b[0]='d';assert(cmd(2,57)==1);
  for(int i=0;i<100 && cmd(6)==0;i++)std::this_thread::sleep_for(2ms);
