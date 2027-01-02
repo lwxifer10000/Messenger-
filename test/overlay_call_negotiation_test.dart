@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ripplo/simplex/android_call_provider.dart' show startLokinetRouter;
 import 'package:ripplo/simplex/overlay_call_negotiation.dart';
 import 'package:ripplo/simplex/overlay_media_link.dart';
 import 'package:ripplo/simplex/transport_policy.dart';
@@ -85,6 +86,17 @@ class DelayedBackup extends Pending {
 }
 
 void main() {
+  test('Lokinet waits only for a retiring native owner', () async {
+    var attempts = 0;
+    expect(await startLokinetRouter(() => ++attempts == 2 ? 1 : 0), isTrue);
+    expect(attempts, 2);
+    attempts = 0;
+    expect(await startLokinetRouter(() { attempts++; return -1; }), isFalse);
+    expect(attempts, 1);
+    attempts = 0;
+    expect(await startLokinetRouter(() { attempts++; return 0; }), isFalse);
+    expect(attempts, 31);
+  });
   test('242 only the caller waits for an incoming Lokinet path', () async {
     final a = Pending(), b = Pending();
     final caller = negotiation(a, TransportProfile.balanced, true);

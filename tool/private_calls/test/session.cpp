@@ -92,6 +92,10 @@ int main(){
  for(int i=0;i<200 && !sending;i++)std::this_thread::sleep_for(2ms);
  assert(sending && cmd(3,80)==1);
  assert(cmd(5)==1);
+ uint8_t directory[]="/tmp";
+ assert(messenger_io(2,0,directory,4,0)==0);
+ assert(messenger_io(1,0,directory,4,0)<0);
+ assert(messenger_io(2,0,directory,0,0)<0);
  block_send=false;
  assert(cmd(7,1200)<0);
  assert(cmd(3,10)<0);

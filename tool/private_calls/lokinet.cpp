@@ -130,7 +130,10 @@ extern "C" int messenger_io(uint64_t id,int op,uint8_t* buf,int size,int port) n
         std::lock_guard guard(owner);
         if (!id || !buf || size<0 || size>3072) return -1;
         if (op==0) {
-            if (current || !size || *buf!='/' || std::memchr(buf,0,size)) return -1;
+            if (!size || *buf!='/' || std::memchr(buf,0,size)) return -1;
+            // A revoked router can still be releasing the private directory.
+            // Report only that specific race as retryable to the new call.
+            if (current) return current->stop && current->id!=id ? 0 : -1;
             auto s=std::make_shared<Session>(id);
             std::string path(reinterpret_cast<char*>(buf),size);
             std::thread([s,path]{

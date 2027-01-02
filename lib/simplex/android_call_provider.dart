@@ -26,6 +26,19 @@ abstract interface class LocalCallWarmup {
   void Function()? warm(String call, String peer, bool Function() current);
 }
 
+/// Zero means a revoked Lokinet router still owns its directory. Only that
+/// case may wait. A live call, malformed input or a revoked handle fails fast.
+Future<bool> startLokinetRouter(int Function() start) async {
+  for (var attempt = 0; attempt <= 30; attempt++) {
+    final status = start();
+    if (status != 0) { return status == 1; }
+    if (attempt < 30) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
+  return false;
+}
+
 class _AndroidCalls implements PendingCallProvider, LocalCallWarmup {
   ({String call, String peer, _Session session, Future<bool> started,
       bool Function() current, Timer limit})? _warm;
@@ -161,13 +174,26 @@ class _Session implements ReturnPathReservation, OverlayMediaDatagrams, VideoAdm
     while (live && elapsed.elapsed < limit) {
       final result = _op(op);
       if (result != 0) { return result; }
-      await Future<void>.delayed(Duration(milliseconds: op == 1 ? 200 : 25));
+      final early = !_veilid && elapsed.elapsed < const Duration(seconds: 10);
+      final delayMs = op != 1 ? 25 : (early ? 50 : 200);
+      await Future<void>.delayed(Duration(milliseconds: delayMs));
     }
     return -1;
   }
 
   Future<bool> start(String dir) async {
-    _started = _op(0, utf8.encode(dir)) == 1;
+    final path = utf8.encode(dir);
+    int launch() {
+      final result = _op(0, path);
+      // Mark ownership before any await so cancellation always frees it.
+      _started = result == 1;
+      return result;
+    }
+    if (_veilid) {
+      launch();
+    } else if (!await startLokinetRouter(launch)) {
+      return false;
+    }
     final n = await _wait(1);
     if (!live || n <= 0 || n > 3072) { return false; }
     final data = _buffer.asTypedList(n);
