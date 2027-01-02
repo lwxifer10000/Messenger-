@@ -2,7 +2,7 @@ name: Pinned SimpleX operator TLS via private route and Tor
 on:
   workflow_dispatch:
   push:
-    branches: ['lab/messenger-242-operators']
+    branches: ['lab/messenger-242-operator-audit']
     paths:
       - 'tool/overlay_live_lab/**'
       - '.github/workflows/operator-interop.yml'
