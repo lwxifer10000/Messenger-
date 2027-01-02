@@ -57,6 +57,24 @@ std::vector<uint8_t> sequence_frame(const std::string& token,unsigned n,bool bac
     return frame(token,n,back,std::array<size_t,3>{80,960,1200}[n%3]);
 }
 
+#ifdef SIMULATE_MISSING_READY
+// Suppress the readiness result of only the first real router in this lab.
+static unsigned starts = 0;
+static auto startRouter(lokinet_context* ctx) {
+    std::cerr << "lab_router_start=" << ++starts << std::endl;
+    return lokinet_context_start(ctx);
+}
+static auto waitRouter(int timeout, lokinet_context* ctx) {
+    auto rc = lokinet_wait_for_ready(timeout, ctx);
+    if (starts == 1) {
+        if (!rc) std::this_thread::sleep_for(100ms);
+        return static_cast<decltype(rc)>(1);
+    }
+    return rc;
+}
+#define lokinet_wait_for_ready waitRouter
+#define lokinet_context_start startRouter
+#endif
 #include "lokinet.cpp"
 int main(int argc,char** argv) {
   try {
