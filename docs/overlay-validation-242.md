@@ -1,5 +1,28 @@
 # Messenger 0.66.242+6842 validation
 
+## Follow-up · Lokinet startup recovery
+
+[Updated candidate](https://github.com/lwxifer10000/Messenger-/tree/6edf73dc2b49f53cb3929ba41a9fc40556ee84a1) · [Android network trials](https://github.com/lwxifer10000/Messenger-/actions/runs/53278936475)
+
+The worker retries bootstrap once after 40 s without local readiness. It frees the first router before starting another and keeps the original 150 s total deadline. It does not restart published endpoints. The final candidate also allows up to 1.5 s for a revoked previous owner to release the directory and checks early readiness every 50 ms for 10 s.
+
+The network harness used native revision b6f8e41451a804acc10394e0bc90932ab07c7494 before the separate owner-retirement and Dart polling adjustments. It exercised the same startup recovery code. Each measurement uses the slower endpoint. Trial 4 suppressed the first router's readiness on both sides and is excluded from normal cold starts.
+
+| Trial | Both bound (s) | First verified on both (s) | Result |
+| --- | ---: | ---: | --- |
+| 1 | 53.764 | 54.640 | 12 packets each direction |
+| 2 | 6.550 | 6.904 | 12 packets each direction |
+| 3 | 13.362 | — | Poll failed on both sides after one-way delivery |
+| 4, forced fault | 47.245 | 47.699 | Second router on both sides, 12 packets each direction |
+
+The lab workflow failed overall. One of three normal trials met 10 s. Trial 3 logged a half-open path. The exact cause is unresolved. A local bootstrap retry cannot repair an already published path. Tor remains available during setup. The permanent independent gateway and physical-device tests below remain open.
+
+The final native session fixture passed 100 consecutive local ASan/UBSan runs with leak detection disabled. [Communication tests](https://github.com/lwxifer10000/Messenger-/actions/runs/53279062119) passed 2,354 sharded executions plus 132 stress executions with zero messages queued after 1,000 simulated handovers. [Android instrumentation](https://github.com/lwxifer10000/Messenger-/actions/runs/53279062088) passed 10 tests. [Loopback](https://github.com/lwxifer10000/Messenger-/actions/runs/53279062175) passed two jobs with one skipped. [Standard ARM64](https://github.com/lwxifer10000/Messenger-/actions/runs/53279062143) passed the JNI/WebRTC smoke test.
+
+[Private calls ARM64](https://github.com/lwxifer10000/Messenger-/actions/runs/53279062141) passed packaging checks. Unsigned 93 MB APK SHA-256 `2bf4f10eb70c4aa7c0b4d26f8292eda1eb59dec1c4a28541549c36618bab8518`.
+
+## Earlier candidate
+
 [Android candidate](https://github.com/lwxifer10000/Messenger-/tree/0418ae3b438846ba468de41961c6c10a0de3508a) · [Lokinet lab input](https://github.com/lwxifer10000/Messenger-/tree/5b0562135f3ec939c2c6eb5bad1a5c8b273ddb74)
 
 ## Acceptance status
